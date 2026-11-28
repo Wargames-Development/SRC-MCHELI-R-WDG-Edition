@@ -166,6 +166,8 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                 result = super.worldObj.spawnEntityInWorld(e);
                 if (result) {
                     this.playSound(prm.entity);
+                } else {
+                    e.setDead();
                 }
             } else {
                 Entity tgtEnt = prm.user.worldObj.getEntityByID(prm.option1);
@@ -190,6 +192,8 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                     result = super.worldObj.spawnEntityInWorld(e);
                     if (result) {
                         this.playSound(prm.entity);
+                    } else {
+                        e.setDead();
                     }
                 }
             }

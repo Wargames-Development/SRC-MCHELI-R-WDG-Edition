@@ -21,7 +21,7 @@ public class MCH_ECMJammer {
 
     private static final int RADAR_JAM_REFRESH_INTERVAL = 10;
     private static final int RADAR_JAM_GRACE_TICKS = 15;
-    private static final int MISSILE_JAM_HOLD_TICKS = 3;
+    public static final int MISSILE_JAM_HOLD_TICKS = 3;
 
     //冷却时长 0代表冷却结束
     public int tick;
@@ -165,18 +165,23 @@ public class MCH_ECMJammer {
         if (missiles == null) {
             return;
         }
-        double rangeSq = range * range;
         for (Object o : missiles) {
             MCH_EntityBaseBullet missile = (MCH_EntityBaseBullet)o;
-            if (missile == null || missile.isDead || missile.getInfo() == null || this.isFriendlyMissile(missile)) {
-                continue;
-            }
-            double dx = missile.posX - this.aircraft.posX;
-            double dz = missile.posZ - this.aircraft.posZ;
-            if (dx * dx + dz * dz <= rangeSq) {
+            if (missile != null && missile.getInfo() != null && this.isJammingMissile(missile)) {
                 missile.applyRadarJamming(MISSILE_JAM_HOLD_TICKS);
             }
         }
+    }
+
+    public boolean isJammingMissile(MCH_EntityBaseBullet missile) {
+        if (this.worldObj.isRemote || !this.isUsing() || this.aircraft.isDead
+            || missile.isDead || missile.worldObj != this.worldObj || this.aircraft.getAcInfo() == null) {
+            return false;
+        }
+        double range = this.aircraft.getAcInfo().ecmJammerRange;
+        double dx = missile.posX - this.aircraft.posX;
+        double dz = missile.posZ - this.aircraft.posZ;
+        return range > 0.0D && dx * dx + dz * dz <= range * range && !this.isFriendlyMissile(missile);
     }
 
     private boolean isFriendlyMissile(MCH_EntityBaseBullet missile) {

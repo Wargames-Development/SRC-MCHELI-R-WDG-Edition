@@ -1,7 +1,11 @@
 package mcheli.weapon;
 
+import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.flare.MCH_ECMJammer;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.plane.MCP_PlaneInfo;
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
 import net.minecraft.profiler.Profiler;
@@ -22,7 +26,7 @@ import static org.junit.Assert.*;
 public class MCH_RadarNotchTest {
     private TestWorld world;
     private TestMissile missile;
-    private MCP_EntityPlane target;
+    private TestTarget target;
     private MCH_WeaponInfo info;
 
     @Before public void setup() throws Exception {
@@ -40,7 +44,7 @@ public class MCH_RadarNotchTest {
         // Aircraft construction needs the full mod lifecycle; only server kinematics are needed here.
         java.lang.reflect.Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         singleton.setAccessible(true);
-        target = (MCP_EntityPlane)((sun.misc.Unsafe)singleton.get(null)).allocateInstance(MCP_EntityPlane.class);
+        target = (TestTarget)((sun.misc.Unsafe)singleton.get(null)).allocateInstance(TestTarget.class);
         target.worldObj = world;
         target.setEntityId(1000);
         target.posX = 100;
@@ -175,6 +179,81 @@ public class MCH_RadarNotchTest {
         assertFalse(missile.isActiveRadarCaptured());
     }
 
+    @Test public void enteringActiveEcmBreaksRadarTrackBeforeProximityChecks() {
+        activateJammer();
+        info.rigidityTime = 100;
+        info.proximityFuseTick = 0;
+        info.proximityFuseDist = 12;
+        info.countermeasureScanInterval = 2;
+        missile.ticksExisted = 17;
+        missile.setDataLinkRelayMode(true);
+        missile.setActiveRadarCaptured(true);
+        missile.setSnapshotTarget(target.getEntityId(), 100, 0, 0, 0, 0, 1);
+
+        missile.onUpdate();
+        assertSame(target, missile.targetEntity);
+        assertEquals(1, world.proximityQueries);
+
+        missile.setPosition(25, 0, 0);
+        missile.onUpdate();
+        assertEquals(1, world.proximityQueries);
+        assertTrue(missile.isRadarGuidanceJammed());
+        assertNull(missile.targetEntity);
+        assertEquals(0, missile.getTargetEntityID());
+        assertFalse(missile.isDataLinkRelayMode());
+        assertFalse(missile.isActiveRadarCaptured());
+        assertFalse(missile.hasLastKnownTarget);
+        missile.setSnapshotTarget(target.getEntityId(), 100, 0, 30, 0, 0, 1);
+        missile.guidanceToPos(100, 0, 30);
+        assertEquals(0, missile.getSnapshotTargetId());
+        assertEquals(0, missile.motionZ, 0);
+    }
+
+    @Test public void jammerRejectsNewRadarTracksUntilItStops() {
+        activateJammer();
+        target.motionX = 1;
+        missile.setPosition(25, 0, 0);
+        missile.setTargetEntity(null);
+        missile.setTargetEntity(target);
+        missile.scanForTargets();
+        assertNull(missile.targetEntity);
+
+        target.ecmJammer.useTick = 0;
+        missile.scanForTargets();
+        assertSame(target, missile.targetEntity);
+    }
+
+    @Test public void ecmAllowsInfraredAntiRadiationAndOwnMissiles() {
+        activateJammer();
+        missile.setPosition(25, 0, 0);
+        missile.setTargetEntity(null);
+        info.activeRadar = false;
+        info.isHeatSeekerMissile = true;
+        missile.setTargetEntity(target);
+        assertSame(target, missile.targetEntity);
+        missile.applyRadarJamming(3);
+        assertFalse(missile.isRadarGuidanceJammed());
+
+        info.activeRadar = true;
+        info.isHeatSeekerMissile = false;
+        info.antiRadiationMissile = true;
+        missile.setTargetEntity(target);
+        missile.applyRadarJamming(3);
+        assertSame(target, missile.targetEntity);
+        assertFalse(missile.isRadarGuidanceJammed());
+
+        info.antiRadiationMissile = false;
+        missile.shootingAircraft = target;
+        assertFalse(target.ecmJammer.isJammingMissile(missile));
+    }
+
+    private void activateJammer() {
+        target.info = new MCP_PlaneInfo("ecm_test");
+        target.info.ecmJammerRange = 80;
+        target.ecmJammer = new MCH_ECMJammer(world, target);
+        target.ecmJammer.useTick = 200;
+    }
+
     @Test public void semiActiveRecoveryFailsClosedWithoutServerRadarSupport() {
         assertTrue(missile.serverSupports(target));
         info.passiveRadar = true;
@@ -218,11 +297,19 @@ public class MCH_RadarNotchTest {
         TestMissile(World world) { super(world); }
         @Override public int getCountOnUpdate() { return 1; }
         @Override protected boolean isRadarNotchTargetSupported(Entity target) { return supported; }
+        @Override protected void onUpdateCollided() { }
         boolean serverSupports(Entity target) { return super.isRadarNotchTargetSupported(target); }
+    }
+
+    private static final class TestTarget extends MCP_EntityPlane {
+        MCH_AircraftInfo info;
+        TestTarget(World world) { super(world); }
+        @Override public MCH_AircraftInfo getAcInfo() { return info; }
     }
 
     private static final class TestWorld extends World {
         final List<Entity> candidates = new ArrayList<Entity>();
+        int proximityQueries;
         TestWorld() {
             super(null, "notch_test", new WorldProviderSurface() {
                 @Override protected void registerWorldChunkManager() { }
@@ -232,11 +319,18 @@ public class MCH_RadarNotchTest {
         @Override protected IChunkProvider createChunkProvider() { return null; }
         @Override protected int func_152379_p() { return 0; }
         @Override public void calculateInitialSkylight() { }
+        @Override public boolean blockExists(int x, int y, int z) { return true; }
+        @Override public boolean handleMaterialAcceleration(AxisAlignedBB box, Material material, Entity entity) { return false; }
+        @Override public boolean isMaterialInBB(AxisAlignedBB box, Material material) { return false; }
         @Override public Block getBlock(int x, int y, int z) { return Blocks.air; }
         @Override public Entity getEntityByID(int id) {
             for (Entity entity : candidates) if (entity.getEntityId() == id) return entity;
             return null;
         }
         @Override public List getEntitiesWithinAABB(Class type, AxisAlignedBB box) { return candidates; }
+        @Override public List getEntitiesWithinAABBExcludingEntity(Entity entity, AxisAlignedBB box) {
+            proximityQueries++;
+            return java.util.Collections.emptyList();
+        }
     }
 }

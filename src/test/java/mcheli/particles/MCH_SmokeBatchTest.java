@@ -1,6 +1,14 @@
 package mcheli.particles;
 
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.entity.Entity;
+import net.minecraft.profiler.Profiler;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldProviderSurface;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
+import net.minecraft.world.chunk.IChunkProvider;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -8,8 +16,57 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class MCH_SmokeBatchTest {
+    @Test
+    public void preservesInitialVelocityAndQueriesFreshCollisionGeometryEachMove() {
+        CollisionWorld world = new CollisionWorld();
+        MCH_EntityParticleBase particle = new MCH_EntityParticleBase(world, 2.0, 2.0, 2.0, 0.5, -0.5, 0.25) {
+            @Override protected void doBlockCollisions() { world.blockCallbacks++; }
+        };
+        assertEquals(0.5, particle.motionX, 0);
+        assertEquals(-0.5, particle.motionY, 0);
+        assertEquals(0.25, particle.motionZ, 0);
+        double startY = particle.posY;
+        world.boxes = Collections.singletonList(AxisAlignedBB.getBoundingBox(0, 0, 0, 8,
+            particle.boundingBox.minY - 0.25, 8));
+        particle.moveEntity(0.5, -0.5, 0.25);
+        assertTrue(particle.onGround);
+        assertEquals(startY - 0.25, particle.posY, 0.00001);
+        assertEquals(0, particle.motionY, 0);
+        world.boxes = Collections.emptyList();
+        particle.moveEntity(0.5, -0.5, 0.25);
+        assertFalse(particle.isCollided);
+        assertEquals(startY - 0.75, particle.posY, 0.00001);
+        assertEquals(3.0, particle.posX, 0.00001);
+        assertEquals(2.5, particle.posZ, 0.00001);
+        assertEquals(2, world.queries);
+        assertEquals(2, world.blockCallbacks);
+    }
+
+    private static final class CollisionWorld extends World {
+        List<AxisAlignedBB> boxes = Collections.emptyList();
+        int queries, blockCallbacks;
+
+        CollisionWorld() {
+            super(null, "particle_test", new WorldProviderSurface() {
+                @Override protected void registerWorldChunkManager() { }
+                @Override public void calculateInitialWeather() { }
+            }, new WorldSettings(0, WorldSettings.GameType.SURVIVAL, false, false, WorldType.DEFAULT), new Profiler());
+        }
+
+        @Override protected IChunkProvider createChunkProvider() { return null; }
+        @Override protected int func_152379_p() { return 0; }
+        @Override public Entity getEntityByID(int id) { return null; }
+        @Override public void calculateInitialSkylight() { }
+        @Override public List<AxisAlignedBB> getCollidingBoundingBoxes(Entity entity, AxisAlignedBB bounds) {
+            queries++;
+            return boxes;
+        }
+    }
+
     @Test
     public void batchesTheProfiledSmokeLoadInOrderWithPerParticleAttributes() {
         int smokeCount = 3155;

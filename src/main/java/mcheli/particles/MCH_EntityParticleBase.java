@@ -26,7 +26,9 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
 
 
     public MCH_EntityParticleBase(World par1World, double x, double y, double z, double mx, double my, double mz) {
-        super(par1World, x, y, z, mx, my, mz);
+        // EntityFX's velocity constructor consumes shared random numbers for motion
+        // that these particles immediately replace. The position constructor keeps the same particle defaults.
+        super(par1World, x, y, z);
         super.motionX = mx;
         super.motionY = my;
         super.motionZ = mz;
@@ -68,37 +70,42 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
                 this, super.boundingBox.addCoord(par1, par3, par5));
             int collisionCount = collisions.size();
 
-            for (int i = 0; i < collisionCount; ++i) {
-                par3 = collisions.get(i).calculateYOffset(super.boundingBox, par3);
-            }
+            if (collisionCount == 0 && (super.field_70135_K
+                    || !Double.isNaN(par1) && !Double.isNaN(par3) && !Double.isNaN(par5))) {
+                super.boundingBox.offset(par1, par3, par5);
+            } else {
+                for (int i = 0; i < collisionCount; ++i) {
+                    par3 = collisions.get(i).calculateYOffset(super.boundingBox, par3);
+                }
 
-            super.boundingBox.offset(0.0D, par3, 0.0D);
-            if (!super.field_70135_K && d7 != par3) {
-                par5 = 0.0D;
-                par3 = 0.0D;
-                par1 = 0.0D;
-            }
+                super.boundingBox.offset(0.0D, par3, 0.0D);
+                if (!super.field_70135_K && d7 != par3) {
+                    par5 = 0.0D;
+                    par3 = 0.0D;
+                    par1 = 0.0D;
+                }
 
-            for (int i = 0; i < collisionCount; ++i) {
-                par1 = collisions.get(i).calculateXOffset(super.boundingBox, par1);
-            }
+                for (int i = 0; i < collisionCount; ++i) {
+                    par1 = collisions.get(i).calculateXOffset(super.boundingBox, par1);
+                }
 
-            super.boundingBox.offset(par1, 0.0D, 0.0D);
-            if (!super.field_70135_K && d6 != par1) {
-                par5 = 0.0D;
-                par3 = 0.0D;
-                par1 = 0.0D;
-            }
+                super.boundingBox.offset(par1, 0.0D, 0.0D);
+                if (!super.field_70135_K && d6 != par1) {
+                    par5 = 0.0D;
+                    par3 = 0.0D;
+                    par1 = 0.0D;
+                }
 
-            for (int i = 0; i < collisionCount; ++i) {
-                par5 = collisions.get(i).calculateZOffset(super.boundingBox, par5);
-            }
+                for (int i = 0; i < collisionCount; ++i) {
+                    par5 = collisions.get(i).calculateZOffset(super.boundingBox, par5);
+                }
 
-            super.boundingBox.offset(0.0D, 0.0D, par5);
-            if (!super.field_70135_K && d8 != par5) {
-                par5 = 0.0D;
-                par3 = 0.0D;
-                par1 = 0.0D;
+                super.boundingBox.offset(0.0D, 0.0D, par5);
+                if (!super.field_70135_K && d8 != par5) {
+                    par5 = 0.0D;
+                    par3 = 0.0D;
+                    par1 = 0.0D;
+                }
             }
 
             super.worldObj.theProfiler.endSection();

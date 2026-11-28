@@ -35,8 +35,15 @@ public class W_TextureUtil {
         if (info == null) {
             TextureManager manager = Minecraft.getMinecraft().getTextureManager();
             if (!WARMUP.request(manager, texture, true)) return null;
-            manager.bindTexture(texture);
-            info = readBoundTextureInfo();
+            ClientTextureWarmup.PreparedTexture prepared = ClientTextureWarmup.preparedTexture(manager.getTexture(texture));
+            if (prepared == null) {
+                manager.bindTexture(texture);
+                info = readBoundTextureInfo();
+            } else {
+                info = instance.new TextureParam();
+                info.width = prepared.width;
+                info.height = prepared.height;
+            }
             DIMENSIONS.put(texture, info);
         }
         return info;

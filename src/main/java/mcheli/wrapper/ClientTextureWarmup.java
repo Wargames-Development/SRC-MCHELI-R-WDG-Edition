@@ -100,6 +100,9 @@ public final class ClientTextureWarmup {
             uploading = null;
             discarded = false;
             decoding = null;
+            // Pack lookup can open a file or ZIP entry. It gets its own frame
+            // even when the last upload slice completed immediately.
+            return;
         }
         Set<ResourceLocation> next = priority.isEmpty() ? queued : priority;
         if (next.isEmpty()) return;
@@ -144,11 +147,19 @@ public final class ClientTextureWarmup {
         }
     }
 
-    private static final class PreparedTexture extends SimpleTexture {
-        private final int width, height, rowsPerSlice;
+    static PreparedTexture preparedTexture(ITextureObject texture) {
+        if (!(texture instanceof PreparedTexture)) return null;
+        PreparedTexture prepared = (PreparedTexture) texture;
+        return prepared.reloaded ? null : prepared;
+    }
+
+    static final class PreparedTexture extends SimpleTexture {
+        final int width, height;
+        private final int rowsPerSlice;
         private final boolean blur, clamp;
         private int[][] slices;
         private int nextSlice;
+        private boolean reloaded;
 
         PreparedTexture(ResourceLocation location, BufferedImage image, TextureMetadataSection metadata) {
             super(location);
@@ -178,8 +189,12 @@ public final class ClientTextureWarmup {
         @Override public void loadTexture(IResourceManager resources) throws IOException {
             // The first TextureManager registration follows the final slice.
             // Subsequent calls are explicit resource reloads.
-            if (slices == null) super.loadTexture(resources);
-            else slices = null;
+            if (slices == null) {
+                reloaded = true;
+                super.loadTexture(resources);
+            } else {
+                slices = null;
+            }
         }
     }
 }

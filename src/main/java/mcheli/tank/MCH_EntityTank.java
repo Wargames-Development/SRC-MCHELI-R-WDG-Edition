@@ -439,10 +439,15 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             AxisAlignedBB minZ = super.boundingBox.copy();
             super.boundingBox.setBB(backUpAxisalignedBB);
             list = getCollidingBoundingBoxes(this, super.boundingBox.addCoord(mx, parY, mz));
-            this.calculateYOffset(list, super.boundingBox, parY);
+            double lift = this.calculateYOffset(list, super.boundingBox, parY);
             parX = this.calculateXOffset(list, super.boundingBox, mx);
             parZ = this.calculateZOffset(list, super.boundingBox, mz);
-            parY = this.calculateYOffset(list, super.boundingBox, -super.stepHeight);
+            if (this.isWheeledHandling()) {
+                // A low ceiling can clip the lift. Settling by the full step height can then sink the hull into the floor.
+                parY = lift + this.calculateYOffset(list, super.boundingBox, -lift);
+            } else {
+                parY = this.calculateYOffset(list, super.boundingBox, -super.stepHeight);
+            }
 
             // 让台阶候选位移也受部位限制（收紧到安全）
 //         double sY = limitByExtrasY(parY, parX, parZ);

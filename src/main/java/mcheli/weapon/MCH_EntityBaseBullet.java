@@ -11,6 +11,7 @@ import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.aircraft.MCH_PacketNotifyHitBullet;
 import mcheli.chain.MCH_EntityChain;
 import mcheli.flare.MCH_EntityChaff;
+import mcheli.flare.MCH_ECMJammer;
 import mcheli.flare.MCH_EntityFlare;
 import mcheli.network.packets.PacketLockTarget;
 import mcheli.network.packets.PacketPlaySound;
@@ -42,6 +43,7 @@ import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.*;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
+import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.ForgeChunkManager;
 import org.lwjgl.opengl.GL11;
 
@@ -92,7 +94,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     private MCH_WeaponInfo weaponInfo;
     private MCH_BulletModel model;
     private ForgeChunkManager.Ticket chunkLoaderTicket;
-    private List<ChunkCoordIntPair> loadedChunks = new ArrayList<>();
+    private final List<ChunkCoordIntPair> loadedChunks = new ArrayList<>();
+    private int forcedPathChunkX = Integer.MIN_VALUE;
+    private int forcedPathChunkZ;
+    private int forcedPathStepX;
+    private int forcedPathStepZ;
     private double airburstTravelled = 0.0D;
     private boolean airburstTriggered = false;
     private boolean aheadTriggered = false;
@@ -234,16 +240,10 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     }
 
     public void init(ForgeChunkManager.Ticket ticket) {
-        if (!worldObj.isRemote) {
-            if (ticket != null) {
-                if (chunkLoaderTicket == null) {
-                    chunkLoaderTicket = ticket;
-                    chunkLoaderTicket.bindEntity(this);
-                    chunkLoaderTicket.getModData();
-                }
-                ForgeChunkManager.forceChunk(chunkLoaderTicket, new ChunkCoordIntPair(chunkCoordX, chunkCoordZ));
-            }
-        }
+        if (worldObj.isRemote || ticket == null || chunkLoaderTicket != null) return;
+        chunkLoaderTicket = ticket;
+        chunkLoaderTicket.bindEntity(this);
+        updateForcedChunks(new ChunkCoordIntPair(MathHelper.floor_double(posX) >> 4, MathHelper.floor_double(posZ) >> 4));
     }
 
     public void checkAndLoadChunks() {
@@ -254,11 +254,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void loadNeighboringChunks(int chunkX, int chunkZ) {
         if (!worldObj.isRemote && chunkLoaderTicket != null) {
-            for (ChunkCoordIntPair chunk : loadedChunks) {
-                ForgeChunkManager.unforceChunk(chunkLoaderTicket, chunk);
-            }
-            loadedChunks.clear();
-            ChunkCoordIntPair[] neighboringChunks = {
+            forcedPathChunkX = Integer.MIN_VALUE;
+            updateForcedChunks(
                 new ChunkCoordIntPair(chunkX, chunkZ),
                 new ChunkCoordIntPair(chunkX + 1, chunkZ),
                 new ChunkCoordIntPair(chunkX - 1, chunkZ),
@@ -267,42 +264,55 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 new ChunkCoordIntPair(chunkX + 1, chunkZ + 1),
                 new ChunkCoordIntPair(chunkX - 1, chunkZ - 1),
                 new ChunkCoordIntPair(chunkX + 1, chunkZ - 1),
-                new ChunkCoordIntPair(chunkX - 1, chunkZ + 1)
-            };
-            for (ChunkCoordIntPair chunk : neighboringChunks) {
-                loadedChunks.add(chunk);
-                ForgeChunkManager.forceChunk(chunkLoaderTicket, chunk);
-            }
+                new ChunkCoordIntPair(chunkX - 1, chunkZ + 1));
         }
     }
 
     public void loadChunksInBulletPath(int currentChunkX, int currentChunkZ, double motionX, double motionZ) {
-        if (!worldObj.isRemote && chunkLoaderTicket != null) {
-            for (ChunkCoordIntPair chunk : loadedChunks) {
+        if (worldObj.isRemote || chunkLoaderTicket == null) return;
+        int stepX = (int)Math.signum(motionX);
+        int stepZ = (int)Math.signum(motionZ);
+        if (currentChunkX == forcedPathChunkX && currentChunkZ == forcedPathChunkZ
+            && stepX == forcedPathStepX && stepZ == forcedPathStepZ) return;
+
+        int nextChunkX = currentChunkX + stepX;
+        int nextChunkZ = currentChunkZ + stepZ;
+        updateForcedChunks(
+            new ChunkCoordIntPair(currentChunkX, currentChunkZ),
+            new ChunkCoordIntPair(nextChunkX, currentChunkZ),
+            new ChunkCoordIntPair(currentChunkX, nextChunkZ),
+            new ChunkCoordIntPair(nextChunkX, nextChunkZ));
+        forcedPathChunkX = currentChunkX;
+        forcedPathChunkZ = currentChunkZ;
+        forcedPathStepX = stepX;
+        forcedPathStepZ = stepZ;
+    }
+
+    private void updateForcedChunks(ChunkCoordIntPair... path) {
+        int limit = chunkLoaderTicket.getChunkListDepth();
+        List<ChunkCoordIntPair> nextChunks = new ArrayList<>(path.length);
+        for (ChunkCoordIntPair chunk : path) {
+            if (limit > 0 && nextChunks.size() >= limit) break;
+            if (!nextChunks.contains(chunk)) nextChunks.add(chunk);
+        }
+        for (ChunkCoordIntPair chunk : loadedChunks) {
+            if (!nextChunks.contains(chunk)) {
                 ForgeChunkManager.unforceChunk(chunkLoaderTicket, chunk);
             }
-            loadedChunks.clear();
-            int nextChunkX = currentChunkX + (motionX > 0 ? 1 : (motionX < 0 ? -1 : 0));
-            int nextChunkZ = currentChunkZ + (motionZ > 0 ? 1 : (motionZ < 0 ? -1 : 0));
-            ChunkCoordIntPair[] chunksToLoad = {
-                new ChunkCoordIntPair(currentChunkX, currentChunkZ),
-                new ChunkCoordIntPair(nextChunkX, currentChunkZ),
-                new ChunkCoordIntPair(currentChunkX, nextChunkZ),
-                new ChunkCoordIntPair(nextChunkX, nextChunkZ)
-            };
-            for (ChunkCoordIntPair chunk : chunksToLoad) {
-                if (!loadedChunks.contains(chunk)) {
-                    loadedChunks.add(chunk);
-                    ForgeChunkManager.forceChunk(chunkLoaderTicket, chunk);
+        }
+        for (ChunkCoordIntPair chunk : nextChunks) {
+            if (loadedChunks.contains(chunk)) continue;
+            ForgeChunkManager.forceChunk(chunkLoaderTicket, chunk);
+            // Forge 1.7.10 records the ticket without loading terrain for this tick's collision sweep.
+            if (worldObj.getChunkProvider() instanceof ChunkProviderServer) {
+                ChunkProviderServer provider = (ChunkProviderServer)worldObj.getChunkProvider();
+                if (!provider.chunkExists(chunk.chunkXPos, chunk.chunkZPos)) {
+                    provider.loadChunk(chunk.chunkXPos, chunk.chunkZPos);
                 }
             }
         }
-    }
-
-    private void clearChunkLoaders() {
-        for (ChunkCoordIntPair chunk : loadedChunks) {
-            ForgeChunkManager.unforceChunk(chunkLoaderTicket, chunk);
-        }
+        loadedChunks.clear();
+        loadedChunks.addAll(nextChunks);
     }
 
     public void setLocationAndAngles(double par1, double par3, double par5, float par7, float par8) {
@@ -376,7 +386,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         } else if (this instanceof MCH_EntityRocket && this.isBomblet == 0 && this.getInfo().acceleration > 4.0F) {
             this.accelerationFactor = this.getInfo().acceleration / 4.0F;
         }
-        if (getInfo() != null && getInfo().enableChunkLoader) {
+        if (!worldObj.isRemote && chunkLoaderTicket == null && getInfo().enableChunkLoader) {
             init(ForgeChunkManager.requestTicket(MCH_MOD.instance, worldObj, ForgeChunkManager.Type.ENTITY));
         }
     }
@@ -399,6 +409,12 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     this.getClass().getSimpleName(), this.getEntityId(), caller);
             }
         }
+        if (chunkLoaderTicket != null) {
+            ForgeChunkManager.releaseTicket(chunkLoaderTicket);
+            chunkLoaderTicket = null;
+            loadedChunks.clear();
+            forcedPathChunkX = Integer.MIN_VALUE;
+        }
         super.setDead();
     }
 
@@ -413,7 +429,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     }
 
     public void setSnapshotTarget(int targetId, double px, double py, double pz, double vx, double vy, double vz) {
-        if (!this.worldObj.isRemote && this.radarNotchTarget != null) {
+        if ((!this.worldObj.isRemote && this.radarNotchTarget != null) || this.isRadarGuidanceJammed()) {
             return;
         }
         this.snapshotTargetId = targetId;
@@ -439,17 +455,24 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     }
 
     public boolean isRadarGuidanceJammed() {
-        return !this.worldObj.isRemote && this.getInfo() != null
-            && !this.getInfo().antiRadiationMissile
-            && (this.getInfo().isRadarMissile || this.getInfo().activeRadar
-                || this.getInfo().passiveRadar || this.getInfo().semiActiveRadar)
+        return !this.worldObj.isRemote && this.isRadarJammable()
             && this.radarJammedUntilTick >= this.worldObj.getTotalWorldTime();
     }
 
+    private boolean isRadarJammable() {
+        MCH_WeaponInfo info = this.getInfo();
+        return info != null && !info.antiRadiationMissile
+            && (info.isRadarMissile || info.activeRadar || info.passiveRadar || info.semiActiveRadar);
+    }
+
+    private boolean isTargetJammingRadar(Entity target) {
+        if (this.worldObj.isRemote || !(target instanceof MCH_EntityAircraft) || !this.isRadarJammable()) return false;
+        MCH_ECMJammer jammer = ((MCH_EntityAircraft)target).ecmJammer;
+        return jammer != null && jammer.isJammingMissile(this);
+    }
+
     public void applyRadarJamming(int holdTicks) {
-        if (this.worldObj.isRemote || this.getInfo() == null || this.getInfo().antiRadiationMissile
-            || !(this.getInfo().isRadarMissile || this.getInfo().activeRadar
-                || this.getInfo().passiveRadar || this.getInfo().semiActiveRadar)) {
+        if (this.worldObj.isRemote || !this.isRadarJammable()) {
             return;
         }
         long untilTick = this.worldObj.getTotalWorldTime() + Math.max(1, holdTicks);
@@ -672,7 +695,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void setTargetEntity(Entity entity) {
         // Datalink packets express intent; they cannot restore a suppressed seeker.
-        if (!this.worldObj.isRemote && this.radarNotchTarget != null && entity != null) {
+        if (entity != null && ((!this.worldObj.isRemote && this.radarNotchTarget != null)
+            || this.isTargetJammingRadar(entity))) {
             return;
         }
         if (entity != null && this.isRadarGuidanceJammed()) {
@@ -989,7 +1013,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void guidanceToPos(double targetPosX, double targetPosY, double targetPosZ) {
 
-        if (!this.worldObj.isRemote && this.radarNotchTarget != null) return;
+        if ((!this.worldObj.isRemote && this.radarNotchTarget != null) || this.isRadarGuidanceJammed()) return;
 
         if (getInfo().tickEndHoming > 0 && ticksExisted > getInfo().tickEndHoming) {
             return;
@@ -1058,7 +1082,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void guidanceToTarget(double targetPosX, double targetPosY, double targetPosZ, float accelerationFactor) {
 
-        if (!this.worldObj.isRemote && this.radarNotchTarget != null) return;
+        if ((!this.worldObj.isRemote && this.radarNotchTarget != null) || this.isRadarGuidanceJammed()) return;
 
         if (getInfo().tickEndHoming > 0 && ticksExisted > getInfo().tickEndHoming) {
             return;
@@ -1348,7 +1372,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             }
         }
 
-        if (getInfo() != null && getInfo().enableChunkLoader) {
+        if (chunkLoaderTicket != null) {
             checkAndLoadChunks();
         }
 
@@ -1398,7 +1422,12 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
 
         if (!super.worldObj.isRemote) {
-            if ((int) super.posY <= 255 && !super.worldObj.blockExists((int) super.posX, (int) super.posY, (int) super.posZ)) {
+            // The jammer's area scan runs every other tick. Check the current track before movement and fusing.
+            if (this.isTargetJammingRadar(this.targetEntity) || this.isTargetJammingRadar(this.radarNotchTarget)) {
+                this.applyRadarJamming(MCH_ECMJammer.MISSILE_JAM_HOLD_TICKS);
+            }
+            if ((int) super.posY <= 255 && !super.worldObj.blockExists(MathHelper.floor_double(super.posX),
+                (int) super.posY, MathHelper.floor_double(super.posZ))) {
                 if (this.getInfo().delayFuse <= 0) {
                     this.appendMissileWatch("death", "OUT_OF_LOADED_CHUNK");
                     this.setDead();
@@ -1546,10 +1575,6 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                         (float) this.getInfo().explosionBlock, false);
                 } else if (this.explosionPower < 0) {
                     this.playExplosionSound();
-                }
-
-                if (this.getInfo() != null && this.getInfo().enableChunkLoader) {
-                    this.clearChunkLoaders();
                 }
 
                 if (this.getInfo() != null) {
@@ -2047,10 +2072,6 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     );
 
                     if (handedOff) {
-                        if (getInfo() != null && getInfo().enableChunkLoader) {
-                            clearChunkLoaders();
-                        }
-
                         if (getInfo() != null) {
                             PacketPlaySound.sendSoundPacket(posX, posY, posZ, getInfo().hitSoundRange, dimension, getInfo().hitSound, true);
                         }
@@ -2092,10 +2113,6 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     }
                 } else {
                     this.newExplosion(m.blockX, m.blockY, m.blockZ, i, waterTerrain, true, null, m);
-                }
-
-                if (getInfo() != null && getInfo().enableChunkLoader) {
-                    clearChunkLoaders();
                 }
 
                 if (getInfo() != null) {
@@ -2679,7 +2696,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             Entity closestArmTarget = null;
 
             for (Entity entity : list) {
-                if (this.isTargetNotching(entity)) continue;
+                if (this.isTargetNotching(entity) || this.isTargetJammingRadar(entity)) continue;
                 // Active seekers may reacquire after launch, so keep the same
                 // no-player rule here as the launch-time guidance system.
                 if (entity instanceof EntityPlayer) {
@@ -2900,7 +2917,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
      */
     private void onUpdateProximityFuse() {
 
-        if (getInfo().proximityFuseTick < 0 || ticksExisted <= getInfo().proximityFuseTick) {
+        if (this.isRadarGuidanceJammed() || getInfo().proximityFuseTick < 0 || ticksExisted <= getInfo().proximityFuseTick) {
             return;
         }
 
@@ -2963,7 +2980,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 continue;
             }
 
-            if (isAircraftTarget && MCH_WeaponGuidanceSystem.isEntityOnGround(entity, getInfo().proximityFuseHeight)) {
+            if (isAircraftTarget && (this.isTargetJammingRadar(entity)
+                || MCH_WeaponGuidanceSystem.isEntityOnGround(entity, getInfo().proximityFuseHeight))) {
                 continue;
             }
 
@@ -3036,10 +3054,6 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                                 (float) this.getInfo().explosionBlock, false);
                         } else if (this.explosionPower < 0) {
                             this.playExplosionSound();
-                        }
-
-                        if (this.getInfo() != null && this.getInfo().enableChunkLoader) {
-                            this.clearChunkLoaders();
                         }
 
                         if (this.getInfo() != null) {
