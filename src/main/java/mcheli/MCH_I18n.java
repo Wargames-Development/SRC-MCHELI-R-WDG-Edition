@@ -194,8 +194,8 @@ public class MCH_I18n {
         addTranslation("gui.mcheli.key.ecm_jammer", "zh_CN", "电子战干扰系统");
         addTranslation("gui.mcheli.key.reset_airburst_dist", "en_US", "Reset Airburst Dist");
         addTranslation("gui.mcheli.key.reset_airburst_dist", "zh_CN", "重置空爆距离");
-        addTranslation("gui.mcheli.key.open_gps_panel", "en_US", "Open GPS Panel");
-        addTranslation("gui.mcheli.key.open_gps_panel", "zh_CN", "打开GPS坐标面板");
+        addTranslation("gui.mcheli.key.open_gps_panel", "en_US", "Open MOP Fuse Settings");
+        addTranslation("gui.mcheli.key.open_gps_panel", "zh_CN", "打开MOP引信设置");
         addTranslation("gui.mcheli.key.mark_gunner_gps", "en_US", "Mark Gunner GPS Waypoint");
         addTranslation("gui.mcheli.key.mark_gunner_gps", "zh_CN", "标记炮手GPS航点");
         addTranslation("gui.mcheli.key.toggle_radar", "en_US", "Toggle Radar");
@@ -212,6 +212,15 @@ public class MCH_I18n {
         addTranslation("gui.mcheli.gps_input.invalid", "zh_CN", "坐标输入无效");
         addTranslation("gui.mcheli.gps_input.fill_player_pos", "en_US", "Get Player Position");
         addTranslation("gui.mcheli.gps_input.fill_player_pos", "zh_CN", "获取玩家当前坐标");
+        addTranslation("gui.mcheli.mop.title", "en_US", "GBU-57 MOP Fuse");
+        addTranslation("gui.mcheli.mop.enabled", "en_US", "Cavity search");
+        addTranslation("gui.mcheli.mop.depth", "en_US", "Search start depth (0-199)");
+        addTranslation("gui.mcheli.mop.detonation_depth", "en_US", "Detonation depth (0-199)");
+        addTranslation("gui.mcheli.mop.height", "en_US", "Vertical cavity size (1-200)");
+        addTranslation("gui.mcheli.mop.reference", "en_US", "Depth is measured below first impact.");
+        addTranslation("gui.mcheli.mop.safety", "en_US", "Resistance fuse and 200-block safety fuse always apply.");
+        addTranslation("gui.mcheli.mop.select", "en_US", "Select the B-2 GBU-57 MOP to configure its fuse.");
+        addTranslation("gui.mcheli.mop.invalid", "en_US", "Enter depth 0-199 and cavity size 1-200.");
 
         addTranslation("aircraft.info.hold_shift", "en_US", "Hold \u00a7b\u00a7o%s\u00a7r\u00a77 to see more data");
         addTranslation("aircraft.info.hold_shift", "zh_CN", "按住 \u00a7b\u00a7o%s\u00a7r\u00a77 查看更多数据");

@@ -12,6 +12,7 @@ import mcheli.tank.MCH_EntityTank;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.weapon.MCH_GPSPosition;
+import mcheli.weapon.MCH_MopFuseSettings;
 import mcheli.weapon.MCH_WeaponBomb;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponParam;
@@ -35,6 +36,7 @@ public class PacketUseWeapon extends PacketBase {
     private static final int WGM_SELECT_LOCAL_GPS_BOMB = Integer.MIN_VALUE + 2;
     private static final int WGM_SELECT_SHARED_GPS_BOMB = Integer.MIN_VALUE + 3;
     private static final int WGM_CLEAR_GPS_BOMB = Integer.MIN_VALUE + 4;
+    private static final int MOP_FUSE_SETTINGS = Integer.MIN_VALUE + 5;
     private static final ArrayBlockingQueue<WaypointRequest> WAYPOINT_REQUESTS = new ArrayBlockingQueue<>(128);
     private static final Map<EntityPlayerMP, SelectedGpsBombTarget> GPS_BOMB_TARGETS = new WeakHashMap<>();
 
@@ -56,6 +58,11 @@ public class PacketUseWeapon extends PacketBase {
     }
 
     public PacketUseWeapon() {
+    }
+
+    public static PacketUseWeapon mopFuseSettings(MCH_MopFuseSettings settings) {
+        return settings == null ? new PacketUseWeapon(-1, MOP_FUSE_SETTINGS, 0, 0, 0)
+            : new PacketUseWeapon(settings.enabled ? 1 : 0, MOP_FUSE_SETTINGS, settings.depth, settings.height, 0);
     }
 
     public static PacketUseWeapon selectGpsBombTarget(WGMapGpsTarget target) {
@@ -86,7 +93,7 @@ public class PacketUseWeapon extends PacketBase {
 
     @Override
     public void handleServerSide(EntityPlayerMP player) {
-        if (isWaypointShot() || isGpsBombSelection()) {
+        if (isWaypointShot() || isGpsBombSelection() || useWeaponOption2 == MOP_FUSE_SETTINGS) {
             if (player != null && (useWeaponOption2 != WGM_SHARED_GPS || Loader.isModLoaded("wgmap"))) {
                 WAYPOINT_REQUESTS.offer(new WaypointRequest(this, player));
             }
@@ -111,6 +118,15 @@ public class PacketUseWeapon extends PacketBase {
 
     private void handleServerOnWorldThread(EntityPlayerMP player) {
         if (player == null) return;
+        if (useWeaponOption2 == MOP_FUSE_SETTINGS) {
+            if (!MCH_MopFuseSettings.canConfigure(player)) return;
+            if ((useWeaponOption1 == 0 || useWeaponOption1 == 1)
+                    && MCH_MopFuseSettings.isValid(useWeaponPosX, useWeaponPosY)) {
+                new MCH_MopFuseSettings(useWeaponOption1 == 1, (int)useWeaponPosX, (int)useWeaponPosY).store(player);
+            }
+            MCH_MOD.getPacketHandler().sendTo(mopFuseSettings(MCH_MopFuseSettings.get(player)), player);
+            return;
+        }
         MCH_EntityAircraft ac = null;
         if (player.ridingEntity instanceof MCH_EntityAircraft) {
             ac = (MCH_EntityAircraft) player.ridingEntity;
@@ -299,6 +315,13 @@ public class PacketUseWeapon extends PacketBase {
     @Override
     public void handleClientSide(EntityPlayer clientPlayer) {
         if (clientPlayer == null || clientPlayer.worldObj == null) {
+            return;
+        }
+        if (useWeaponOption2 == MOP_FUSE_SETTINGS) {
+            if ((useWeaponOption1 == 0 || useWeaponOption1 == 1)
+                    && MCH_MopFuseSettings.isValid(useWeaponPosX, useWeaponPosY)) {
+                new MCH_MopFuseSettings(useWeaponOption1 == 1, (int)useWeaponPosX, (int)useWeaponPosY).store(clientPlayer);
+            }
             return;
         }
         Entity entity = clientPlayer.worldObj.getEntityByID(useWeaponOption1);

@@ -350,6 +350,14 @@ public class MCH_HBMUtil {
     public static boolean spawnBunkerBuster(World world, double posX, double posY, double posZ,
                                             double motionX, double motionY, double motionZ,
                                             UUID ownerParty, boolean useConcreteCracker) {
+        return spawnBunkerBuster(world, posX, posY, posZ, motionX, motionY, motionZ, ownerParty,
+            useConcreteCracker, null);
+    }
+
+    public static boolean spawnBunkerBuster(World world, double posX, double posY, double posZ,
+                                            double motionX, double motionY, double motionZ,
+                                            UUID ownerParty, boolean useConcreteCracker,
+                                            mcheli.weapon.MCH_MopFuseSettings mopFuse) {
         Class<?> missileClass = useConcreteCracker ? concreteCrackerClass : mediumBunkerBusterClass;
         if (missileClass == null || world == null || world.isRemote) {
             return false;
@@ -387,6 +395,10 @@ public class MCH_HBMUtil {
             }
 
             entity = (Entity)bunkerBuster;
+            if (mopFuse != null && useConcreteCracker) {
+                missileClass.getMethod("configureMopFuse", boolean.class, int.class, int.class)
+                    .invoke(bunkerBuster, mopFuse.enabled, mopFuse.depth, mopFuse.height);
+            }
             entity.motionX = dirX;
             entity.motionY = dirY;
             entity.motionZ = dirZ;

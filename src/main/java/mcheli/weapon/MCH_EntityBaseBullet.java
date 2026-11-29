@@ -951,6 +951,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         return par1 < d1 * d1;
     }
 
+    private MCH_MopFuseSettings mopFuseSettings;
+
     public void setParameterFromWeapon(MCH_WeaponBase w, Entity entity, Entity user) {
         this.explosionPower = w.explosionPower;
         this.explosionPowerInWater = w.explosionPowerInWater;
@@ -958,6 +960,9 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         this.piercing = w.piercing;
         this.shootingAircraft = entity;
         this.shootingEntity = user;
+        if (!worldObj.isRemote && user != null && MCH_MopFuseSettings.isMop(w.getInfo(), entity)) {
+            this.mopFuseSettings = MCH_MopFuseSettings.get(user);
+        }
     }
 
     public void setParameterFromWeapon(Entity entity, Entity user) {
@@ -2068,7 +2073,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                         super.motionY * this.accelerationFactor,
                         super.motionZ * this.accelerationFactor,
                         ownerParty,
-                        this.getInfo().useConcreteCrackerWarhead
+                        this.getInfo().useConcreteCrackerWarhead,
+                        this.mopFuseSettings
                     );
 
                     if (handedOff) {
