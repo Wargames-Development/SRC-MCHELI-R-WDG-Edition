@@ -127,12 +127,12 @@ public class MCH_WheeledControlMathTest {
     public void directionChangeBrakesBeforeReversingAndReverseIsLimited() {
         double speed = 4.0D;
         double first = MCH_WheeledControlMath.forwardSpeed(speed, 4.0D, false, true, false, true);
-        assertTrue(first > 0.0D && first < speed);
+        assertEquals(3.97D, first, 0.000001D);
         for (int tick = 0; tick < 400; ++tick) {
             speed = MCH_WheeledControlMath.forwardSpeed(speed, 4.0D, false, true, false, true);
         }
         assertEquals(-0.6D, speed, 0.000001D);
-        assertTrue(MCH_WheeledControlMath.forwardSpeed(-0.6D, 4.0D, true, false, false, true) < 0.0D);
+        assertEquals(-0.57D, MCH_WheeledControlMath.forwardSpeed(-0.6D, 4.0D, true, false, false, true), 0.000001D);
         assertEquals(0.0D, MCH_WheeledControlMath.forwardSpeed(0.0D, 4.0D, false, true, false, false), 0.0D);
     }
 
@@ -146,32 +146,33 @@ public class MCH_WheeledControlMathTest {
             assertTrue(speed >= 0.0D);
         }
         assertEquals(0.0D, speed, 0.0D);
+        assertEquals(0.97D, MCH_WheeledControlMath.forwardSpeed(1.0D, 4.0D, true, true, false, true), 0.000001D);
         assertEquals(0.0D, MCH_WheeledControlMath.forwardSpeed(0.0D, 4.0D, true, true, false, true), 0.0D);
     }
 
     @Test
-    public void roadSpeedBrakingTakesSeveralSecondsRegardlessOfConfiguredTopSpeed() {
+    public void brakingFromTwentyMetersPerSecondTakes34TicksRegardlessOfTopSpeed() {
         for (double limit : new double[]{1.0D, 4.0D, 8.0D}) {
-            double speed = 1.0D; // 20 m/s: braking should take roughly 3.3 seconds.
+            double speed = 1.0D;
             int ticks = 0;
             for (; ticks < 20; ++ticks) {
                 speed = MCH_WheeledControlMath.forwardSpeed(speed, limit, false, false, true, true);
             }
-            assertTrue(speed > 0.65D && speed < 0.75D);
+            assertEquals(0.4D, speed, 0.000001D);
             for (; ticks < 100 && speed > 0.0D; ++ticks) {
                 double previous = speed;
                 speed = MCH_WheeledControlMath.forwardSpeed(speed, limit, false, false, true, true);
                 assertTrue(speed >= 0.0D && speed < previous);
             }
             assertEquals(0.0D, speed, 0.0D);
-            assertTrue(ticks >= 60 && ticks <= 75);
+            assertEquals(34, ticks);
         }
         double reverse = -0.6D;
-        for (int tick = 0; tick < 20; ++tick) {
+        for (int tick = 0; tick < 10; ++tick) {
             reverse = MCH_WheeledControlMath.forwardSpeed(reverse, 1.5D, false, false, true, true);
         }
-        assertTrue(reverse < -0.25D && reverse > -0.35D);
-        for (int tick = 20; tick < 60; ++tick) {
+        assertEquals(-0.3D, reverse, 0.000001D);
+        for (int tick = 10; tick < 20; ++tick) {
             reverse = MCH_WheeledControlMath.forwardSpeed(reverse, 1.5D, false, false, true, true);
             assertTrue(reverse <= 0.0D);
         }

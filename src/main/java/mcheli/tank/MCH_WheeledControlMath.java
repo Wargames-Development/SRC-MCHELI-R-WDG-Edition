@@ -2,8 +2,8 @@ package mcheli.tank;
 
 /** Ground driving calculations; no Minecraft or client dependencies. */
 public final class MCH_WheeledControlMath {
-    // One block is one metre; 20 ticks/second converts 6 m/s^2 to blocks/tick^2.
-    private static final double BRAKE_DECELERATION = 6.0D / 400.0D;
+    // One block is one metre. At 20 ticks/second, divide m/s^2 by 400 to get blocks/tick^2.
+    private static final double BRAKE_DECELERATION = 12.0D / 400.0D;
 
     private MCH_WheeledControlMath() {
     }
