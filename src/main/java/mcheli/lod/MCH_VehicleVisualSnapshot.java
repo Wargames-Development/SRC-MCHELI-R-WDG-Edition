@@ -9,6 +9,7 @@ import java.util.UUID;
 /** Immutable source visual state. DH owns recipient policy, timing and transport envelopes. */
 public final class MCH_VehicleVisualSnapshot {
     public static final int VERSION=4,MAX_BYTES=4096,STATE_COUNT=12;
+    private static final int CARGO_CANOPY_EXTENSION_MAGIC=0x434E5031; // CNP1
     public static final int HELICOPTER=1,PLANE=2,TANK=3,VEHICLE=4;
     public static final int YAW=0,PITCH=1,ROLL=2,TURRET_YAW=3,TURRET_PITCH=4,ROTOR=5,
         HATCH=6,CANOPY=7,GEAR=8,NOZZLE=9,WING=10,THROTTLE=11;
@@ -16,6 +17,7 @@ public final class MCH_VehicleVisualSnapshot {
     public final int entityId,kind,age,flags,light;
     public final String type,texture;
     public final double x,y,z,rotorPhase;
+    public final float cargoCanopyOffset;
     private final float[] state;
     private final byte[] parts;
     private volatile MCH_VehicleVisualParts decodedParts;
@@ -34,8 +36,15 @@ public final class MCH_VehicleVisualSnapshot {
     }
     public MCH_VehicleVisualSnapshot(UUID uuid,int entityId,int kind,int age,int flags,int light,String type,String texture,
             double x,double y,double z,float[] state,double rotorPhase,byte[] parts) {
+        this(uuid,entityId,kind,age,flags,light,type,texture,x,y,z,state,rotorPhase,parts,Float.NaN);
+    }
+    public MCH_VehicleVisualSnapshot(UUID uuid,int entityId,int kind,int age,int flags,int light,String type,String texture,
+            double x,double y,double z,float[] state,double rotorPhase,byte[] parts,float cargoCanopyOffset) {
         if(parts==null || parts.length>MCH_VehicleVisualParts.MAX_BYTES) throw new IllegalArgumentException("Invalid part payload");
         this.parts=parts.clone();
+        if(!Float.isNaN(cargoCanopyOffset) && (!Float.isFinite(cargoCanopyOffset) || Math.abs(cargoCanopyOffset)>16))
+            throw new IllegalArgumentException("Invalid cargo canopy offset");
+        this.cargoCanopyOffset=cargoCanopyOffset;
         if(!Double.isFinite(rotorPhase) || Math.abs(rotorPhase)>1e14) throw new IllegalArgumentException("Invalid rotor phase");
         this.rotorPhase=rotorPhase;
         if(uuid==null || entityId<0 || kind<HELICOPTER || kind>VEHICLE || age<0 || (flags & ~63)!=0
@@ -63,6 +72,7 @@ public final class MCH_VehicleVisualSnapshot {
         for(float value:state) out.putFloat(value);
         out.putDouble(rotorPhase).putShort((short)parts.length).put(parts);
         for(String value:new String[]{type,texture}) { byte[] text=name(value);out.put((byte)text.length).put(text); }
+        if(Float.isFinite(cargoCanopyOffset)) out.putInt(CARGO_CANOPY_EXTENSION_MAGIC).putFloat(cargoCanopyOffset);
         byte[] bytes=new byte[out.position()];out.flip();out.get(bytes);return bytes;
     }
     public static MCH_VehicleVisualSnapshot decode(byte[] bytes) {
@@ -77,8 +87,13 @@ public final class MCH_VehicleVisualSnapshot {
             if(length>MCH_VehicleVisualParts.MAX_BYTES || length>in.remaining()) throw new IllegalArgumentException("Invalid part envelope");
             byte[] parts=new byte[length];in.get(parts);
             String type=readName(in),texture=readName(in);
+            float cargoCanopyOffset=Float.NaN;
+            if(in.remaining()==Integer.BYTES+Float.BYTES && in.getInt()==CARGO_CANOPY_EXTENSION_MAGIC) {
+                cargoCanopyOffset=in.getFloat();
+                if(!Float.isFinite(cargoCanopyOffset)) throw new IllegalArgumentException("Invalid cargo canopy offset");
+            }
             if(in.hasRemaining()) throw new IllegalArgumentException("Trailing vehicle data");
-            return new MCH_VehicleVisualSnapshot(uuid,id,kind,age,flags,light,type,texture,x,y,z,state,rotorPhase,parts);
+            return new MCH_VehicleVisualSnapshot(uuid,id,kind,age,flags,light,type,texture,x,y,z,state,rotorPhase,parts,cargoCanopyOffset);
         } catch(java.nio.BufferUnderflowException | CharacterCodingException invalid) {
             throw new IllegalArgumentException("Truncated or malformed vehicle envelope",invalid);
         }

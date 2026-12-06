@@ -44,6 +44,7 @@ public class MCH_EntityInfo {
     public UUID aircraftUuid;
     /** Packed block/sky light from the server; -1 for older snapshot packets. */
     public int packedLight = -1;
+    public float cargoCanopyOffset = Float.NaN;
     /** Server-calculated altitude above terrain; NaN when an older snapshot did not provide it. */
     public double altitudeAboveGround = Double.NaN;
     /** Server-resolved crew/player team; empty when the entity has no team. */
@@ -183,6 +184,7 @@ public class MCH_EntityInfo {
         );
         if (aircraft != null) {
             info.aircraftUuid = e.getUniqueID();
+            info.cargoCanopyOffset = mcheli.parachute.MCH_EntityParachute.cargoCanopyOffset(aircraft);
             info.armEmitter = aircraft.isArmEmitterRadiating();
             info.landingGearRotation = aircraft.getLandingGearRotation();
             if (aircraft instanceof MCH_EntityTank && aircraft.getAcInfo() != null && !destroyed) {

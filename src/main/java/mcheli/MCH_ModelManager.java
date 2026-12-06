@@ -125,7 +125,11 @@ public class MCH_ModelManager extends W_ModelBase {
     }
 
     public static W_ModelCustom get(String path, String name) {
-        IModelCustom model = (IModelCustom) map.get(path + "/" + name);
+        return get(path + "/" + name);
+    }
+
+    public static W_ModelCustom get(String name) {
+        IModelCustom model = (IModelCustom) map.get(name);
         return model instanceof W_ModelCustom ? (W_ModelCustom) model : null;
     }
 

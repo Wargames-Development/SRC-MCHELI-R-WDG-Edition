@@ -2,6 +2,7 @@ package mcheli.lod;
 
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.helicopter.MCH_EntityHeli;
+import mcheli.parachute.MCH_EntityParachute;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.vehicle.MCH_EntityVehicle;
@@ -42,7 +43,8 @@ public final class MCH_ExternalVehiclePresentation {
             :kind==MCH_VehicleVisualSnapshot.PLANE?((MCP_EntityPlane)aircraft).presentationRotorPhase:0;
         int flags=(aircraft.getRiddenByEntity()!=null?1:0)|(aircraft.moveLeft?2:0)|(aircraft.moveRight?4:0)|(aircraft.onGround?8:0)|(aircraft.isSearchLightON()?16:0)|(aircraft.isRadarEnabledRuntime()?32:0);
         return new MCH_VehicleVisualSnapshot(aircraft.getUniqueID(),aircraft.getEntityId(),kind,aircraft.ticksExisted,flags,light(aircraft),
-            aircraft.getAcInfo().name,aircraft.getTextureName(),aircraft.posX,aircraft.posY,aircraft.posZ,state,rotorPhase,parts(aircraft,kind).encode()).encode();
+            aircraft.getAcInfo().name,aircraft.getTextureName(),aircraft.posX,aircraft.posY,aircraft.posZ,state,rotorPhase,
+            parts(aircraft,kind).encode(),MCH_EntityParachute.cargoCanopyOffset(aircraft)).encode();
     }
     private static MCH_VehicleVisualParts parts(MCH_EntityAircraft aircraft,int kind) {
         if(aircraft.weaponBays.length+aircraft.turretWeaponBays.length>MCH_VehicleVisualParts.MAX_PARTS) throw new IllegalArgumentException("Too many source bays");

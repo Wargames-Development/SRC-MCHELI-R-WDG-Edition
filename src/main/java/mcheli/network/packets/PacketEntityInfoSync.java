@@ -28,6 +28,7 @@ public class PacketEntityInfoSync extends PacketBase {
     private static final int ARM_EXTENSION_MAGIC = 0x41524D31; // "ARM1"
     private static final int LANDING_GEAR_EXTENSION_MAGIC = 0x47454152; // "GEAR"
     private static final int TANK_AIM_EXTENSION_MAGIC = 0x41494D31; // "AIM1"
+    private static final int CARGO_CANOPY_EXTENSION_MAGIC = 0x434E5031; // "CNP1"
     private static final int WEAPON_AIM_BYTES = 4 * Float.BYTES;
 
     private List<MCH_EntityInfo> entities;
@@ -111,6 +112,7 @@ public class PacketEntityInfoSync extends PacketBase {
         buf.writeInt(entities.size());
         for (MCH_EntityInfo info : entities) buf.writeFloat(info.landingGearRotation);
         writeTankAimExtension(buf);
+        writeCargoCanopyExtension(buf);
     }
 
     @Override
@@ -148,6 +150,39 @@ public class PacketEntityInfoSync extends PacketBase {
         readArmExtension(buf);
         readLandingGearExtension(buf);
         readTankAimExtension(buf);
+        readCargoCanopyExtension(buf);
+    }
+
+    private void writeCargoCanopyExtension(ByteBuf buf) {
+        int countIndex = -1;
+        int records = 0;
+        for (int i = 0; i < entities.size(); ++i) {
+            float offset = entities.get(i).cargoCanopyOffset;
+            if (!Float.isFinite(offset) || Math.abs(offset) > 16) continue;
+            if (countIndex < 0) {
+                buf.writeInt(CARGO_CANOPY_EXTENSION_MAGIC);
+                countIndex = buf.writerIndex();
+                buf.writeInt(0);
+            }
+            buf.writeInt(i).writeFloat(offset);
+            ++records;
+        }
+        if (countIndex >= 0) buf.setInt(countIndex, records);
+    }
+
+    private void readCargoCanopyExtension(ByteBuf buf) {
+        if (buf.readableBytes() < 8 || buf.getInt(buf.readerIndex()) != CARGO_CANOPY_EXTENSION_MAGIC) return;
+        buf.readInt();
+        int records = buf.readInt();
+        if (records < 0 || records > entities.size() || records > buf.readableBytes() / 8) return;
+        int previousIndex = -1;
+        for (int i = 0; i < records; ++i) {
+            int index = buf.readInt();
+            float offset = buf.readFloat();
+            if (index <= previousIndex || index >= entities.size()) return;
+            previousIndex = index;
+            if (Float.isFinite(offset) && Math.abs(offset) <= 16) entities.get(index).cargoCanopyOffset = offset;
+        }
     }
 
     private void writeTankAimExtension(ByteBuf buf) {

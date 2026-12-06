@@ -21,6 +21,7 @@ import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.helicopter.MCH_HeliInfo;
 import mcheli.helicopter.MCH_HeliInfoManager;
 import mcheli.helicopter.MCH_RenderHeli;
+import mcheli.parachute.MCH_RenderParachute;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
@@ -377,6 +378,9 @@ public class MCH_RenderFarVehicle {
                     pose.report("NO_MODEL", entry.getKey().intValue());
                     continue;
                 }
+                pose.canopyOffset = MCH_RenderParachute.vehicleCanopyOffset(current,
+                        pose.contact == null ? Float.NaN : pose.contact.cargoCanopyOffset);
+                double canopyRadius = MCH_RenderParachute.vehicleCanopyRadius(pose.canopyOffset);
                 // Test terrain at the true world pose. The projected draw position is only for
                 // frustum and depth placement.
                 double trueDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -389,7 +393,7 @@ public class MCH_RenderFarVehicle {
                 // model envelope. A second test of a compressed legacy position
                 // against the current GL frustum can reject that visible model.
                 if (!distantVisuals && !couldContributeToFrame(frustum, definition.info, dx, dy, dz,
-                        projectedBvr ? projectedDistance / trueDistance : 1.0D)) {
+                        projectedBvr ? projectedDistance / trueDistance : 1.0D, canopyRadius)) {
                     reportVisibility(pose, entry.getKey().intValue(), false, "OUTSIDE_FRUSTUM", now);
                     pose.report("OUTSIDE_FRUSTUM", entry.getKey().intValue());
                     continue;
@@ -407,6 +411,7 @@ public class MCH_RenderFarVehicle {
                 candidate.aircraft = current;
                 candidate.id = entry.getKey().intValue();
                 candidate.brightness = pose.lightmapBrightness;
+                candidate.canopyRadius = canopyRadius;
                 candidate.projected = projectedBvr;
                 // Acquire the mask before the native/LOD boundary. Native models
                 // in this band still draw at their original physical position.
@@ -424,7 +429,8 @@ public class MCH_RenderFarVehicle {
                     if(MCH_FMURThermal.isHeatPass() && candidate.aircraft!=null
                             && MCH_EntityAircraft.getAircraft_RiddenOrControl(mc.thePlayer)==candidate.aircraft) continue;
                     MCH_AircraftInfo info=candidate.definition.info;
-                    double radius=Math.max(64,2*Math.max(info.bodyWidth,Math.max(info.bodyHeight,Math.max(Math.abs(info.bbZmin),Math.abs(info.bbZmax)))));
+                    double bodyRadius=Math.max(64,2*Math.max(info.bodyWidth,Math.max(info.bodyHeight,Math.max(Math.abs(info.bbZmin),Math.abs(info.bbZmax)))));
+                    double radius=Math.max(bodyRadius,candidate.canopyRadius);
                     final int brightness=candidate.brightness<0?resolveLightmapBrightness(mc,pose,null,event.partialTicks):candidate.brightness;
                     MCH_DistantVisuals.submit(mc.theWorld,pose.x,pose.y,pose.z,pose.y,radius,event.partialTicks,brightness,()-> {
                         physicalCapture=true;
@@ -454,8 +460,9 @@ public class MCH_RenderFarVehicle {
                 depthTargets[nextDepth * 3 + 1] = candidate.pose.y;
                 depthTargets[nextDepth * 3 + 2] = candidate.pose.z;
                 MCH_AircraftInfo info = candidate.definition.info;
-                depthRadii[nextDepth] = Math.max(0.5D, Math.max(info.bodyWidth * 0.5D,
+                double bodyRadius = Math.max(0.5D, Math.max(info.bodyWidth * 0.5D,
                         Math.max(info.markerWidth, Math.max(Math.abs(info.bbZmin), Math.abs(info.bbZmax)))));
+                depthRadii[nextDepth] = Math.max(bodyRadius, candidate.canopyRadius);
                 nextDepth++;
             }
             boolean[] ready = depthAvailable && depthCandidateCount > 0 ? MCH_WGMapDepth.prepare(
@@ -731,6 +738,7 @@ public class MCH_RenderFarVehicle {
                     * (float)Math.sin(MCH_ClientEventHook.smoothing * Math.PI / 2.0D);
                 GL11.glColor4f(0.8F * factor, 0.4F * factor, 0.4F * factor, 1.0F);
             }
+            MCH_RenderParachute.renderVehicleCanopy(0.0D, 0.0D, 0.0D, pose.yaw, pose.canopyOffset);
             if (renderLocalModel) {
                 // The tracked entity has all animated part state and its selected skin.
                 MCH_RenderAircraft aircraftRenderer = (MCH_RenderAircraft)renderer;
@@ -781,7 +789,7 @@ public class MCH_RenderFarVehicle {
         boolean requiresTerrainMask;
         boolean depthConfigured;
         String withheldReason;
-        double depthNear, depthFar;
+        double depthNear, depthFar, canopyRadius;
     }
 
     private int resolveLightmapBrightness(Minecraft mc, SmoothedPose pose, MCH_EntityAircraft localAircraft, float partialTicks) {
@@ -1156,15 +1164,15 @@ public class MCH_RenderFarVehicle {
     }
 
     private static boolean couldContributeToFrame(Frustrum frustum, MCH_AircraftInfo info,
-            double dx, double dy, double dz, double scale) {
+            double dx, double dy, double dz, double scale, double canopyRadius) {
         if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)
                 || !Double.isFinite(scale) || scale <= 0.0D) return false;
         // Match renderContact's camera-relative projection. Generous model bounds keep edge vehicles.
         double x = RenderManager.instance.viewerPosX + dx * scale;
         double y = RenderManager.instance.viewerPosY + dy * scale;
         double z = RenderManager.instance.viewerPosZ + dz * scale;
-        double radius = Math.max(3.0D, Math.max(info.bodyWidth, Math.max(Math.abs(info.bbZmin),
-                Math.abs(info.bbZmax)))) * scale;
+        double radius = Math.max(canopyRadius, Math.max(3.0D, Math.max(info.bodyWidth, Math.max(Math.abs(info.bbZmin),
+                Math.abs(info.bbZmax))))) * scale;
         double height = Math.max(3.0D, Math.max(info.bodyHeight, info.markerHeight)) * scale;
         return frustum.isBoxInFrustum(x - radius, y - radius, z - radius,
                 x + radius, y + height + radius, z + radius);
@@ -1280,6 +1288,7 @@ public class MCH_RenderFarVehicle {
         private String entityClassName;
         private String entityName;
         private MCH_EntityInfo contact;
+        private float canopyOffset;
         private UUID aircraftUuid;
         private MCH_EntityAircraft visualAircraft;
         private int visualSeenFrame;

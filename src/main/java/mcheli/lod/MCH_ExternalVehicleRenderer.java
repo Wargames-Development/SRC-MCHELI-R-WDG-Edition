@@ -5,6 +5,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import java.util.*;
 import mcheli.aircraft.*;
 import mcheli.helicopter.*;
+import mcheli.parachute.MCH_RenderParachute;
 import mcheli.plane.*;
 import mcheli.tank.*;
 import mcheli.vehicle.*;
@@ -98,6 +99,7 @@ public final class MCH_ExternalVehicleRenderer {
         private MCH_EntityAircraft tracked;
         private float trackedPartial;
         private int sampledLight;
+        private float canopyOffset;
         private MCH_VehicleVisualParts first,last,current;
         private int visualTick=-1;
         private double previousX,previousY,previousZ,radius;
@@ -129,6 +131,8 @@ public final class MCH_ExternalVehicleRenderer {
             if(nativeEntity instanceof MCH_EntityAircraft && !(nativeEntity instanceof Detached) && !nativeEntity.isDead
                     && nativeEntity.getUniqueID().equals(pose.uuid) && ((MCH_EntityAircraft)nativeEntity).getAcInfo()==definition)
                 tracked=(MCH_EntityAircraft)nativeEntity;
+            canopyOffset=MCH_RenderParachute.vehicleCanopyOffset(tracked,pose.cargoCanopyOffset);
+            envelope=Math.max(envelope,Math.min(128,MCH_RenderParachute.vehicleCanopyRadius(canopyOffset)));
             trackedPartial=mcheli.MCH_ClientEventHook.smoothing;
             out[0]=tracked==null?sample.x:tracked.lastTickPosX+(tracked.posX-tracked.lastTickPosX)*trackedPartial;
             out[1]=tracked==null?sample.y:tracked.lastTickPosY+(tracked.posY-tracked.lastTickPosY)*trackedPartial;
@@ -243,6 +247,7 @@ public final class MCH_ExternalVehicleRenderer {
                 float roll=tracked==null?sample.state[2]:nativeAngle(vehicle.prevRotationRoll,vehicle.getRotRoll(),partial);
                 draw.renderAircraft(vehicle,x,y,z,yaw,pitch,roll,partial);
                 draw.renderCommonPart(vehicle,definition,0,0,0,partial);
+                MCH_RenderParachute.renderVehicleCanopy(x,y,z,yaw,canopyOffset);
                 renderedNanos=System.nanoTime();renderValid=true;nativeSinceRender=false;renderedPose=sample.appearance;
                 renderX=tracked==null?sample.x:tracked.lastTickPosX+(tracked.posX-tracked.lastTickPosX)*partial;
                 renderY=tracked==null?sample.y:tracked.lastTickPosY+(tracked.posY-tracked.lastTickPosY)*partial;

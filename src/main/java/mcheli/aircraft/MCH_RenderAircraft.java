@@ -7,6 +7,7 @@ import mcheli.gui.MCH_Gui;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
 import mcheli.multiplay.MCH_GuiTargetMarker;
+import mcheli.parachute.MCH_RenderParachute;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.render.MCH_RadarDisplayTextureManager;
 import mcheli.render.MCH_RenderFarVehicle;
@@ -1196,6 +1197,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
                 this.renderAircraft(ac, posX, posY, posZ, yaw, pitch, roll, tickTime);
                 this.renderCommonPart(ac, info, posX, posY, posZ, tickTime);
+                MCH_RenderParachute.renderNativeVehicleCanopy(ac, posX, posY, posZ, yaw);
                 renderLight(posX, posY, posZ, tickTime, ac, info);
                 this.restoreCommonRenderParam();
                 if(externalOwner) mcheli.lod.MCH_ExternalVehicleRenderer.observedNative(ac);

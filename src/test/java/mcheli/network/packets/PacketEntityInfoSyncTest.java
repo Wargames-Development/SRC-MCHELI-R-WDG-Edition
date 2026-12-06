@@ -199,6 +199,35 @@ public final class PacketEntityInfoSyncTest {
         }
     }
 
+    @Test public void cargoCanopyTrailerCoexistsWithTankAimAndIsOptional() throws Exception {
+        MCH_EntityInfo tank = aircraft(1);
+        MCH_EntityInfo unaffected = aircraft(2);
+        tank.cargoCanopyOffset = -0.625F;
+        tank.tankWeaponAim = new MCH_EntityInfo.WeaponAim[] {new MCH_EntityInfo.WeaponAim(30, 0, 0, 0)};
+        ByteBuf bytes = Unpooled.buffer();
+        try {
+            new PacketEntityInfoSync(java.util.Arrays.asList(tank, unaffected), 9L).encodeInto(null, bytes);
+            PacketEntityInfoSync decoded = new PacketEntityInfoSync();
+            decoded.decodeInto(null, bytes.duplicate());
+            assertEquals(-0.625F, getEntities(decoded).get(0).cargoCanopyOffset, 0);
+            assertTrue(Float.isNaN(getEntities(decoded).get(1).cargoCanopyOffset));
+            assertEquals(30, getEntities(decoded).get(0).tankWeaponAim[0].yaw, 0);
+
+            int end = bytes.writerIndex();
+            bytes.setFloat(end - Float.BYTES, Float.POSITIVE_INFINITY);
+            decoded.decodeInto(null, bytes.duplicate());
+            assertTrue(Float.isNaN(getEntities(decoded).get(0).cargoCanopyOffset));
+            bytes.writerIndex(end - 1);
+            decoded.decodeInto(null, bytes.duplicate());
+            assertTrue(Float.isNaN(getEntities(decoded).get(0).cargoCanopyOffset));
+            bytes.writerIndex(end - 16);
+            decoded.decodeInto(null, bytes.duplicate());
+            assertTrue(Float.isNaN(getEntities(decoded).get(0).cargoCanopyOffset));
+        } finally {
+            bytes.release();
+        }
+    }
+
     private static MCH_EntityInfo aircraft(int id) {
         return new MCH_EntityInfo(id, "world", "plane", "mcheli.plane.MCP_EntityPlane", 0, 64, 0, 0, 64, 0);
     }

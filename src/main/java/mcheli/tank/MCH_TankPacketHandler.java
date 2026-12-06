@@ -68,20 +68,7 @@ public class MCH_TankPacketHandler {
                     }
 
                     if (tank.isPilot(player)) {
-                        if (tank.isWheeledHandling()) {
-                            tank.receiveWheeledControl(player, pc);
-                        } else {
-                            tank.throttleUp = pc.throttleUp;
-                            tank.throttleDown = pc.throttleDown;
-                            double dx1 = tank.posX - tank.prevPosX;
-                            double dz = tank.posZ - tank.prevPosZ;
-                            double dist = dx1 * dx1 + dz * dz;
-                            if (pc.useBrake && tank.getCurrentThrottle() <= 0.03D && dist < 0.01D) {
-                                tank.moveLeft = false;
-                                tank.moveRight = false;
-                            }
-                            tank.setBrake(pc.useBrake);
-                        }
+                        tank.receiveGroundControl(player, pc);
                     }
 
                     if (tank.canOperateCountermeasures(player)) {

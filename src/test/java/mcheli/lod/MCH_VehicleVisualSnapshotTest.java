@@ -1,5 +1,6 @@
 package mcheli.lod;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.UUID;
 import org.junit.Test;
@@ -21,6 +22,19 @@ public class MCH_VehicleVisualSnapshotTest {
         copy.states()[0]=180;assertEquals(359,copy.state(0),0);
     }
     private void invalid(Runnable operation) { try { operation.run();fail("invalid snapshot accepted"); }catch(IllegalArgumentException expected) { } }
+    @Test public void deployedCanopySurvivesDeliveryAndOlderSnapshotsDefaultToAbsent() {
+        float[] state = new float[MCH_VehicleVisualSnapshot.STATE_COUNT];
+        MCH_VehicleVisualSnapshot vehicle = sample("tank", "skin", state);
+        MCH_VehicleVisualSnapshot dropping = new MCH_VehicleVisualSnapshot(vehicle.uuid, vehicle.entityId, vehicle.kind,
+            vehicle.age, vehicle.flags, vehicle.light, vehicle.type, vehicle.texture, vehicle.x, vehicle.y, vehicle.z,
+            state, vehicle.rotorPhase, vehicle.parts(), -0.625F);
+        byte[] deployed = dropping.encode();
+        assertEquals(-0.625F, MCH_VehicleVisualSnapshot.decode(deployed).cargoCanopyOffset, 0);
+        assertTrue(Float.isNaN(MCH_VehicleVisualSnapshot.decode(vehicle.encode()).cargoCanopyOffset));
+        invalid(() -> MCH_VehicleVisualSnapshot.decode(Arrays.copyOf(deployed, deployed.length - 1)));
+        ByteBuffer.wrap(deployed).putFloat(deployed.length - Float.BYTES, Float.POSITIVE_INFINITY);
+        invalid(() -> MCH_VehicleVisualSnapshot.decode(deployed));
+    }
     @Test public void malformedLengthsVersionsFlagsAndUtf8AreRejected() {
         byte[] good=sample("x","y",new float[MCH_VehicleVisualSnapshot.STATE_COUNT]).encode();
         for(int length=0;length<good.length;length++) { final byte[] truncated=Arrays.copyOf(good,length);invalid(()->MCH_VehicleVisualSnapshot.decode(truncated)); }

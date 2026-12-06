@@ -60,6 +60,42 @@ public class MCH_WheeledStepTest {
         }
     }
 
+    @Test public void fallingAcrossShallowDitchKeepsHorizontalMomentum() throws Exception {
+        for (double speed : new double[]{0.5D, 1.5D, 1.9D}) {
+            TestTank tank = tank(new DitchWorld());
+            tank.stepHeight = 0.6F;
+            tank.setPosition(2.0D, 0.96D, 1.5D);
+            // The hull has just descended into the three-block gap and lost ground contact.
+            tank.onGround = false;
+            tank.motionX = speed;
+            for (int tick = 0; tick < 8; ++tick) {
+                tank.moveEntity(tank.motionX, -0.08D, 0.0D);
+                assertEquals(speed, tank.motionX, 1.0E-9D);
+                assertFalse(tank.isCollidedHorizontally);
+            }
+            assertTrue(tank.posX > 5.0D);
+            assertEquals(1.0D, tank.boundingBox.minY, 1.0E-9D);
+        }
+    }
+
+    @Test public void airborneStepStillRefusesTallWallsAndUnsupportedHops() throws Exception {
+        for (boolean wall : new boolean[]{true, false}) {
+            TestTank tank = tank(new StepWorld(100, false) {
+                @Override public Block getBlock(int x, int y, int z) {
+                    return x == 4 && y >= 0 && y <= (wall ? 3 : 0) ? SOLID : null;
+                }
+            });
+            tank.stepHeight = 0.6F;
+            tank.setPosition(2.9D, 0.96D, 1.5D);
+            tank.onGround = false;
+            tank.motionX = 4.0D;
+            tank.moveEntity(tank.motionX, -0.08D, 0.0D);
+            assertEquals(0.0D, tank.motionX, 0.0D);
+            assertTrue(tank.isCollidedHorizontally);
+            assertTrue(tank.boundingBox.maxX <= 4.0D);
+        }
+    }
+
     private static TestTank tank(World world) throws Exception {
         // The aircraft constructor needs live mod initialization. Supply only the state used by moveEntity.
         Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
@@ -68,6 +104,8 @@ public class MCH_WheeledStepTest {
         tank.worldObj = world;
         tank.extraBoundingBox = new MCH_BoundingBox[0];
         tank.stepHeight = 1.5F;
+        tank.width = 2.0F;
+        tank.height = 0.7F;
         tank.onGround = true;
         tank.posY = 1.0D;
         tank.posZ = 1.9D;
@@ -81,7 +119,7 @@ public class MCH_WheeledStepTest {
         @Override protected void doBlockCollisions() { }
     }
 
-    private static final class StepWorld extends World {
+    static class StepWorld extends World {
         private final int overheadY;
         private final boolean wall;
 
@@ -106,6 +144,13 @@ public class MCH_WheeledStepTest {
         }
         @Override public List getEntitiesWithinAABBExcludingEntity(Entity entity, AxisAlignedBB box) {
             return Collections.emptyList();
+        }
+    }
+
+    private static final class DitchWorld extends StepWorld {
+        DitchWorld() { super(100, false); }
+        @Override public Block getBlock(int x, int y, int z) {
+            return y == -1 || y == 0 && (x < 1 || x >= 4) ? SOLID : null;
         }
     }
 }

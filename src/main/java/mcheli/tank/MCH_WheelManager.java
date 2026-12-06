@@ -64,6 +64,14 @@ public class MCH_WheelManager {
         this.avgZ = this.maxZ - this.minZ;
     }
 
+    void resetWheelPositions() {
+        for (MCH_EntityWheel wheel : this.wheels) {
+            Vec3 pos = this.parent.getTransformedPosition(wheel.pos);
+            wheel.setLocationAndAngles(pos.xCoord, pos.yCoord + 1.0D, pos.zCoord, 0.0F, 0.0F);
+            wheel.onGround = false;
+        }
+    }
+
     public void move(double x, double y, double z) {
         MCH_EntityAircraft ac = this.parent;
         if (ac.getAcInfo() != null) {

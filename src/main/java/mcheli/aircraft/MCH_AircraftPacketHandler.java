@@ -27,8 +27,8 @@ public class MCH_AircraftPacketHandler {
                 Entity e = player.worldObj.getEntityByID(req.entityID_Ac);
                 if (e instanceof MCH_EntityAircraft) {
                     MCH_EntityAircraft ac = (MCH_EntityAircraft) e;
-                    // Wheeled hull attitude is simulated by the server, never accepted from a pilot.
-                    if (ac instanceof MCH_EntityTank && ((MCH_EntityTank) ac).isWheeledHandling()) {
+                    // Ground vehicle hull attitude is simulated by the server.
+                    if (ac instanceof MCH_EntityTank) {
                         return;
                     }
                     ac.setRotRoll(req.roll);
