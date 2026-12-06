@@ -569,7 +569,7 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
     }
 
     private void updateTrackedSteering(float partialTicks) {
-        if (!this.isDestroyed()) {
+        if (!this.isDestroyed() && this.canUseFuel()) {
             if (super.isGunnerMode) {
                 this.setRotPitch(this.getRotPitch() * (float) Math.pow(0.95F, partialTicks));
                 this.setRotYaw(this.getRotYaw() + this.getAcInfo().autoPilotRot * 0.2F * partialTicks);
@@ -650,17 +650,30 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
     protected void onUpdate_Control(float partialTicks) {
         boolean active = this.worldObj.isRemote || this.applyGroundControl();
+        boolean hasFuel = this.canUseFuel();
         if (this.isWheeledHandling()) {
             if (!this.worldObj.isRemote) {
-                if (!this.canUseFuel() || this.getHP() * 100.0D / this.getMaxHP() < this.getAcInfo().engineShutdownThreshold) {
+                if (!hasFuel || this.getHP() * 100.0D / this.getMaxHP() < this.getAcInfo().engineShutdownThreshold) {
                     this.throttleUp = this.throttleDown = false;
                 }
-                this.setCurrentThrottle(MCH_WheeledControlMath.throttle(this.getCurrentThrottle(),
-                        active && (this.throttleUp ^ this.throttleDown) && !this.getBrake()));
+                this.setCurrentThrottle(hasFuel ? MCH_WheeledControlMath.throttle(this.getCurrentThrottle(),
+                        active && (this.throttleUp ^ this.throttleDown) && !this.getBrake()) : 0.0D);
                 this.throttleBack = 0.0F;
                 this.setThrottle(this.getCurrentThrottle());
             } else {
                 this.setCurrentThrottle(this.getThrottle());
+            }
+            return;
+        }
+
+        if (!hasFuel) {
+            if (super.isGunnerMode) {
+                this.switchGunnerMode(false);
+            }
+            this.setCurrentThrottle(0.0D);
+            super.throttleBack = 0.0F;
+            if (!super.worldObj.isRemote) {
+                this.setThrottle(0.0D);
             }
             return;
         }
@@ -670,10 +683,6 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             throttleUp = false;
             throttleBack = 0;
             return;
-        }
-
-        if (super.isGunnerMode && !this.canUseFuel()) {
-            this.switchGunnerMode(false);
         }
 
         super.throttleBack = (float) ((double) super.throttleBack * 0.8D);
@@ -686,9 +695,9 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             }
         }
 
-        if (this.getRiddenByEntity() != null && !this.getRiddenByEntity().isDead && this.isCanopyClose() && this.canUseFuel() && !this.isDestroyed()) {
+        if (this.getRiddenByEntity() != null && !this.getRiddenByEntity().isDead && this.isCanopyClose() && !this.isDestroyed()) {
             this.onUpdate_ControlSub(partialTicks);
-        } else if (this.isTargetDrone() && this.canUseFuel() && !this.isDestroyed()) {
+        } else if (this.isTargetDrone() && !this.isDestroyed()) {
             super.throttleUp = true;
             this.onUpdate_ControlSub(partialTicks);
         } else if (this.getCurrentThrottle() > 0.0D) {

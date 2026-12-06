@@ -2,8 +2,11 @@ package mcheli.tank;
 
 import com.google.common.io.ByteStreams;
 import mcheli.aircraft.MCH_AircraftInfo;
+import net.minecraft.entity.DataWatcher;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.world.World;
 import org.junit.Test;
 
@@ -67,6 +70,55 @@ public class MCH_TankSteeringTest {
         assertEquals(0.0F, tank.getRotYaw(), 0.0F);
     }
 
+    @Test public void emptySurvivalTankCannotDriveEvenWithLegacyInfiniteFuelEnabled() throws Exception {
+        for (boolean wheeled : new boolean[]{false, true}) {
+            TestTank tank = tank(false);
+            tank.info.loadItemData("WheeledHandling", Boolean.toString(wheeled));
+            tank.info.loadItemData("MaxFuel", "100");
+            tank.info.enableBack = true;
+            tank.setCommonStatus(4, true);
+            EntityPlayerMP driver = allocate(EntityPlayerMP.class);
+            driver.capabilities = new PlayerCapabilities();
+            tank.riddenByEntity = driver;
+            MCH_TankPacketPlayerControl reverse = intent(true, false, true, false);
+
+            tank.setCurrentThrottle(0.8D);
+            tank.throttleBack = 0.3F;
+            tank.receiveGroundControl(driver, reverse);
+            tank.onUpdate_Control(1.0F);
+            assertFalse(tank.canUseFuel());
+            assertEquals(0.0D, tank.getThrottle(), 0.0D);
+            assertEquals(0.0D, tank.getCurrentThrottle(), 0.0D);
+            assertEquals(0.0F, tank.throttleBack, 0.0F);
+            if (wheeled) {
+                assertFalse(tank.throttleDown);
+            }
+            tank.onUpdateAngles(1.0F);
+            assertEquals(0.0F, tank.getRotYaw(), 0.0F);
+
+            tank.setFuel(10);
+            tank.receiveGroundControl(driver, reverse);
+            tank.onUpdate_Control(1.0F);
+            assertTrue(tank.canUseFuel());
+            assertTrue(tank.throttleDown);
+            assertTrue(wheeled ? tank.getCurrentThrottle() > 0.0D : tank.throttleBack > 0.0F);
+
+            tank.setFuel(0);
+            driver.capabilities.isCreativeMode = true;
+            assertTrue(tank.canUseFuel());
+        }
+    }
+
+    @Test public void trackedReversePropulsionConsumesFuel() throws Exception {
+        TestTank tank = tank(false);
+        tank.info.loadItemData("MaxFuel", "100");
+        tank.info.loadItemData("FuelConsumption", "2.0");
+        tank.setFuel(10);
+        tank.throttleBack = 0.8F;
+        tank.updateFuel();
+        assertEquals(8, tank.getFuel());
+    }
+
     @Test public void renderFramesDoNotIntegrateTrackedOrWheeledHeading() throws Exception {
         for (boolean wheeled : new boolean[]{false, true}) {
             TestTank tank = tank(true);
@@ -106,6 +158,11 @@ public class MCH_TankSteeringTest {
         tank.info.loadItemData("WeightType", "tank");
         tank.info.pivotTurnThrottle = 0.0F;
         tank.info.mobilityYawOnGround = 1.0F;
+        tank.watcher = new DataWatcher(tank);
+        tank.watcher.addObject(19, 0);
+        tank.watcher.addObject(23, 0);
+        tank.watcher.addObject(25, 0);
+        tank.watcher.addObject(29, 0);
         Field wheels = MCH_EntityTank.class.getDeclaredField("WheelMng");
         wheels.setAccessible(true);
         wheels.set(tank, new MCH_WheelManager(tank));
@@ -124,9 +181,12 @@ public class MCH_TankSteeringTest {
 
     private static final class TestTank extends MCH_EntityTank {
         MCH_TankInfo info;
+        DataWatcher watcher;
         boolean brake;
         TestTank(World world) { super(world); }
         @Override public MCH_AircraftInfo getAcInfo() { return this.info; }
+        @Override public DataWatcher getDataWatcher() { return this.watcher; }
+        @Override public boolean canSupply() { return false; }
         @Override public boolean isWheeledHandling() { return this.info.isWheeledHandling(); }
         @Override public boolean isPilot(Entity player) { return player == this.riddenByEntity; }
         @Override public boolean isCanopyClose() { return true; }

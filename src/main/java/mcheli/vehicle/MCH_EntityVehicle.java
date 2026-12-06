@@ -244,7 +244,7 @@ public class MCH_EntityVehicle extends MCH_EntityAircraft {
     }
 
     protected void onUpdate_ControlOnGround() {
-        if (!super.worldObj.isRemote) {
+        if (!super.worldObj.isRemote && this.canUseFuel()) {
             boolean move = false;
             float yaw = super.rotationYaw;
             double x = 0.0D;
@@ -282,6 +282,13 @@ public class MCH_EntityVehicle extends MCH_EntityAircraft {
             }
         }
 
+    }
+
+    @Override
+    protected double getFuelThrottle() {
+        // This vehicle type applies a fixed drive force directly from the movement keys.
+        return this.getVehicleInfo() != null && this.getVehicleInfo().isEnableMove && super.riddenByEntity != null
+                && !super.riddenByEntity.isDead && (super.throttleUp || super.throttleDown) ? 1.0D : 0.0D;
     }
 
     protected void onUpdate_Particle() {

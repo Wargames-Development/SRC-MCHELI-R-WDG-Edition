@@ -23,9 +23,12 @@ explicitly denies pickup even when the global default is enabled. These content
 pack definitions are not included in this source checkout, so the TOW definition
 must be updated in the installed content pack.
 
-Existing restrictions still apply: `PreventingBroken = true` disables all
-survival pickup, and `BreakableOnlyPickaxe = true` requires a pickaxe. The normal
-rider and multiplayer attack checks remain in place. A denied pickup attack
+`PreventingBroken = true` disables all survival pickup. A vehicle that allows
+survival pickup inherits the server's `BreakableOnlyPickaxe` setting unless its
+definition specifies its own value. With `SurvivalPickup = true` and
+`BreakableOnlyPickaxe = false`, survival players can pick up an empty M220 TOW or
+9M133 Kornet with a bare-hand hit. The normal rider and multiplayer attack
+checks still apply. A denied pickup attack
 follows ordinary combat damage rules; this setting does not make vehicles
 invulnerable.
 
@@ -54,8 +57,10 @@ content definitions to clients as usual. Definition reload also resets a removed
    consistent with their existing persistence settings.
 3. Enable the global default. Confirm a vehicle without an override can be
    picked up, while one with `SurvivalPickup = false` cannot.
-4. Test `PreventingBroken = true` and `BreakableOnlyPickaxe = true` separately.
-   Confirm the former blocks survival pickup and the latter requires a pickaxe.
+4. Enable `BreakableOnlyPickaxe = true` on the server. Confirm a launcher's
+   `BreakableOnlyPickaxe = false` override allows bare-hand pickup and an opted-in
+   vehicle that inherits the server value still requires a pickaxe. Enable
+   `PreventingBroken = true` and confirm both vehicles deny survival pickup.
 5. In creative, remove vehicles with both overrides and both global defaults.
    Confirm removal still works; check sneaking and `DropItemInCreativeMode` for
    the expected item drops.

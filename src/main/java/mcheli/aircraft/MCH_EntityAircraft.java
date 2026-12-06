@@ -533,6 +533,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isInfinityFuel(Entity player, boolean checkOtherSeet) {
+        // A survival pilot still needs fuel on servers with the legacy override enabled.
+        if (player instanceof EntityPlayer) {
+            return this.isCreative(player);
+        }
         if (!this.isCreative(player) && !this.getCommonStatus(4)) {
             if (checkOtherSeet) {
                 MCH_EntitySeat[] arr$ = this.getSeats();
@@ -1177,7 +1181,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                 isDamageSourcePlayer = true;
                             } else if (getAcInfo() != null) {
                                 if (!MCH_Config.PreventingBroken.prmBool && getAcInfo().isSurvivalPickupAllowed()) {
-                                    if (MCH_Config.BreakableOnlyPickaxe.prmBool) {
+                                    if (getAcInfo().requiresPickaxeForSurvivalPickup()) {
                                         if (cmd.getCurrentEquippedItem() != null && cmd.getCurrentEquippedItem().getItem() instanceof ItemPickaxe) {
                                             isDamageSourcePlayer = true;
                                         }
@@ -3059,8 +3063,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
 
             if (!this.isDestroyed() && !super.worldObj.isRemote) {
-                if (this.getCountOnUpdate() % 20 == 0 && this.getFuel() > 1 && this.getThrottle() > 0.0D && this.fuelSuppliedCount <= 0) {
-                    double curFuel = this.getThrottle() * 1.4D;
+                if (this.getCountOnUpdate() % 20 == 0 && this.getFuel() > 1 && this.fuelSuppliedCount <= 0) {
+                    double curFuel = this.getFuelThrottle() * 1.4D;
                     if (curFuel > 1.0D) {
                         curFuel = 1.0D;
                     }
@@ -3103,6 +3107,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
 
         }
+    }
+
+    protected double getFuelThrottle() {
+        return Math.max(this.getThrottle(), this.throttleBack);
     }
 
     public float getFuelConsumptionFactor() {

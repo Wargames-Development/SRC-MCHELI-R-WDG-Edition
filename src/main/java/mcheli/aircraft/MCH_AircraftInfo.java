@@ -50,8 +50,9 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
     public float gravity;
     public float gravityInWater;
     public int maxHp;
-    // Null inherits the server config; explicit true/false overrides its pickup default.
+    // Unset pickup options inherit the server config.
     private Boolean survivalPickup;
+    private Boolean breakableOnlyPickaxe;
     public float armorMinDamage;
     public float armorMaxDamage;
     public float armorDamageFactor;
@@ -956,6 +957,18 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         return this.survivalPickup != null ? this.survivalPickup : MCH_Config.EnableSurvivalVehiclePickup.prmBool;
     }
 
+    public boolean requiresPickaxeForSurvivalPickup() {
+        return this.breakableOnlyPickaxe != null ? this.breakableOnlyPickaxe : MCH_Config.BreakableOnlyPickaxe.prmBool;
+    }
+
+    private boolean parsePickupOption(String item, String data) {
+        String value = data.trim();
+        if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
+            throw new IllegalArgumentException(item + " must be true or false: " + data);
+        }
+        return this.toBool(value);
+    }
+
     public void loadItemData(String item, String data) {
         if (thermalProfiles.read(item, data)) return;
         if (item.compareTo("displayname") == 0) {
@@ -972,11 +985,9 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
             } else if (item.equalsIgnoreCase("CanRide")) {
                 this.canRide = this.toBool(data, true);
             } else if (item.equalsIgnoreCase("SurvivalPickup")) {
-                String value = data.trim();
-                if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
-                    throw new IllegalArgumentException("SurvivalPickup must be true or false: " + data);
-                }
-                this.survivalPickup = this.toBool(value);
+                this.survivalPickup = this.parsePickupOption(item, data);
+            } else if (item.equalsIgnoreCase("BreakableOnlyPickaxe")) {
+                this.breakableOnlyPickaxe = this.parsePickupOption(item, data);
             } else if (item.equalsIgnoreCase("MaxFuel")) {
                 this.maxFuel = this.toInt(data, 0, 100000000);
             } else if (item.equalsIgnoreCase("FuelConsumption")) {
@@ -1950,6 +1961,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
     public void preReload() {
         this.thermalProfiles.clear();
         this.survivalPickup = null;
+        this.breakableOnlyPickaxe = null;
         this.textureNameList.clear();
         this.textureNameList.add(this.name);
         this.cameraList.clear();
