@@ -700,7 +700,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
     }
 
     private static float getTurretRenderYaw(MCH_EntityAircraft ac, float tickTime) {
-        if (ac instanceof MCH_EntityTank && ((MCH_EntityTank) ac).isWheeledHandling()) {
+        if (ac instanceof MCH_EntityTank) {
             float aim = W_Lib.isClientPlayer(ac.getRiddenByEntity()) ? ac.getLastRiderYaw()
                     : MCH_Lib.smoothRot(ac.getLastRiderYaw(), ac.prevLastRiderYaw, tickTime);
             return MCH_WheeledControlMath.relativeRenderYaw(0.0F, aim, ac.calcRotYaw(tickTime));

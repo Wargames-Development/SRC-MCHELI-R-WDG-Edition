@@ -2,11 +2,16 @@ package mcheli.tank;
 
 import com.google.common.io.ByteStreams;
 import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponMachineGun2;
+import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.entity.DataWatcher;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.PlayerCapabilities;
+import net.minecraft.util.MathHelper;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import org.junit.Test;
 
@@ -128,6 +133,55 @@ public class MCH_TankSteeringTest {
             for (int frame = 0; frame < 240; ++frame) tank.onUpdateAngles(1.0F / 12.0F);
             assertEquals(45.0F, tank.getRotYaw(), 0.0F);
         }
+    }
+
+    @Test public void renderedTurretHoldsWorldAimWhileBothKindsOfHullTurn() throws Exception {
+        for (boolean wheeled : new boolean[]{false, true}) {
+            TestTank tank = tank(true);
+            tank.info.loadItemData("WheeledHandling", Boolean.toString(wheeled));
+            EntityPlayerMP driver = allocate(EntityPlayerMP.class);
+            tank.riddenByEntity = driver;
+            MCH_WeaponSet weapon = installTurret(tank);
+
+            for (float[] headings : new float[][]{{20.0F, 26.0F}, {179.0F, -175.0F}, {-179.0F, 175.0F}}) {
+                tank.prevRotationYaw = headings[0];
+                tank.setRotYaw(headings[1]);
+                driver.rotationYaw = tank.lastRiderYaw = 73.0F;
+                tank.updateWeaponsRotation();
+                assertEquals(73.0F, MathHelper.wrapAngleTo180_float(tank.getRotYaw() + weapon.rotationYaw), 0.0001F);
+                for (float frame : new float[]{0.0F, 0.25F, 0.5F, 0.75F, 1.0F}) {
+                    tank.updateWeaponsRotationForRender(frame);
+                    float renderedAim = tank.calcRotYaw(frame) + weapon.rotationYaw;
+                    assertEquals(73.0F, MathHelper.wrapAngleTo180_float(renderedAim), 0.0001F);
+                    assertEquals(weapon.rotationYaw, weapon.prevRotationYaw, 0.0F);
+                    assertEquals(headings[0], tank.prevRotationYaw, 0.0F);
+                    assertEquals(headings[1], tank.getRotYaw(), 0.0F);
+                }
+            }
+
+            // Mouse aim still updates on consecutive frames without a hull tick.
+            tank.prevRotationYaw = 20.0F;
+            tank.setRotYaw(20.0F);
+            for (float aim : new float[]{40.0F, 43.0F, 46.0F}) {
+                driver.rotationYaw = tank.lastRiderYaw = aim;
+                tank.updateWeaponsRotationForRender(0.5F);
+                assertEquals(aim - 20.0F, weapon.rotationYaw, 0.0001F);
+            }
+        }
+    }
+
+    private static MCH_WeaponSet installTurret(TestTank tank) {
+        String name = "test_turret";
+        MCH_AircraftInfo.WeaponSet definition = tank.info.new WeaponSet(name);
+        definition.weapons.add(tank.info.new Weapon(0, 0, 0, 0, 0, 0, 0, 0,
+                true, 0, 0, -360, 360, -20, 30, true));
+        tank.info.weaponSetList.add(definition);
+        MCH_WeaponInfo info = new MCH_WeaponInfo(name);
+        info.type = "machinegun2";
+        MCH_WeaponSet weapon = new MCH_WeaponSet(new MCH_WeaponMachineGun2(tank.worldObj,
+                Vec3.createVectorHelper(0, 0, 0), 0, 0, name, info));
+        tank.weapons = new MCH_WeaponSet[]{weapon};
+        return weapon;
     }
 
     private static boolean apply(TestTank tank) throws Exception {

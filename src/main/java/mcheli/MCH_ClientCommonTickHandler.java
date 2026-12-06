@@ -1161,19 +1161,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                         var19.prevLastRiderPitch = var17.prevRotationPitch;
                     }
 
-                    if (var19 instanceof MCH_EntityTank && ((MCH_EntityTank) var19).isWheeledHandling()) {
-                        float hullYaw = var19.getRotYaw();
-                        try {
-                            // Local weapon poses update per frame. Apply existing aim
-                            // limits relative to the drawn hull, rather than its tick yaw.
-                            var19.setRotYaw(var19.calcRotYaw(partialTicks));
-                            var19.updateWeaponsRotation();
-                        } finally {
-                            var19.setRotYaw(hullYaw);
-                        }
-                    } else {
-                        var19.updateWeaponsRotation();
-                    }
+                    var19.updateWeaponsRotationForRender(partialTicks);
                 }
 
                 MCH_ViewEntityDummy var24 = MCH_ViewEntityDummy.getInstance(var17.worldObj);

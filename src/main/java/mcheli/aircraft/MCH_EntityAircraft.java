@@ -6294,10 +6294,24 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void updateWeaponsRotation() {
+        this.updateWeaponsRotation(this.getRotYaw());
+    }
+
+    @SideOnly(Side.CLIENT)
+    public void updateWeaponsRotationForRender(float partialTicks) {
+        if (this instanceof MCH_EntityTank) {
+            // Match the frame's hull yaw without changing the entity's tick pose.
+            this.updateWeaponsRotation(this.calcRotYaw(partialTicks));
+        } else {
+            this.updateWeaponsRotation();
+        }
+    }
+
+    private void updateWeaponsRotation(float hullYaw) {
         if (this.getAcInfo() != null) {
             if (this.getAcInfo().getWeaponNum() > 0) {
                 if (!this.isDestroyed()) {
-                    float yaw = MathHelper.wrapAngleTo180_float(this.getRotYaw());
+                    float yaw = MathHelper.wrapAngleTo180_float(hullYaw);
                     float pitch = MathHelper.wrapAngleTo180_float(this.getRotPitch());
 
                     for (int wid = 0; wid < this.weapons.length; ++wid) {
@@ -6310,7 +6324,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                             }
 
                             if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
-                                w.rotationTurretYaw = this.getLastRiderYaw() - this.getRotYaw();
+                                w.rotationTurretYaw = this.getLastRiderYaw() - hullYaw;
                             } else {
                                 if ((int) wi.minYaw != 0 || (int) wi.maxYaw != 0) {
                                     float ty = wi.turret ? MathHelper.wrapAngleTo180_float(this.getLastRiderYaw()) - yaw : 0.0F;
