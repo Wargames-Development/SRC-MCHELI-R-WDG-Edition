@@ -29,12 +29,11 @@ Missing keys preserve the preceding default acceleration calculation and
 axle-derived steering geometry. Reloading resets overrides if keys are removed.
 Malformed, non-finite or out-of-range values fail at definition loading.
 
-The shared high-speed lateral budget is now 5 m/s² (about 0.5g), replacing
-32 m/s² (about 3.3g). It is a conservative usable road-handling assumption, not a
-measured tire-grip rating. Slow down for tight turns; faster turns widen naturally.
-Throttle still takes two seconds to build and one second to release. Braking,
-coasting, reverse limits, intent validation and server movement authority are
-preserved. New profile settings do not change turret or camera interpolation.
+The shared lateral acceleration limit is 10 m/s². Where grip limits steering,
+the turn radius at a given speed is half what it was at 5 m/s². Each vehicle's
+low-speed turn radius still comes from its definition or axle geometry. Wheeled
+braking uses a shared 15 m/s² rate. Throttle takes two seconds to build and one
+second to release.
 
 ## Selected profiles
 

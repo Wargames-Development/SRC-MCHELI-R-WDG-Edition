@@ -9,10 +9,9 @@ retain legacy handling for a car, or `true` to enable wheeled handling for a
 definition with another collision weight type. WeightType's collision and block
 destruction meanings are unchanged.
 
-The later [researched movement profiles](researched-wheeled-profiles.md) add
-optional `WheeledAcceleration` and `WheeledTurnRadius` fields and revise the
-high-speed lateral budget to approximately 0.5g. That document contains current
-pack values, units, sources and validation for the tuning follow-up.
+The [researched movement profiles](researched-wheeled-profiles.md) document the
+optional `WheeledAcceleration` and `WheeledTurnRadius` fields, pack values, units,
+and sources.
 
 ```text
 WeightType=car
@@ -36,17 +35,18 @@ Both client and server must load matching definitions.
   outermost existing SetWheelPos axles, with a four-block fallback. No wheelbase,
   tire, gear, or acceleration tuning fields are required.
 - Steering uses signed incoming motion, so reverse turns naturally and a stopped
-  hull cannot pivot. A fixed lateral acceleration budget reduces the permitted
-  wheel angle and widens fast turns; the displayed wheels use that same angle.
+  hull cannot pivot. A fixed lateral acceleration limit of 10 m/s squared
+  reduces the permitted wheel angle at speed. The displayed wheels use that
+  same angle.
 - Grounded lateral grip makes velocity follow the steered hull. Forward speed
   has its own acceleration/coasting model, rather than the legacy double drag.
 - The brake key decelerates motion directly. Steering and braking work while
   coasting after fuel loss or engine shutdown; propulsion does not.
-  Braking uses a fixed 12 m/s squared (0.03 blocks/tick squared) for all wheeled
+  Braking uses a fixed 15 m/s squared (0.0375 blocks/tick squared) for all wheeled
   vehicles. The brake key, opposite direction key, and both direction keys
   together use that same rate. Releasing throttle retains 99.9% of forward/reverse speed
   each tick, then removes up to 0.001 blocks/tick for rolling resistance.
-  At 20 m/s on flat ground, deliberate braking takes about 1.7 seconds.
+  At 20 m/s on flat ground, deliberate braking takes about 1.35 seconds.
   Releasing the throttle coasts much longer. Both paths settle at zero without
   reversing the vehicle.
 - No tire acceleration or steering yaw is applied in the air. Floating vehicles

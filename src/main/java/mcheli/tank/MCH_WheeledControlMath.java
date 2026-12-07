@@ -3,7 +3,8 @@ package mcheli.tank;
 /** Ground driving calculations; no Minecraft or client dependencies. */
 public final class MCH_WheeledControlMath {
     // One block is one metre. At 20 ticks/second, divide m/s^2 by 400 to get blocks/tick^2.
-    private static final double BRAKE_DECELERATION = 12.0D / 400.0D;
+    private static final double BRAKE_DECELERATION = 15.0D / 400.0D;
+    private static final double MAX_LATERAL_ACCELERATION = 10.0D / 400.0D;
 
     private MCH_WheeledControlMath() {
     }
@@ -99,9 +100,8 @@ public final class MCH_WheeledControlMath {
         if (!Double.isFinite(speed) || !Float.isFinite(steering) || !Double.isFinite(wheelbase)) {
             return 0.0F;
         }
-        // Bicycle geometry at low speed; approximately 0.5g of road grip widens fast turns.
-        // 5 m/s^2 becomes 0.0125 blocks/tick^2 at 20 TPS, rather than the old 3.3g budget.
-        double yawLimit = Math.min(Math.toRadians(8.0D), 0.0125D / Math.max(0.1D, Math.abs(speed)));
+        // Lateral acceleration is speed times yaw rate. Limit it as speed increases.
+        double yawLimit = Math.min(Math.toRadians(8.0D), MAX_LATERAL_ACCELERATION / Math.max(0.1D, Math.abs(speed)));
         double angleLimit = Math.atan(yawLimit * Math.max(1.0D, wheelbase) / Math.max(0.001D, Math.abs(speed)));
         double limit = Math.min(1.0D, angleLimit / Math.toRadians(35.0D));
         return (float) Math.max(-limit, Math.min(steering, limit));

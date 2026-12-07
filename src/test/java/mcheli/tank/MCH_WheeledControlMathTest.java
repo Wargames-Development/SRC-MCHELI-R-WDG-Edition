@@ -127,12 +127,12 @@ public class MCH_WheeledControlMathTest {
     public void directionChangeBrakesBeforeReversingAndReverseIsLimited() {
         double speed = 4.0D;
         double first = MCH_WheeledControlMath.forwardSpeed(speed, 4.0D, false, true, false, true);
-        assertEquals(3.97D, first, 0.000001D);
+        assertEquals(3.9625D, first, 0.000001D);
         for (int tick = 0; tick < 400; ++tick) {
             speed = MCH_WheeledControlMath.forwardSpeed(speed, 4.0D, false, true, false, true);
         }
         assertEquals(-0.6D, speed, 0.000001D);
-        assertEquals(-0.57D, MCH_WheeledControlMath.forwardSpeed(-0.6D, 4.0D, true, false, false, true), 0.000001D);
+        assertEquals(-0.5625D, MCH_WheeledControlMath.forwardSpeed(-0.6D, 4.0D, true, false, false, true), 0.000001D);
         assertEquals(0.0D, MCH_WheeledControlMath.forwardSpeed(0.0D, 4.0D, false, true, false, false), 0.0D);
     }
 
@@ -146,32 +146,32 @@ public class MCH_WheeledControlMathTest {
             assertTrue(speed >= 0.0D);
         }
         assertEquals(0.0D, speed, 0.0D);
-        assertEquals(0.97D, MCH_WheeledControlMath.forwardSpeed(1.0D, 4.0D, true, true, false, true), 0.000001D);
+        assertEquals(0.9625D, MCH_WheeledControlMath.forwardSpeed(1.0D, 4.0D, true, true, false, true), 0.000001D);
         assertEquals(0.0D, MCH_WheeledControlMath.forwardSpeed(0.0D, 4.0D, true, true, false, true), 0.0D);
     }
 
     @Test
-    public void brakingFromTwentyMetersPerSecondTakes34TicksRegardlessOfTopSpeed() {
+    public void brakingFromTwentyMetersPerSecondTakes27TicksRegardlessOfTopSpeed() {
         for (double limit : new double[]{1.0D, 4.0D, 8.0D}) {
             double speed = 1.0D;
             int ticks = 0;
             for (; ticks < 20; ++ticks) {
                 speed = MCH_WheeledControlMath.forwardSpeed(speed, limit, false, false, true, true);
             }
-            assertEquals(0.4D, speed, 0.000001D);
+            assertEquals(0.25D, speed, 0.000001D);
             for (; ticks < 100 && speed > 0.0D; ++ticks) {
                 double previous = speed;
                 speed = MCH_WheeledControlMath.forwardSpeed(speed, limit, false, false, true, true);
                 assertTrue(speed >= 0.0D && speed < previous);
             }
             assertEquals(0.0D, speed, 0.0D);
-            assertEquals(34, ticks);
+            assertEquals(27, ticks);
         }
         double reverse = -0.6D;
         for (int tick = 0; tick < 10; ++tick) {
             reverse = MCH_WheeledControlMath.forwardSpeed(reverse, 1.5D, false, false, true, true);
         }
-        assertEquals(-0.3D, reverse, 0.000001D);
+        assertEquals(-0.225D, reverse, 0.000001D);
         for (int tick = 10; tick < 20; ++tick) {
             reverse = MCH_WheeledControlMath.forwardSpeed(reverse, 1.5D, false, false, true, true);
             assertTrue(reverse <= 0.0D);
@@ -230,13 +230,12 @@ public class MCH_WheeledControlMathTest {
                 < MCH_WheeledControlMath.effectiveSteering(2.0D, 1.0F, 4.0D));
         float fastSteering = MCH_WheeledControlMath.effectiveSteering(4.0D, 1.0F, 4.0D);
         assertEquals(0.0F, MCH_WheeledControlMath.steering(fastSteering, false, false), 0.0F);
-        double previousRadius = 0.0D;
+        double fullLockRadius = 4.0D / Math.tan(Math.toRadians(35.0D));
         for (double speed : new double[]{0.1D, 0.2D, 0.5D, 1.0D, 2.0D, 4.0D, 8.0D}) {
             double yaw = Math.toRadians(MCH_WheeledControlMath.yawStep(speed, 1.0F, 4.0D));
-            double radius = speed / yaw;
-            assertTrue(radius + 0.000001D >= previousRadius);
-            assertTrue(speed * yaw * 400.0D <= 5.0001D);
-            previousRadius = radius;
+            double metersPerSecond = speed * 20.0D;
+            double expectedRadius = Math.max(fullLockRadius, metersPerSecond * metersPerSecond / 10.0D);
+            assertEquals(expectedRadius, speed / yaw, expectedRadius * 0.000001D);
         }
         assertEquals(0.0F, MCH_WheeledControlMath.yawStep(Double.NaN, 1.0F, 4.0D), 0.0F);
         assertEquals(0.0D, MCH_WheeledControlMath.forwardSpeed(1.0D, Double.POSITIVE_INFINITY,
