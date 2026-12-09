@@ -6,6 +6,7 @@ import com.wdg.wgmap.waypoint.model.WaypointAuthority;
 import mcheli.MCH_ClientTickHandlerBase;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.integration.dh.DhLaserTerrainBridge;
+import mcheli.render.MCH_RenderGPSPosition;
 import mcheli.integration.wgmap.WGMapGpsTarget;
 import mcheli.weapon.MCH_GPSPosition;
 import net.minecraft.client.Minecraft;
@@ -76,8 +77,10 @@ public final class WGMapGpsClientBridge {
             }
 
             // Sample the current pose each time. The warm-up only primes DH's cache.
-            Vec3 start = view.getPosition(1.0F);
-            Vec3 look = view.getLookVec().normalize();
+            Vec3[] renderedAim = MCH_RenderGPSPosition.getRenderedGunnerAim(player);
+            if (renderedAim == null) return;
+            Vec3 start = renderedAim[0];
+            Vec3 look = renderedAim[1];
             Vec3 end = start.addVector(look.xCoord * GUNNER_MARK_RANGE, look.yCoord * GUNNER_MARK_RANGE,
                     look.zCoord * GUNNER_MARK_RANGE);
             if (!acceptPress) {

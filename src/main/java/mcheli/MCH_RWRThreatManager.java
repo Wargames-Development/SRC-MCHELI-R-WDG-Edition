@@ -5,6 +5,7 @@ import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.mob.MCH_EntityGunner;
 import mcheli.network.packets.PacketRWRThreatSync;
 import mcheli.weapon.MCH_EntityBaseBullet;
+import mcheli.weapon.MCH_IMissile;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -294,12 +295,20 @@ public class MCH_RWRThreatManager {
             return;
         }
         for (Entity e : loaded) {
-            if (!(e instanceof MCH_EntityBaseBullet)) {
+            if (!(e instanceof MCH_EntityBaseBullet) || !(e instanceof MCH_IMissile)) {
                 continue;
             }
             MCH_EntityBaseBullet bullet = (MCH_EntityBaseBullet) e;
             if (bullet.isDead || bullet.targetEntity == null || bullet.targetEntity.isDead) {
                 continue;
+            }
+            if (!bullet.isActiveRadarCaptured() && bullet.isDataLinkRelayMode() && bullet.isDataLinkTwsSelectedOnly()) continue;
+            if (bullet.shootingAircraft instanceof MCH_EntityAircraft) {
+                MCH_EntityAircraft shooter = (MCH_EntityAircraft) bullet.shootingAircraft;
+                if (isTargetRwrReceivable(shooter)) {
+                    touchThreatFromPosition(shooter, shooter.getEntityId(), MCH_RWRThreatEvent.EMITTER_MISSILE,
+                        MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK, "MSL", bullet.posX, bullet.posY, bullet.posZ, now, 1, 1.0F);
+                }
             }
             MCH_EntityAircraft target = resolveThreatReceiverAircraft(bullet.targetEntity);
             if (!isTargetRwrReceivable(target) || target.worldObj != world) {
@@ -412,6 +421,7 @@ public class MCH_RWRThreatManager {
             if (s == null || s.key == null || s.key.receiverId != receiverId || s.expireTick < now) {
                 continue;
             }
+            if (s.key.mode == MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK && s.lastTouchTick != now) continue;
             int ttl = (int) Math.max(1L, s.expireTick - now);
             list.add(new MCH_RWRThreatEvent(
                 s.key.emitterId,
@@ -443,6 +453,7 @@ public class MCH_RWRThreatManager {
     }
 
     private int threatPriority(byte mode) {
+        if (mode == MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK) return 5;
         if (mode == MCH_RWRThreatEvent.MODE_MSL_ACTIVE || mode == MCH_RWRThreatEvent.MODE_MSL_DATALINK) {
             return 4;
         }

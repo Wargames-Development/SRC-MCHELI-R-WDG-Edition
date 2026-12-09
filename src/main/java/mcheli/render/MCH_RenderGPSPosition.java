@@ -47,6 +47,14 @@ public class MCH_RenderGPSPosition {
     private boolean projectionReady;
     private double originX,originY,originZ;
     private final double[] eyeOffset=new double[3];
+    private static EntityPlayer aimOwner;
+    private static int aimTick;
+    private static Vec3 aimEye, aimDirection;
+
+    public static Vec3[] getRenderedGunnerAim(EntityPlayer player) {
+        if (player != aimOwner || aimEye == null || player.ticksExisted - aimTick > 2) return null;
+        return new Vec3[] {aimEye, aimDirection};
+    }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
@@ -54,8 +62,6 @@ public class MCH_RenderGPSPosition {
         Minecraft mc = Minecraft.getMinecraft();
         this.projectionReady = false;
         this.projectionWorld = mc.theWorld;
-        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
-                && MCH_EntityAircraft.getAircraft_RiddenOrControl(mc.thePlayer) != null) return;
         if (mc.thePlayer == null || mc.theWorld == null) return;
         this.worldModelView.clear();
         this.worldProjection.clear();
@@ -64,7 +70,21 @@ public class MCH_RenderGPSPosition {
         this.originX=RenderManager.renderPosX;this.originY=RenderManager.renderPosY;this.originZ=RenderManager.renderPosZ;
         if(!MCH_MarkerProjection.eye(this.worldModelView,this.eyeOffset)) return;
         this.projectionReady = true;
-        this.renderPositionMarker(event.partialTicks, false);
+        EntityPlayer player = mc.thePlayer;
+        MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
+        if (aircraft != null && aircraft.getIsGunnerMode(player) && mc.gameSettings.thirdPersonView == 0) {
+            aimOwner = player;
+            aimTick = player.ticksExisted;
+            aimEye = Vec3.createVectorHelper(originX + eyeOffset[0], originY + eyeOffset[1], originZ + eyeOffset[2]);
+            aimDirection = Vec3.createVectorHelper(-worldModelView.get(2), -worldModelView.get(6), -worldModelView.get(10)).normalize();
+        } else {
+            aimOwner = null;
+            aimEye = null;
+            aimDirection = null;
+        }
+        if (MCH_Camera.currentCameraMode != MCH_Camera.MODE_THERMALVISION) {
+            this.renderPositionMarker(event.partialTicks, false);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -90,8 +110,13 @@ public class MCH_RenderGPSPosition {
         GL11.glPushMatrix();
         GL11.glLoadMatrix(this.worldModelView);
         try {
-            mcheli.weapon.MCH_RenderLockBox.renderGuidanceHUD();
-            this.renderPositionMarker(event.partialTicks, true);
+            if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
+                && MCH_EntityAircraft.getAircraft_RiddenOrControl(mc.thePlayer) != null) {
+                this.renderPositionMarker(event.partialTicks, false);
+            } else {
+                mcheli.weapon.MCH_RenderLockBox.renderGuidanceHUD();
+                this.renderPositionMarker(event.partialTicks, true);
+            }
         } finally {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glPopMatrix();
@@ -210,7 +235,15 @@ public class MCH_RenderGPSPosition {
 
             Tessellator tess = Tessellator.instance;
             float half = ICON_SIZE_PX * 0.5f;
-            if (renderGps) {
+            boolean monochrome = renderGps && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
+            if (monochrome) {
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glLineWidth(3.0F);
+                drawGpsDiamond(tess, half, 0x111111);
+                GL11.glLineWidth(1.5F);
+                drawGpsDiamond(tess, half, inLock ? 0xffffff : 0xbbbbbb);
+                if (inLock) drawGpsDiamond(tess, half * 0.65F, 0xffffff);
+            } else if (renderGps) {
                 GL11.glEnable(GL11.GL_TEXTURE_2D);
                 GL11.glColor4f(inLock ? 1.0F : 0.0F, inLock ? 0.0F : 1.0F, 0.0F, inLock ? 1.0F : alpha);
                 mc.getTextureManager().bindTexture(GPS_POS);
@@ -247,11 +280,11 @@ public class MCH_RenderGPSPosition {
                 this.cachedDistanceText = String.format(renderGps ? "[GPS %.1fm]" : "[LZR %.1fm]", distanceLabel);
             }
             String text = this.cachedDistanceText;
-            int color = inLock ? 0xFF0000 : 0x00FF00;
+            int color = monochrome ? 0xffffff : inLock ? 0xFF0000 : 0x00FF00;
             GL11.glTranslatef(0.0F, ICON_SIZE_PX * 0.5f + 8.0f, 0.0F);
             int fw = mc.fontRenderer.getStringWidth(text);
             GL11.glEnable(GL11.GL_TEXTURE_2D);
-            mc.fontRenderer.drawString(text, -fw / 2, 0, color, false);
+            mc.fontRenderer.drawString(text, -fw / 2, 0, color, monochrome);
 
         } finally {
             GL11.glPopMatrix();
@@ -310,4 +343,13 @@ public class MCH_RenderGPSPosition {
     }
 
 
+    private static void drawGpsDiamond(Tessellator tess, float half, int color) {
+        tess.startDrawing(GL11.GL_LINE_LOOP);
+        tess.setColorRGBA_I(color, 255);
+        tess.addVertex(0.0D, -half, 0.0D);
+        tess.addVertex(half, 0.0D, 0.0D);
+        tess.addVertex(0.0D, half, 0.0D);
+        tess.addVertex(-half, 0.0D, 0.0D);
+        tess.draw();
+    }
 }

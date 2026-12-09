@@ -42,6 +42,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
     public MCH_Key KeyFreeLook;
     public MCH_Key KeyGUI;
     public MCH_Key KeyGearUpDown;
+    private MCH_Key laserDesignation;
     public MCH_Key KeyPutToRack;
     public MCH_Key KeyDownFromRack;
     public MCH_Key KeyBrake;
@@ -98,6 +99,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         this.KeyFreeLook = new MCH_Key(MCH_Config.KeyFreeLook.prmInt);
         this.KeyGUI = new MCH_Key(MCH_Config.KeyGUI.prmInt);
         this.KeyGearUpDown = new MCH_Key(MCH_Config.KeyGearUpDown.prmInt);
+        this.laserDesignation = new MCH_Key(MCH_Config.KeyLaserDesignation.prmInt);
         this.KeyPutToRack = new MCH_Key(MCH_Config.KeyPutToRack.prmInt);
         this.KeyDownFromRack = new MCH_Key(MCH_Config.KeyDownFromRack.prmInt);
         this.KeyBrake = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
@@ -127,6 +129,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         acm.update();
         cycleRadarTarget.update();
         countermeasureProgram.update();
+        laserDesignation.update();
         if (nextSeat.isKeyDown() || previousSeat.isKeyDown()) {
             MCH_PacketSeatPlayerControl seat = new MCH_PacketSeatPlayerControl();
             seat.switchSeat = (byte) (nextSeat.isKeyDown() ? 1 : 2);
@@ -340,6 +343,16 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                         playSoundNG();
                     }
                 }
+            } else if (gpsWeapon != null && gpsWeapon.getCurrentWeapon() != null
+                && gpsWeapon.getCurrentWeapon().getGuidanceSystem() instanceof mcheli.weapon.MCH_LaserGuidanceSystem) {
+                mcheli.weapon.MCH_LaserGuidanceSystem laser =
+                    (mcheli.weapon.MCH_LaserGuidanceSystem) gpsWeapon.getCurrentWeapon().getGuidanceSystem();
+                if (laserDesignation.isKeyDown()) {
+                    if (laser.targeting) ac.currentWeaponUnlock(player);
+                    else ac.currentWeaponLock(player);
+                } else if (laser.targeting) {
+                    ac.currentWeaponLock(player);
+                }
             } else {
                 if (lockKeyPress || automaticIrSeeker) {
                     ac.currentWeaponLock(player);
@@ -386,6 +399,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             }
             if (next >= 0 && next <= Byte.MAX_VALUE && next != ac.getCurrentWeaponID(player)) {
                 pc.switchWeapon = (byte) next;
+                ac.currentWeaponUnlock(player);
                 ac.switchWeapon(player, next);
                 send = true;
             } else if (this.KeySwWeaponMode.isKeyDown() && !sharesCountermeasureBinding(ac, MCH_Config.KeySwWeaponMode.prmInt)) {

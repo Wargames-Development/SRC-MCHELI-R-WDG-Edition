@@ -232,7 +232,7 @@ public class MCH_RenderRWR {
             RwrHudState hudState = updateRwrHudState(ac, nowTick);
             renderRwrThreatRing(mc, sc, ac, player, sx, sy, RWR_SIZE, event.partialTicks, hudState, nowTick);
             drawLockIndicators(mc, sx, sy + radius, radius, hasOutgoingLock(ac, player),
-                hudState.missileUntilTick >= nowTick, nowTick);
+                hudState.ownMissileTracking, hudState.lockUntilTick >= nowTick, hudState.missileUntilTick >= nowTick, nowTick);
         }
         GL11.glPopMatrix();
     }
@@ -252,26 +252,31 @@ public class MCH_RenderRWR {
     }
 
     private static void drawLockIndicators(Minecraft mc, double center, double ringBottom, double radius,
-                                           boolean hasLock, boolean missileTracking, long nowTick) {
+                                           boolean ownLock, boolean ownMissile, boolean incomingLock, boolean incomingMissile,
+                                           long nowTick) {
         int y = (int) Math.ceil(ringBottom) + 4;
         int width = Math.max(24, (int) (radius * 0.74D));
         int mid = (int) Math.round(center);
-        int green = 0xff00ff00;
-        int trackColor = missileTracking && ((nowTick / RWR_MSL_BLINK_TICK) & 1L) == 0L ? 0xffff3434 : green;
+        int lockFill = indicatorFill(ownLock, incomingLock && ((nowTick / RWR_LOCK_BLINK_TICK) & 1L) == 0);
+        int trackFill = indicatorFill(ownMissile, incomingMissile && ((nowTick / RWR_MSL_BLINK_TICK) & 1L) == 0);
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
         try {
-            drawLockIndicator(mc, "LCK", mid - width - 3, y, width, green, hasLock);
-            drawLockIndicator(mc, "TRK", mid + 3, y, width, trackColor, missileTracking);
+            drawLockIndicator(mc, "LCK", mid - width - 3, y, width, lockFill);
+            drawLockIndicator(mc, "TRK", mid + 3, y, width, trackFill);
         } finally {
             GL11.glPopAttrib();
         }
     }
 
-    private static void drawLockIndicator(Minecraft mc, String label, int x, int y, int width,
-                                          int color, boolean highlighted) {
+    private static int indicatorFill(boolean outgoing, boolean incomingPulse) {
+        return incomingPulse ? 0x44ff3434 : outgoing ? 0x4400ff00 : 0;
+    }
+
+    private static void drawLockIndicator(Minecraft mc, String label, int x, int y, int width, int fill) {
+        int color = 0xff00ff00;
         int right = x + width;
         int bottom = y + 14;
-        Gui.drawRect(x + 1, y + 1, right - 1, bottom - 1, highlighted ? (color & 0x00ffffff) | 0x44000000 : 0x66000000);
+        if (fill != 0) Gui.drawRect(x + 1, y + 1, right - 1, bottom - 1, fill);
         Gui.drawRect(x, y, right, y + 1, color);
         Gui.drawRect(x, bottom - 1, right, bottom, color);
         Gui.drawRect(x, y + 1, x + 1, bottom - 1, color);
@@ -451,6 +456,7 @@ public class MCH_RenderRWR {
             state = new RwrHudState();
             rwrHudStateMap.put(aircraftId, state);
         }
+        state.ownMissileTracking = false;
         MCH_RWRThreatTable table = MCH_RWRThreatClientTracker.getTable(aircraftId);
         if (table == null || table.events == null) {
             state.scanEvents.clear();
@@ -480,7 +486,9 @@ public class MCH_RenderRWR {
             }
             long until = nowTick + evt.ttlTick;
             String source = normalizeRwrSourceName(evt.sourceName);
-            if (evt.threatMode == MCH_RWRThreatEvent.MODE_SEARCH) {
+            if (evt.threatMode == MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK) {
+                state.ownMissileTracking = true;
+            } else if (evt.threatMode == MCH_RWRThreatEvent.MODE_SEARCH) {
                 Long old = state.scanEvents.get(source);
                 if (old == null || until > old.longValue()) {
                     state.scanEvents.put(source, until);
@@ -3963,6 +3971,7 @@ public class MCH_RenderRWR {
     }
 
     private static class RwrHudState {
+        boolean ownMissileTracking;
         public final Map<String, Long> scanEvents = new LinkedHashMap<String, Long>();
         public final Map<Integer, Integer> searchTtlByEmitter = new HashMap<Integer, Integer>();
         public String missileSourceName = "";

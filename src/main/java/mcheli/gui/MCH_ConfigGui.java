@@ -171,7 +171,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         this.listKeyBindingButtons.add(new W_GuiButton(54, x1 + 90, y + 175, 60, 20, MCH_I18n.format("gui.mcheli.reset_all")));
         boolean var13 = true;
         boolean var14 = true;
-        MCH_GuiListItemKeyBind[] listKeyBindItems = new MCH_GuiListItemKeyBind[45];
+        MCH_GuiListItemKeyBind[] listKeyBindItems = new MCH_GuiListItemKeyBind[46];
         listKeyBindItems[0] = new MCH_GuiListItemKeyBind(200, 300, x1, MCH_I18n.format("gui.mcheli.key.up"), MCH_Config.KeyUp);
         listKeyBindItems[1] = new MCH_GuiListItemKeyBind(201, 301, x1, MCH_I18n.format("gui.mcheli.key.down"), MCH_Config.KeyDown);
         listKeyBindItems[2] = new MCH_GuiListItemKeyBind(202, 302, x1, MCH_I18n.format("gui.mcheli.key.right"), MCH_Config.KeyRight);
@@ -217,6 +217,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[42] = new MCH_GuiListItemKeyBind(242, 342, x1, "Countermeasure program", MCH_Config.KeyCountermeasureProgram);
         listKeyBindItems[43] = new MCH_GuiListItemKeyBind(243, 343, x1, "Hold for vehicle hints", MCH_Config.KeyVehicleHints);
         listKeyBindItems[44] = new MCH_GuiListItemKeyBind(244, 344, x1, "Aircraft radar", MCH_Config.KeyAircraftRadarSwitch);
+        listKeyBindItems[45] = new MCH_GuiListItemKeyBind(245, 345, x1, "Toggle laser designation", MCH_Config.KeyLaserDesignation);
         for (int i$1 = 0; i$1 < listKeyBindItems.length; ++i$1) {
             MCH_GuiListItemKeyBind item = listKeyBindItems[i$1];
             this.keyBindingList.addItem(item);

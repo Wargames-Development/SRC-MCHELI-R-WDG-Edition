@@ -11,6 +11,7 @@ public class MCH_RWRThreatEvent {
     public static final byte MODE_STT = 3;
     public static final byte MODE_MSL_ACTIVE = 4;
     public static final byte MODE_MSL_DATALINK = 5;
+    public static final byte MODE_OWN_MISSILE_TRACK = 6;
 
     public int emitterId;
     public byte emitterKind;

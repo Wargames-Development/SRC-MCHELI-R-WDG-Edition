@@ -6801,7 +6801,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isWeaponAvailableInMode(Entity entity, MCH_WeaponInfo weapon) {
-        return !isAirToGroundGunnerMode(entity) || (weapon != null && (weapon.isGPSMissile || weapon.laserGuidance));
+        return !isAirToGroundGunnerMode(entity) || (weapon != null && !weapon.isGun() && !"aamissile".equalsIgnoreCase(weapon.type)
+            && (weapon.isGPSMissile || weapon.laserGuidance));
     }
 
     public boolean getIsGunnerMode(Entity entity) {

@@ -1625,4 +1625,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
             this.num = num;
         }
     }
+    public boolean isGun() {
+        return "machinegun1".equalsIgnoreCase(type) || "machinegun2".equalsIgnoreCase(type)
+            || "railgun".equalsIgnoreCase(type);
+    }
 }

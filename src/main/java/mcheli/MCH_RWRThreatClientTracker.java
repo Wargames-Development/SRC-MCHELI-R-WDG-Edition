@@ -31,7 +31,9 @@ public final class MCH_RWRThreatClientTracker {
         if (table == null || table.events == null || table.events.isEmpty()) {
             return new ArrayList<MCH_RWRThreatEvent>();
         }
-        return new ArrayList<MCH_RWRThreatEvent>(table.events);
+        List<MCH_RWRThreatEvent> threats = new ArrayList<>(table.events);
+        threats.removeIf(event -> event != null && event.threatMode == MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK);
+        return threats;
     }
 
     public static void clear(int receiverEntityId) {

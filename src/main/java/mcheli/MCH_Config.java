@@ -66,6 +66,7 @@ public class MCH_Config {
     public static MCH_ConfigPrm KeyFreeLook;
     public static MCH_ConfigPrm KeyGUI;
     public static MCH_ConfigPrm KeyGearUpDown;
+    public static MCH_ConfigPrm KeyLaserDesignation;
     public static MCH_ConfigPrm KeyPutToRack;
     public static MCH_ConfigPrm KeyDownFromRack;
     public static MCH_ConfigPrm KeyScoreboard;
@@ -260,7 +261,7 @@ public class MCH_Config {
         KeyEjectHeli = new MCH_ConfigPrm("KeyEjectHeli", 54);
         KeyAttack = new MCH_ConfigPrm("KeyAttack", -100);
         KeyUseWeapon = new MCH_ConfigPrm("KeyUseWeapon", -100);
-        KeyCurrentWeaponLock = new MCH_ConfigPrm("KeyVehicleWeaponLock", 38);
+        KeyCurrentWeaponLock = new MCH_ConfigPrm("KeyVehicleWeaponLock", 40);
         KeySwitchWeapon1 = new MCH_ConfigPrm("KeyVehiclePreviousWeapon", 55);
         KeySwitchWeapon2 = new MCH_ConfigPrm("KeyVehicleNextWeapon", 23);
         KeySwWeaponMode = new MCH_ConfigPrm("KeySwitchWeaponMode", 52);
@@ -292,12 +293,13 @@ public class MCH_Config {
         KeyVehiclePreviousSeat = new MCH_ConfigPrm("KeyVehiclePreviousSeat", 26);
         KeyFreeLook = new MCH_ConfigPrm("KeyVehicleFreelookToggle", -98);
         KeyGUI = new MCH_ConfigPrm("KeyGUI", 19);
-        KeyGearUpDown = new MCH_ConfigPrm("KeyGearUpDown", 48);
+        KeyGearUpDown = new MCH_ConfigPrm("KeyGearUpDown", 38);
+        KeyLaserDesignation = new MCH_ConfigPrm("KeyLaserDesignation", 34);
         KeyPutToRack = new MCH_ConfigPrm("KeyPutToRack", 36);
         KeyDownFromRack = new MCH_ConfigPrm("KeyDownFromRack", 22);
         KeyScoreboard = new MCH_ConfigPrm("KeyScoreboard", 184);
         KeyMultiplayManager = new MCH_ConfigPrm("KeyMultiplayManager", 50);
-        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleZoom, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS};
+        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleZoom, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyLaserDesignation, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS};
         DamageVs = new ArrayList();
         CommandPermission = new ArrayList();
         CommandPermissionList = new ArrayList();
@@ -714,8 +716,11 @@ public class MCH_Config {
 
     public void load() {
         MCH_InputFile file = new MCH_InputFile();
+        boolean hasLaserBinding = false;
         if (file.open(configFilePath)) {
             for (String str = file.readLine(); str != null; str = file.readLine()) {
+                int delimiter = str.indexOf('=');
+                if (delimiter >= 0 && str.substring(0, delimiter).trim().equalsIgnoreCase("KeyLaserDesignation")) hasLaserBinding = true;
                 if (str.trim().equalsIgnoreCase("McHeliOutputDebugLog")) {
                     DebugLog = true;
                 } else {
@@ -729,6 +734,10 @@ public class MCH_Config {
             MCH_Lib.Log("" + (new File(configFilePath)).getAbsolutePath() + " not found.", new Object[0]);
         }
 
+        if (!hasLaserBinding && KeyGearUpDown.prmInt == 34 && KeyCurrentWeaponLock.prmInt == 38) {
+            KeyGearUpDown.prmInt = 38;
+            KeyCurrentWeaponLock.prmInt = 40;
+        }
         this.correctionParameter();
     }
 
