@@ -3,6 +3,7 @@ package mcheli.helicopter;
 import mcheli.MCH_Config;
 import mcheli.MCH_Key;
 import mcheli.MCH_Lib;
+import mcheli.MCH_VehicleControls;
 import mcheli.MCH_ViewEntityDummy;
 import mcheli.aircraft.MCH_AircraftClientTickHandler;
 import mcheli.aircraft.MCH_EntitySeat;
@@ -130,6 +131,9 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
         MCH_HeliPacketPlayerControl pc = new MCH_HeliPacketPlayerControl();
         boolean send = false;
         send = this.commonPlayerControl(player, heli, isPilot, pc);
+        boolean modifierHeld = MCH_VehicleControls.isVehicleModifierHeld();
+        boolean gunnerPressed = this.KeySwitchMode.isKeyDown()
+            && (!modifierHeld || this.KeySwitchMode.key != this.KeySwitchHovering.key);
         if (isPilot) {
             if (super.KeyExtra.isKeyDown()) {
                 if (heli.getTowChainEntity() != null) {
@@ -152,7 +156,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
                 }
             }
 
-            if (this.KeySwitchHovering.isKeyDown()) {
+            if (modifierHeld && this.KeySwitchHovering.isKeyDown()) {
                 if (heli.canSwitchHoveringMode()) {
                     pc.switchMode = (byte) (heli.isHoveringMode() ? 2 : 3);
                     heli.switchHoveringMode(!heli.isHoveringMode());
@@ -160,7 +164,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
                 } else {
                     playSoundNG();
                 }
-            } else if (this.KeySwitchMode.isKeyDown()) {
+            } else if (gunnerPressed) {
                 if (heli.canSwitchGunnerMode()) {
                     pc.switchMode = (byte) (heli.getIsGunnerMode(player) ? 0 : 1);
                     heli.switchGunnerMode(!heli.getIsGunnerMode(player));
@@ -169,7 +173,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
                     playSoundNG();
                 }
             }
-        } else if (this.KeySwitchMode.isKeyDown()) {
+        } else if (gunnerPressed) {
             if (heli.canSwitchGunnerModeOtherSeat(player)) {
                 heli.switchGunnerModeOtherSeat(player);
                 send = true;

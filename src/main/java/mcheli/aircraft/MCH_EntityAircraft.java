@@ -5483,22 +5483,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     return false;
                 }
             }
-            closeCanopy();
-            this.riddenByEntity = null;
-            this.lastRiddenByEntity = null;
-            initRadar();
-            if (!this.worldObj.isRemote) {
-                player.mountEntity((Entity) this);
-                if (!this.keepOnRideRotation) {
-                    mountMobToSeats();
-                }
-            } else {
-                updateClientSettings(0);
-            }
-            setCameraId(0);
-            initPilotWeapon();
-            this.lowPassPartialTicks.clear();
-            onInteractFirst(player);
+            mountPilot(player);
             return true;
         }
         return interactFirstSeat(player);
@@ -5506,6 +5491,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
 
     public boolean canRideSeatOrRack(int seatId, Entity entity) {
+        return canRideSeatOrRack(seatId, entity, false);
+    }
+
+    private boolean canRideSeatOrRack(int seatId, Entity entity, boolean switchingSeats) {
         if (this.getAcInfo() == null) {
             return false;
         } else {
@@ -5519,7 +5508,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
                     for (int i$1 = 0; i$1 < len$; ++i$1) {
                         int id = arr$[i$1].intValue();
-                        if (this.getEntityBySeatId(id) != null) {
+                        Entity occupant = this.getEntityBySeatId(id);
+                        if (occupant != null && (!switchingSeats || occupant != entity)) {
                             return false;
                         }
                     }
@@ -5527,6 +5517,49 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
 
             return true;
+        }
+    }
+
+    private void mountPilot(EntityPlayer player) {
+        closeCanopy();
+        this.riddenByEntity = null;
+        this.lastRiddenByEntity = null;
+        initRadar();
+        if (!this.worldObj.isRemote) {
+            player.mountEntity(this);
+            if (!this.keepOnRideRotation) {
+                mountMobToSeats();
+            }
+        } else {
+            updateClientSettings(0);
+        }
+        setCameraId(0);
+        initPilotWeapon();
+        this.lowPassPartialTicks.clear();
+        onInteractFirst(player);
+    }
+
+    void switchToSeat(EntityPlayer player, int seatId) {
+        int currentSeat = getSeatIdByEntity(player);
+        if (worldObj.isRemote || !player.isEntityAlive() || isDead || isDestroyed()
+            || currentSeat < 0 || currentSeat == seatId || seatId < 0
+            || getAcInfo() == null || seatId >= getAcInfo().getNumSeat() || !getAcInfo().canRide || !checkTeam(player)
+            || !canRideSeatOrRack(seatId, player, true)) return;
+
+        if (seatId == 0) {
+            if (riddenByEntity == null && !isUAV()) {
+                keepOnRideRotation = true;
+                mountPilot(player);
+            }
+            return;
+        }
+
+        MCH_EntitySeat[] seats = getSeats();
+        MCH_EntitySeat seat = seatId <= seats.length ? seats[seatId - 1] : null;
+        MCH_SeatInfo info = getSeatInfo(seatId);
+        if (seat != null && !seat.isDead && seat.getParent() == this && seat.riddenByEntity == null
+            && info != null && !(info instanceof MCH_SeatRackInfo)) {
+            player.mountEntity(seat);
         }
     }
 

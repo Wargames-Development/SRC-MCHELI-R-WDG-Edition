@@ -2,9 +2,12 @@ package mcheli;
 
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import mcheli.aircraft.MCH_PacketSeatPlayerControl;
+import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.hud.VehicleHudProfile;
 import mcheli.integration.wgmap.WGMapGpsTarget;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.weapon.MCH_GPSPosition;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponSet;
@@ -13,6 +16,7 @@ import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.render.MCH_RenderRWR;
 import net.minecraft.client.gui.GuiIngame;
 import net.minecraft.client.resources.I18n;
+import mcheli.wrapper.W_Network;
 import mcheli.wrapper.W_Reflection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.GameSettings;
@@ -100,10 +104,24 @@ public final class MCH_VehicleControls {
     }
 
     static void suppressVanilla(Minecraft mc) {
-        if (mc.currentScreen != null || occupied(mc) == null) return;
+        MCH_EntityAircraft current = occupied(mc);
+        if (mc.currentScreen != null || current == null) return;
         GameSettings keys = mc.gameSettings;
+        boolean selectSeat = isVehicleModifierHeld();
         for (int slot = 0; slot < keys.keyBindsHotbar.length; slot++) {
-            while (keys.keyBindsHotbar[slot].isPressed()) requestedSlot = slot;
+            if (!keys.keyBindsHotbar[slot].isPressed()) continue;
+            clearPresses(keys.keyBindsHotbar[slot]);
+            if (selectSeat) {
+                int currentSeat = current.getSeatIdByEntity(mc.thePlayer);
+                if (currentSeat >= 0 && slot != currentSeat && current.getAcInfo() != null
+                    && slot < current.getAcInfo().getNumSeat()) {
+                    MCH_PacketSeatPlayerControl packet = new MCH_PacketSeatPlayerControl();
+                    packet.requestedSeat = slot;
+                    W_Network.sendToServer(packet);
+                }
+            } else {
+                requestedSlot = slot;
+            }
         }
         clearPresses(keys.keyBindInventory);
         clearPresses(keys.keyBindDrop);
@@ -123,9 +141,26 @@ public final class MCH_VehicleControls {
     public static String dismountHint() {
         int key = MCH_Config.KeyVehicleDismount.prmInt;
         if (key == 0) return "Bind dismount in MCHR controls";
-        String name = key == Keyboard.KEY_LMENU ? "Left Alt"
+        return "Hold " + bindingName(key) + " to dismount";
+    }
+
+    public static boolean isVehicleModifierHeld() {
+        return MCH_Key.isKeyDown(MCH_Config.KeyVehicleModifier.prmInt);
+    }
+
+    public static String vehicleModifierName() {
+        return bindingName(MCH_Config.KeyVehicleModifier.prmInt);
+    }
+
+    private static String bindingName(int key) {
+        return key == Keyboard.KEY_SPACE ? "Space" : key == Keyboard.KEY_LMENU ? "Left Alt"
             : key == Keyboard.KEY_RMENU ? "Right Alt" : MCH_KeyName.getDescOrName(key);
-        return "Hold " + name + " to dismount";
+    }
+
+    public static boolean hasEcmBinding(MCH_EntityAircraft aircraft) {
+        int key = MCH_Config.KeyECMJammer.prmInt;
+        return key != 0 && (aircraft instanceof MCP_EntityPlane || aircraft instanceof MCH_EntityHeli
+            || key != MCH_Config.KeyUp.prmInt);
     }
 
     public static int takeWeaponSlot() {

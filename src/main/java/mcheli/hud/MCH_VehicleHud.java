@@ -277,7 +277,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         if (ac.haveChaff()) system("Chaff", MCH_Config.KeyChaff.prmInt, ac.canUseChaff(),
             count(ac.getRemainingChaffPairs(), ac.getChaffCapacity()) + autoSuffix(MCH_CountermeasureProgram.CHAFF));
-        if (ac.haveECMJammer()) system("ECM", MCH_Config.KeyECMJammer.prmInt, ac.canUseECMJammer(), cooldown(ac.ecmJammer.tick));
+        if (ac.haveECMJammer() && MCH_VehicleControls.hasEcmBinding(ac)) {
+            system("ECM", MCH_Config.KeyECMJammer.prmInt, ac.canUseECMJammer(), cooldown(ac.ecmJammer.tick));
+        }
         if (ac.haveMaintenance()) system("Maintenance", MCH_Config.KeyMaintenance.prmInt, ac.canUseMaintenance(), cooldown(ac.maintenance.tick));
         if (ac.haveAPS()) {
             String rounds = ac.getAPSShotCapacity() > 0 ? count(ac.aps.remainingShots, ac.getAPSShotCapacity()) : null;
@@ -745,15 +747,30 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             centered(slotAmmo[i], x + (slotWidth - 2) / 2, height - 16, GREEN);
         }
         if (weaponName != null) centered(weaponName, centerX, height - 36, GREEN);
+        int hintY = centerX + slotCount * slotWidth / 2 > width - 138 ? height - 94 : height - 50;
+        if (showHints || !MCH_Config.HideKeybind.prmBool) {
+            right(exitHint, width - MARGIN, hintY, showHints ? TEXT_HINT : GREEN);
+        }
+        if (showHints && ac.getAcInfo().getNumSeat() > 1 && MCH_Config.KeyVehicleModifier.prmInt != 0) {
+            right(seatSwitchHint(ac), width - MARGIN, hintY - ROW, TEXT_HINT);
+        }
         if (!MCH_Config.HideKeybind.prmBool) {
-            int y = centerX + slotCount * slotWidth / 2 > width - 138 ? height - 94 : height - 50;
-            right(exitHint, width - MARGIN, y, GREEN);
             String cameraControl = thirdPerson ? MCH_KeyName.getDescOrName(MCH_VehicleControls.getZoomPresetBinding())
                 + " + Wheel  Camera distance" : zoomHint + "  Toggle zoom";
-            right(cameraControl, width - MARGIN, y + ROW, GREEN);
-            if (contextHint != null) right(contextHint, width - MARGIN, y + 2 * ROW, GREEN);
-            right(reloadHint, width - MARGIN, y + 3 * ROW, GREEN);
+            right(cameraControl, width - MARGIN, hintY + ROW, GREEN);
+            if (contextHint != null) right(contextHint, width - MARGIN, hintY + 2 * ROW, GREEN);
+            right(reloadHint, width - MARGIN, hintY + 3 * ROW, GREEN);
         }
+    }
+
+    private String seatSwitchHint(MCH_EntityAircraft aircraft) {
+        int slots = Math.min(aircraft.getAcInfo().getNumSeat(), mc.gameSettings.keyBindsHotbar.length);
+        for (int i = 0; i < slots; i++) {
+            if (mc.gameSettings.keyBindsHotbar[i].getKeyCode() != i + 2) {
+                return MCH_VehicleControls.vehicleModifierName() + " + hotbar key  Switch seat";
+            }
+        }
+        return MCH_VehicleControls.vehicleModifierName() + " + 1-" + slots + "  Switch seat";
     }
 
     private static String key(MCH_ConfigPrm binding) {
@@ -776,6 +793,21 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             centered(key(MCH_Config.KeyFreeLook) + "  Freelook", centerX, 36, TEXT_HINT);
         }
         String zoomKey = MCH_KeyName.getDescOrName(MCH_VehicleControls.getZoomPresetBinding());
+        int controlsY = centerY - 5 * ROW;
+        if (aircraft.getAcInfo().enableRadar && !aircraft.isAirToGroundGunnerMode(player)
+            && aircraft.getSeatIdByEntity(player) <= 1) {
+            right(key(flying ? MCH_Config.KeyAircraftRadarSwitch : MCH_Config.KeyRadarSwitch) + "  Toggle radar",
+                width - MARGIN, controlsY, TEXT_HINT);
+            controlsY -= ROW;
+        }
+        if (pilot && aircraft instanceof MCH_EntityHeli && MCH_Config.KeyVehicleModifier.prmInt != 0) {
+            right(MCH_VehicleControls.vehicleModifierName() + " + " + key(MCH_Config.KeySwitchHovering) + "  Hover",
+                width - MARGIN, controlsY, TEXT_HINT);
+            controlsY -= ROW;
+        }
+        if ((pilot && aircraft.getAcInfo().isEnableGunnerMode) || aircraft.canSwitchGunnerModeOtherSeat(player)) {
+            right(key(MCH_Config.KeySwitchMode) + "  Gunner mode", width - MARGIN, controlsY, TEXT_HINT);
+        }
         if (!thirdPerson) {
             right(zoomHint + "  Toggle zoom", width - MARGIN, height / 2 - 3 * ROW, TEXT_HINT);
             right(zoomKey + "  Cycle zoom (" + MCH_VehicleControls.getSelectedZoomPreset() + "/3)",

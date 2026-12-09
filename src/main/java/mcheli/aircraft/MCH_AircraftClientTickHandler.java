@@ -102,7 +102,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         this.laserDesignation = new MCH_Key(MCH_Config.KeyLaserDesignation.prmInt);
         this.KeyPutToRack = new MCH_Key(MCH_Config.KeyPutToRack.prmInt);
         this.KeyDownFromRack = new MCH_Key(MCH_Config.KeyDownFromRack.prmInt);
-        this.KeyBrake = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
+        this.KeyBrake = new MCH_Key(MCH_Config.KeyVehicleBrake.prmInt);
         this.KeyCurrentWeaponLock = new MCH_Key(MCH_Config.KeyCurrentWeaponLock.prmInt);
         this.KeyChaff = new MCH_Key(MCH_Config.KeyChaff.prmInt);
         this.KeyMaintenance = new MCH_Key(MCH_Config.KeyMaintenance.prmInt);
@@ -268,7 +268,8 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 }
             }
         }
-        if (!ac.isDestroyed() && this.KeyECMJammer.isKeyDown()) {
+        if (!ac.isDestroyed() && this.KeyECMJammer.isKeyDown() && ac.haveECMJammer()
+            && MCH_VehicleControls.hasEcmBinding(ac)) {
             if (ac.getSeatIdByEntity(player) <= 1) {
                 if (ac.canUseECMJammer() && ac.useECMJammer(player)) {
                     pc.useECMJammer = true;

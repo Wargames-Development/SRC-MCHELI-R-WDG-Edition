@@ -321,7 +321,9 @@ public class MCH_AircraftPacketHandler {
             if (ac != null) {
                 MCH_PacketSeatPlayerControl pc1 = new MCH_PacketSeatPlayerControl();
                 pc1.readData(data);
-                if (pc1.isUnmount) {
+                if (pc1.requestedSeat >= 0) {
+                    ac.switchToSeat(player, pc1.requestedSeat);
+                } else if (pc1.isUnmount) {
                     ac.unmountEntityFromSeat(player);
                 } else if (pc1.switchSeat > 0) {
                     if (pc1.switchSeat == 3) {

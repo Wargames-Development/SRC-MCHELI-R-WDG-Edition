@@ -11,8 +11,7 @@ import net.minecraft.entity.player.EntityPlayer;
 
 public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
 
-    public MCH_Key KeyParachuting;
-    public MCH_Key KeyHeliEject;
+    public MCH_Key KeyBailOut;
     public MCH_Key KeyFreeLook;
     public MCH_Key[] Keys;
     protected boolean isRiding = false;
@@ -25,10 +24,9 @@ public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
     }
 
     public void updateKeybind(MCH_Config config) {
-        this.KeyParachuting = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
-        this.KeyHeliEject = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
+        this.KeyBailOut = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
         this.KeyFreeLook = new MCH_Key(MCH_Config.KeyFreeLook.prmInt);
-        this.Keys = new MCH_Key[]{this.KeyParachuting, this.KeyHeliEject, this.KeyFreeLook};
+        this.Keys = new MCH_Key[]{this.KeyBailOut, this.KeyFreeLook};
     }
 
     protected void onTick(boolean inGUI) {
@@ -69,7 +67,7 @@ public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
             ac.switchGunnerFreeLookMode();
         }
 
-        if (this.KeyParachuting.isKeyDown() || this.KeyHeliEject.isKeyDown()) {
+        if (this.KeyBailOut.isKeyDown()) {
             if (ac.canParachuting(player)) {
                 pc.parachuting = true;
                 send = true;
