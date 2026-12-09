@@ -196,10 +196,7 @@ public final class WGMapGpsClientBridge {
     public static WGMapGpsTarget cycle(EntityPlayer player, int steps) {
         if (player == null || player.worldObj == null) return null;
         checkContext(player);
-        List<Waypoint> points = gpsPoints(player);
-        if (legacyArmedLookup) points.removeIf(point -> !isGpsEnabled(point));
-        // UUID order stays stable as the aircraft moves and distances change.
-        Collections.sort(points, (a, b) -> a.getId().compareTo(b.getId()));
+        List<Waypoint> points = selectableGpsPoints(player);
         List<UUID> ids = new ArrayList<UUID>(points.size());
         for (Waypoint point : points) ids.add(point.getId());
         int next = nextIndex(ids, selectedId, steps);
@@ -278,6 +275,40 @@ public final class WGMapGpsClientBridge {
                     player.posX, player.posZ, player.dimension, 100_000_000.0D));
         } catch (LinkageError incompatible) {
             return Collections.emptyList();
+        }
+    }
+
+    private static List<Waypoint> selectableGpsPoints(EntityPlayer player) {
+        List<Waypoint> points = gpsPoints(player);
+        if (legacyArmedLookup) points.removeIf(point -> !isGpsEnabled(point));
+        // UUID order stays stable as the aircraft moves and distances change.
+        Collections.sort(points, (a, b) -> a.getId().compareTo(b.getId()));
+        return points;
+    }
+
+    public static List<HudWaypoint> hudWaypoints(EntityPlayer player) {
+        boolean currentSelection = selectionWorld.get() == player.worldObj && selectionOwnerId == player.getEntityId();
+        List<Waypoint> points = selectableGpsPoints(player);
+        List<HudWaypoint> result = new ArrayList<>(points.size());
+        for (Waypoint point : points) {
+            UUID id = point.getId();
+            result.add(new HudWaypoint(target(point), "W" + (result.size() + 1),
+                currentSelection && id.equals(selectedId), currentSelection && pinnedTargets.containsKey(id)));
+        }
+        return result;
+    }
+
+    public static final class HudWaypoint {
+        public final WGMapGpsTarget target;
+        public final String label;
+        public final boolean focused;
+        public final boolean pinned;
+
+        public HudWaypoint(WGMapGpsTarget target, String label, boolean focused, boolean pinned) {
+            this.target = target;
+            this.label = label;
+            this.focused = focused;
+            this.pinned = pinned;
         }
     }
 

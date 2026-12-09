@@ -2,6 +2,8 @@ package mcheli.render;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import mcheli.MCH_Camera;
+import mcheli.MCH_Config;
+import mcheli.hud.WeaponHudProfile;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.uav.MCH_EntityUavStation;
@@ -32,9 +34,15 @@ public class MCH_RenderCCIP {
     private static final Map<Integer, CcipRenderState> CCIP_RENDER_STATE = new HashMap<Integer, CcipRenderState>();
     private static final int ICON_SIZE_PX = 32;
 
+    public static Vec3 getRocketHudPoint(MCH_EntityAircraft ac, int weaponId, EntityPlayer player) {
+        CcipRenderState state = CCIP_RENDER_STATE.get(ac.getEntityId());
+        return state != null && state.weaponId == weaponId && state.lastSeenTick == player.ticksExisted
+            ? Vec3.createVectorHelper(state.x, state.y + 0.2D, state.z) : null;
+    }
+
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
-        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) return;
+        if (MCH_FMURThermal.isHeatPass() || MCH_FMURThermal.isParticlePass()) return;
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
         if (player == null || mc.theWorld == null) {
@@ -52,12 +60,20 @@ public class MCH_RenderCCIP {
             return;
         }
         MCH_WeaponSet currentWs = ac.getCurrentWeapon(player);
-        if (currentWs == null || currentWs.getInfo() == null || currentWs.getInfo().type == null || !isCCIPSupportedType(currentWs.getInfo().type) || !currentWs.getInfo().ccip) {
+        if (currentWs == null || currentWs.getInfo() == null || currentWs.getInfo().type == null || !isCCIPSupportedType(currentWs.getInfo().type)) {
             return;
         }
         MCH_WeaponInfo info = currentWs.getInfo();
+        int view = mc.gameSettings.thirdPersonView;
+        boolean rocketHud = ac.getAcInfo() != null && !ac.isDestroyed()
+            && (view == 0 || view == 1 && MCH_Config.DisplayHUDThirdPerson.prmBool)
+            && !(view == 0 && ac.isMissileCameraMode(player) && ac.getTVMissile() != null)
+            && WeaponHudProfile.isUnguidedRocket(info) && ac.isWeaponAvailableInMode(player, info)
+            && WeaponHudProfile.reticleFor(info, false) == WeaponHudProfile.ROCKET;
+        if (!rocketHud && (!info.ccip || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION)) return;
         Vec3 impact = ac.getPredictedImpactPoint(player);
         if (impact == null) {
+            CCIP_RENDER_STATE.remove(ac.getEntityId());
             return;
         }
         int currentWeaponId = ac.getCurrentWeaponID(player);
@@ -95,6 +111,7 @@ public class MCH_RenderCCIP {
                 }
             }
         }
+        if (rocketHud) return;
         boolean hasNearbyEntity = hasEntityAroundImpact(ac, player, impact, 3.0D);
         ResourceLocation ccipTexture = getCCIPTexture(info.ccipTexture);
         RenderManager rm = RenderManager.instance;

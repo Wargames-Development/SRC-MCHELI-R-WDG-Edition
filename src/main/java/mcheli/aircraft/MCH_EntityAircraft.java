@@ -5921,7 +5921,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             prm.user = user;
             if (prm.user != null) {
                 MCH_WeaponSet currentWs = this.getCurrentWeapon(prm.user);
-                if (currentWs != null && currentWs.getInfo() != null && currentWs.getInfo().ccip && isCCIPSupportedType(currentWs.getInfo().type)) {
+                MCH_WeaponInfo info = currentWs == null ? null : currentWs.getInfo();
+                if (info != null && (info.ccip || "rocket".equalsIgnoreCase(info.type)) && isCCIPSupportedType(info.type)) {
                     this.lastPredictedImpactPoint = currentWs.getPredictedImpactPoint(prm);
                 }
             }

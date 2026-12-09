@@ -229,6 +229,33 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             && !getInfo().antiRadiationMissile;
     }
 
+    public Vec3 getClientHeatSeekerHudPoint(float partialTicks) {
+        if (!worldObj.isRemote || !isPureHeatSeeker() || guidanceSystem.getLockCount() <= 0) return null;
+        if (this.snapshotHeatSeekerLockActive) {
+            MCH_EntityInfo snapshot = MCH_EntityInfoClientTracker.getEntityInfo(this.snapshotHeatSeekerTargetId);
+            if (snapshot == null || snapshot.destroyed) return null;
+            long ageMillis = System.currentTimeMillis() - snapshot.lastUpdateTime;
+            if (ageMillis > SNAPSHOT_TARGET_STALE_MS) {
+                return null;
+            }
+            double ageTicks = Math.max(0.0D, Math.min(2.0D, ageMillis / 50.0D));
+            return Vec3.createVectorHelper(
+                snapshot.posX + (snapshot.posX - snapshot.lastTickPosX) * ageTicks,
+                snapshot.posY + (snapshot.posY - snapshot.lastTickPosY) * ageTicks + 0.5D,
+                snapshot.posZ + (snapshot.posZ - snapshot.lastTickPosZ) * ageTicks);
+        }
+        Entity target = guidanceSystem.getLockingEntity();
+        if (target == null) return null;
+        return Vec3.createVectorHelper(
+            target.lastTickPosX + (target.posX - target.lastTickPosX) * partialTicks,
+            target.lastTickPosY + (target.posY - target.lastTickPosY) * partialTicks + target.height * 0.5D,
+            target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * partialTicks);
+    }
+
+    public boolean isClientHeatSeekerLocked() {
+        return worldObj.isRemote && isPureHeatSeeker() && this.optionParameter1 > 0;
+    }
+
     private boolean isValidServerTarget(MCH_WeaponParam prm, Entity target) {
         if (prm == null || prm.entity == null || target == null || target.isDead || target == prm.entity || target == prm.user) {
             return false;

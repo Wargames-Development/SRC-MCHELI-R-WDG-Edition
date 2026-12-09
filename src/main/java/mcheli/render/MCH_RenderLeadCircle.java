@@ -7,6 +7,8 @@ import mcheli.MCH_EntityInfoClientTracker;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.hud.VehicleHudProfile;
+import mcheli.hud.WeaponHudProfile;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.weapon.MCH_WeaponBase;
 import mcheli.weapon.MCH_WeaponInfo;
@@ -120,8 +122,10 @@ public class MCH_RenderLeadCircle {
         if (solution == null) {
             return;
         }
-        drawLeadCircle(solution.leadPos);
-        drawDashedLine(solution.lockBoxPos, solution.leadPos);
+        boolean fighterGun = acInfo.hudProfile == VehicleHudProfile.MODERN_FIGHTER
+            && WeaponHudProfile.fighterReticleFor(info) == WeaponHudProfile.GUN;
+        drawLeadCircle(solution.leadPos, fighterGun, ac.camera.getCameraZoom());
+        drawDashedLine(solution.lockBoxPos, solution.leadPos, fighterGun);
     }
 
     private static boolean isSupportedWeaponType(String type) {
@@ -276,7 +280,7 @@ public class MCH_RenderLeadCircle {
         return result;
     }
 
-    private void drawLeadCircle(Vec3 lead) {
+    private void drawLeadCircle(Vec3 lead, boolean fighterGun, float zoom) {
         Minecraft mc = Minecraft.getMinecraft();
         RenderManager rm = RenderManager.instance;
         double x = lead.xCoord - rm.viewerPosX;
@@ -289,6 +293,7 @@ public class MCH_RenderLeadCircle {
         ScaledResolution sc = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
         double fovRad = Math.toRadians(mc.gameSettings.fovSetting);
         float sPerPixel = (float) ((2.0D * dist * Math.tan(fovRad * 0.5D)) / sc.getScaledHeight_double());
+        if (fighterGun) sPerPixel /= Math.max(1.0F, zoom);
 
         GL11.glPushMatrix();
         GL11.glTranslated(x, y, z);
@@ -300,16 +305,20 @@ public class MCH_RenderLeadCircle {
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glColor4f(0.1F, 1.0F, 0.1F, 0.95F);
-        mc.getTextureManager().bindTexture(PRE_AIM);
-        Tessellator tess = Tessellator.instance;
-        float half = ICON_SIZE_PX * 0.5F;
-        tess.startDrawingQuads();
-        tess.addVertexWithUV(-half, half, 0.0D, 0.0D, 1.0D);
-        tess.addVertexWithUV(half, half, 0.0D, 1.0D, 1.0D);
-        tess.addVertexWithUV(half, -half, 0.0D, 1.0D, 0.0D);
-        tess.addVertexWithUV(-half, -half, 0.0D, 0.0D, 0.0D);
-        tess.draw();
+        if (fighterGun) {
+            drawFighterLeadCue(sc.getScaleFactor());
+        } else {
+            GL11.glColor4f(0.1F, 1.0F, 0.1F, 0.95F);
+            mc.getTextureManager().bindTexture(PRE_AIM);
+            Tessellator tess = Tessellator.instance;
+            float half = ICON_SIZE_PX * 0.5F;
+            tess.startDrawingQuads();
+            tess.addVertexWithUV(-half, half, 0.0D, 0.0D, 1.0D);
+            tess.addVertexWithUV(half, half, 0.0D, 1.0D, 1.0D);
+            tess.addVertexWithUV(half, -half, 0.0D, 1.0D, 0.0D);
+            tess.addVertexWithUV(-half, -half, 0.0D, 0.0D, 0.0D);
+            tess.draw();
+        }
         GL11.glEnable(GL11.GL_LIGHTING);
         GL11.glDisable(GL11.GL_BLEND);
         GL11.glDepthMask(true);
@@ -318,7 +327,36 @@ public class MCH_RenderLeadCircle {
         GL11.glPopMatrix();
     }
 
-    private void drawDashedLine(Vec3 from, Vec3 to) {
+    private void drawFighterLeadCue(int scaleFactor) {
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_LINE_BIT);
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glLineWidth(scaleFactor);
+        GL11.glColor4f(0.0F, 1.0F, 0.0F, 1.0F);
+        Tessellator tess = Tessellator.instance;
+        int segments = 32;
+        double radius = 7.0D;
+        tess.startDrawing(GL11.GL_LINE_LOOP);
+        for (int i = 0; i < segments; i++) {
+            double angle = i * (2.0D * Math.PI / segments);
+            tess.addVertex(Math.cos(angle) * radius, Math.sin(angle) * radius, 0.0D);
+        }
+        tess.draw();
+        tess.startDrawing(GL11.GL_LINES);
+        for (int side = -1; side <= 1; side += 2) {
+            double inner = side * radius;
+            double outer = side * (radius + 3.0D);
+            tess.addVertex(inner, 0.0D, 0.0D);
+            tess.addVertex(outer, 0.0D, 0.0D);
+            tess.addVertex(0.0D, inner, 0.0D);
+            tess.addVertex(0.0D, outer, 0.0D);
+        }
+        tess.addVertex(-1.0D, 0.0D, 0.0D);
+        tess.addVertex(1.0D, 0.0D, 0.0D);
+        tess.draw();
+        GL11.glPopAttrib();
+    }
+
+    private void drawDashedLine(Vec3 from, Vec3 to, boolean fighterGun) {
         RenderManager rm = RenderManager.instance;
         double fx = from.xCoord - rm.viewerPosX;
         double fy = from.yCoord - rm.viewerPosY;
@@ -334,16 +372,18 @@ public class MCH_RenderLeadCircle {
         GL11.glDepthMask(false);
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glPushAttrib(GL11.GL_LINE_BIT);
         GL11.glEnable(GL11.GL_LINE_STIPPLE);
-        GL11.glLineWidth(2.0F);
-        GL11.glLineStipple(1, (short) 0x00FF);
-        GL11.glColor4f(0.1F, 1.0F, 0.1F, 0.9F);
+        GL11.glLineWidth(fighterGun ? 1.0F : 2.0F);
+        GL11.glLineStipple(1, (short) (fighterGun ? 0x0F0F : 0x00FF));
+        GL11.glColor4f(fighterGun ? 0.0F : 0.1F, 1.0F, fighterGun ? 0.0F : 0.1F, 0.9F);
         Tessellator tess = Tessellator.instance;
         tess.startDrawing(GL11.GL_LINES);
         tess.addVertex(fx, fy, fz);
         tess.addVertex(tx, ty, tz);
         tess.draw();
         GL11.glDisable(GL11.GL_LINE_STIPPLE);
+        GL11.glPopAttrib();
         GL11.glDisable(GL11.GL_BLEND);
         GL11.glDepthMask(true);
         GL11.glEnable(GL11.GL_DEPTH_TEST);

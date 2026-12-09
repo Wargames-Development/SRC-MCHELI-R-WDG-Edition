@@ -4,6 +4,8 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.Loader;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import mcheli.MCH_Camera;
+import mcheli.MCH_Config;
+import mcheli.hud.WeaponHudProfile;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
 import mcheli.lweapon.MCH_ItemLightWeaponBase;
@@ -32,18 +34,20 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.FloatBuffer;
+import java.lang.ref.WeakReference;
 
 public class MCH_RenderGPSPosition {
 
     private static final ResourceLocation GPS_POS = new ResourceLocation(W_MOD.DOMAIN, "textures/gpsposition.png");
     private static final int ICON_SIZE_PX = 24; // 以像素为基准的目标尺寸
     private static final double LOCK_ALIGNMENT_COS = Math.cos(Math.toRadians(1.5D));
+    private static MCH_RenderGPSPosition activeProjection;
     private double cachedDistance = Double.NaN;
     private boolean cachedGps;
     private String cachedDistanceText;
     private final FloatBuffer worldModelView = BufferUtils.createFloatBuffer(16);
     private final FloatBuffer worldProjection = BufferUtils.createFloatBuffer(16);
-    private World projectionWorld;
+    private WeakReference<World> projectionWorld = new WeakReference<>(null);
     private boolean projectionReady;
     private double originX,originY,originZ;
     private final double[] eyeOffset=new double[3];
@@ -56,12 +60,20 @@ public class MCH_RenderGPSPosition {
         return new Vec3[] {aimEye, aimDirection};
     }
 
+    public static Vec3 projectHudOffset(World world, Vec3 point) {
+        MCH_RenderGPSPosition frame = activeProjection;
+        if (point == null || frame == null || world != frame.projectionWorld.get()) return null;
+        return MCH_MarkerProjection.screenOffset(frame.worldModelView, frame.worldProjection,
+            point.xCoord - frame.originX, point.yCoord - frame.originY, point.zCoord - frame.originZ);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (MCH_FMURThermal.isHeatPass() || MCH_FMURThermal.isParticlePass()) return;
         Minecraft mc = Minecraft.getMinecraft();
+        activeProjection = null;
         this.projectionReady = false;
-        this.projectionWorld = mc.theWorld;
+        if (this.projectionWorld.get() != mc.theWorld) this.projectionWorld = new WeakReference<>(mc.theWorld);
         if (mc.thePlayer == null || mc.theWorld == null) return;
         this.worldModelView.clear();
         this.worldProjection.clear();
@@ -70,6 +82,7 @@ public class MCH_RenderGPSPosition {
         this.originX=RenderManager.renderPosX;this.originY=RenderManager.renderPosY;this.originZ=RenderManager.renderPosZ;
         if(!MCH_MarkerProjection.eye(this.worldModelView,this.eyeOffset)) return;
         this.projectionReady = true;
+        activeProjection = this;
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
         if (aircraft != null && aircraft.getIsGunnerMode(player) && mc.gameSettings.thirdPersonView == 0) {
@@ -92,9 +105,8 @@ public class MCH_RenderGPSPosition {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL) return;
         Minecraft mc = Minecraft.getMinecraft();
         boolean ready = this.projectionReady;
-        World capturedWorld = this.projectionWorld;
+        World capturedWorld = this.projectionWorld.get();
         this.projectionReady = false;
-        this.projectionWorld = null;
         if (!ready || mc.thePlayer == null || mc.theWorld == null || capturedWorld != mc.theWorld
                 || mc.gameSettings.hideGUI) return;
 
@@ -141,7 +153,7 @@ public class MCH_RenderGPSPosition {
         } else if (player.ridingEntity instanceof MCH_EntityUavStation) {
             ac = ((MCH_EntityUavStation) player.ridingEntity).getControlAircract();
         }
-        boolean renderGps = !laserOverlay && isAircraftGpsWeaponContext(player, ac);
+        boolean renderGps = !laserOverlay && isAircraftGpsWeaponContext(player, ac) && !showsHudGps(mc, player, ac);
         boolean renderLzr = laserOverlay && isHandheldLaserContext(player, ac);
         if (!renderGps && !renderLzr) {
             return;
@@ -322,6 +334,13 @@ public class MCH_RenderGPSPosition {
         }
         MCH_WeaponInfo info = ws.getInfo();
         return info != null && info.isGPSMissile;
+    }
+
+    private static boolean showsHudGps(Minecraft mc, EntityPlayer player, MCH_EntityAircraft ac) {
+        int view = mc.gameSettings.thirdPersonView;
+        return ac.getAcInfo() != null && !ac.isDestroyed() && (view == 0 || view == 1 && MCH_Config.DisplayHUDThirdPerson.prmBool)
+            && !(view == 0 && ac.isMissileCameraMode(player) && ac.getTVMissile() != null)
+            && WeaponHudProfile.reticleFor(ac.getCurrentWeapon(player).getInfo(), false) == WeaponHudProfile.GPS;
     }
 
     private boolean isHandheldLaserContext(EntityPlayer player, MCH_EntityAircraft ac) {

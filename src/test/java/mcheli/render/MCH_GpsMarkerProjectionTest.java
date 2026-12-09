@@ -1,10 +1,32 @@
 package mcheli.render;
 
+import java.nio.FloatBuffer;
+import net.minecraft.util.Vec3;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_GpsMarkerProjectionTest {
+    @Test public void hudOffsetUsesCameraRollAndZoomWithoutClippingDistantTargets() {
+        FloatBuffer model = FloatBuffer.allocate(16);
+        model.put(1, 1.0F); // Roll sends world-right to view-up.
+        model.put(4, -1.0F);
+        model.put(10, 1.0F);
+        model.put(15, 1.0F);
+        FloatBuffer projection = FloatBuffer.allocate(16);
+        projection.put(0, 2.0F);
+        projection.put(5, 3.0F);
+        projection.put(11, -1.0F);
+
+        Vec3 offset = MCH_MarkerProjection.screenOffset(model, projection, 600, -300, -6000);
+        assertNotNull(offset);
+        assertEquals(0.1D, offset.xCoord, 1.0E-9D);
+        assertEquals(-0.3D, offset.yCoord, 1.0E-9D);
+        assertNull(MCH_MarkerProjection.screenOffset(model, projection, 0, 0, 100));
+    }
+
     @Test public void nearbyMarkerKeepsItsPhysicalPosition() {
         assertEquals(1.0D, MCH_RenderGPSPosition.markerProjectionScale(50, 8), 0.0D);
         assertEquals(1.0D, MCH_RenderGPSPosition.markerProjectionScale(112, 8), 0.0D);

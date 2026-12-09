@@ -1,6 +1,7 @@
 package mcheli.render;
 
 import java.nio.FloatBuffer;
+import net.minecraft.util.Vec3;
 
 /** Camera-relative marker math; no camera policy or gameplay state. */
 public final class MCH_MarkerProjection {
@@ -17,4 +18,21 @@ public final class MCH_MarkerProjection {
     }
     public static double scaled(double point,double eye,double scale) { return eye+(point-eye)*scale; }
     static double depth(FloatBuffer m,double x,double y,double z) { return -(m.get(2)*x+m.get(6)*y+m.get(10)*z+m.get(14)); }
+
+    /** Returns the offset from screen center in half-viewport units, with positive Y down. */
+    public static Vec3 screenOffset(FloatBuffer model, FloatBuffer projection, double x, double y, double z) {
+        double viewX = transformRow(model, 0, x, y, z);
+        double viewY = transformRow(model, 1, x, y, z);
+        double viewZ = transformRow(model, 2, x, y, z);
+        if (!(viewZ < 0.0D)) return null;
+        double w = transformRow(projection, 3, viewX, viewY, viewZ);
+        if (!(w > 0.0D)) return null;
+        double screenX = transformRow(projection, 0, viewX, viewY, viewZ) / w;
+        double screenY = -transformRow(projection, 1, viewX, viewY, viewZ) / w;
+        return Double.isFinite(screenX) && Double.isFinite(screenY) ? Vec3.createVectorHelper(screenX, screenY, 0.0D) : null;
+    }
+
+    private static double transformRow(FloatBuffer matrix, int row, double x, double y, double z) {
+        return matrix.get(row) * x + matrix.get(row + 4) * y + matrix.get(row + 8) * z + matrix.get(row + 12);
+    }
 }

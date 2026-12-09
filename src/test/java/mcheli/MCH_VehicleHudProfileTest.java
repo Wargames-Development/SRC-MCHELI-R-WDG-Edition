@@ -3,6 +3,7 @@ package mcheli;
 import mcheli.hud.VehicleHudProfile;
 import mcheli.hud.WeaponHudProfile;
 import mcheli.plane.MCP_PlaneInfo;
+import mcheli.tank.MCH_TankInfo;
 import mcheli.weapon.MCH_WeaponInfo;
 import org.junit.Test;
 
@@ -37,5 +38,72 @@ public class MCH_VehicleHudProfileTest {
         assertEquals(WeaponHudProfile.OPTIC, weapon.hudProfile);
         weapon.loadItemData("hudprofile", "unknown");
         assertEquals(WeaponHudProfile.AUTO, weapon.hudProfile);
+    }
+
+    @Test
+    public void fighterReticleFollowsWeaponTypeAndExplicitOptics() {
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("test");
+        weapon.type = "machinegun2";
+        weapon.laserGuidance = true;
+        assertEquals(WeaponHudProfile.GUN, WeaponHudProfile.fighterReticleFor(weapon));
+
+        weapon.laserGuidance = false;
+        weapon.type = "rocket";
+        assertEquals(WeaponHudProfile.ROCKET, WeaponHudProfile.fighterReticleFor(weapon));
+
+        weapon.type = "aamissile";
+        weapon.isHeatSeekerMissile = true;
+        assertEquals(WeaponHudProfile.INFRARED, WeaponHudProfile.fighterReticleFor(weapon));
+        weapon.activeRadar = true;
+        assertEquals(WeaponHudProfile.RADAR, WeaponHudProfile.fighterReticleFor(weapon));
+
+        weapon.activeRadar = false;
+        weapon.type = "bomb";
+        weapon.isGPSMissile = true;
+        assertEquals(WeaponHudProfile.GPS, WeaponHudProfile.fighterReticleFor(weapon));
+        weapon.hudProfile = WeaponHudProfile.OPTIC;
+        assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.fighterReticleFor(weapon));
+    }
+
+    @Test
+    public void standardAircraftUseGpsAndUnguidedRocketReticles() {
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("test");
+        weapon.type = "rocket";
+        assertEquals(WeaponHudProfile.ROCKET, WeaponHudProfile.reticleFor(weapon, false));
+
+        weapon.laserGuidance = true;
+        assertEquals(WeaponHudProfile.AUTO, WeaponHudProfile.reticleFor(weapon, false));
+
+        weapon.type = "bomb";
+        weapon.laserGuidance = false;
+        weapon.isGPSMissile = true;
+        assertEquals(WeaponHudProfile.GPS, WeaponHudProfile.reticleFor(weapon, false));
+
+        weapon.hudProfile = WeaponHudProfile.OPTIC;
+        assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(weapon, false));
+    }
+
+    @Test
+    public void abramsAndBradleyUseTheirAssignedWeaponSights() {
+        MCH_TankInfo abrams = new MCH_TankInfo("m1a2");
+        MCH_TankInfo bradley = new MCH_TankInfo("m2a3");
+        assertEquals(VehicleHudProfile.ABRAMS, abrams.hudProfile);
+        assertEquals(VehicleHudProfile.BRADLEY, bradley.hudProfile);
+
+        for (String name : new String[] {"c_m1a2sepv3_m829a4", "c_m1a2sepv3_m830a1", "mg_762", "mg_m1a2sepv3_m2hb"}) {
+            MCH_WeaponInfo weapon = new MCH_WeaponInfo(name);
+            weapon.type = "MachineGun1";
+            WeaponHudProfile expected = name.startsWith("c_") ? WeaponHudProfile.TANK_CANNON : WeaponHudProfile.TANK_MACHINE_GUN;
+            assertEquals(expected, WeaponHudProfile.reticleFor(weapon, false, abrams.hudProfile));
+            assertEquals(WeaponHudProfile.AUTO, WeaponHudProfile.reticleFor(weapon, false, bradley.hudProfile));
+        }
+
+        MCH_WeaponInfo tow = new MCH_WeaponInfo("tvagm_m2a3_tow2n");
+        tow.type = "TVMissile";
+        assertEquals(WeaponHudProfile.TANK_ATGM, WeaponHudProfile.reticleFor(tow, false, bradley.hudProfile));
+        assertEquals(WeaponHudProfile.AUTO, WeaponHudProfile.reticleFor(tow, false, abrams.hudProfile));
+
+        tow.hudProfile = WeaponHudProfile.OPTIC;
+        assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(tow, false, bradley.hudProfile));
     }
 }
