@@ -23,6 +23,9 @@ import mcheli.uav.MCH_EntityUavStation;
 import mcheli.vehicle.MCH_VehicleInfoManager;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.weapon.MCH_EntityBaseBullet;
+import mcheli.weapon.MCH_IGuidanceSystem;
+import mcheli.weapon.MCH_WeaponBase;
+import mcheli.weapon.MCH_WeaponGuidanceSystem;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponInfoManager;
 import mcheli.weapon.MCH_WeaponSet;
@@ -31,6 +34,7 @@ import mcheli.wrapper.W_MOD;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
 import net.minecraft.client.audio.PositionedSoundRecord;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.multiplayer.ChunkProviderClient;
 import net.minecraft.client.renderer.Tessellator;
@@ -205,16 +209,21 @@ public class MCH_RenderRWR {
                 rwr = RWR;
             }
 
-            double sx = sc.getScaledHeight() * (RWR_CENTER_X / SCREEN_HEIGHT_ADAPT_CONSTANT);
-            double sy = sc.getScaledHeight() * (RWR_CENTER_Y / SCREEN_HEIGHT_ADAPT_CONSTANT);
-            if ((ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli) && !ac.getAcInfo().isFloat) {
-                // Keep the ring above the flight gauges, including their labels at compact HUD widths.
-                double halfSize = sc.getScaledHeight() * RWR_SIZE / SCREEN_HEIGHT_ADAPT_CONSTANT * 0.5D;
-                double gaugeClearance = sc.getScaledHeight() - 110.0D;
-                sy = Math.min(sc.getScaledHeight() * 0.66D, gaugeClearance - halfSize * 0.62D);
-                RWR_SIZE = Math.min(RWR_SIZE, (int) ((gaugeClearance - sy) * 2.0D
-                    * SCREEN_HEIGHT_ADAPT_CONSTANT / sc.getScaledHeight()));
+            int height = sc.getScaledHeight();
+            int width = sc.getScaledWidth();
+            double sx = height * (RWR_CENTER_X / SCREEN_HEIGHT_ADAPT_CONSTANT);
+            double sy = height * (RWR_CENTER_Y / SCREEN_HEIGHT_ADAPT_CONSTANT);
+            boolean flightGauges = (ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli) && !ac.getAcInfo().isFloat;
+            double bottom = height - (flightGauges ? 130.0D : 24.0D);
+            int sizeLimit = (int) (Math.min(bottom - 8.0D, width - 16.0D) * SCREEN_HEIGHT_ADAPT_CONSTANT / height);
+            RWR_SIZE = Math.min(RWR_SIZE * 6 / 5, sizeLimit);
+            if (RWR_SIZE <= 0) {
+                GL11.glPopMatrix();
+                return;
             }
+            double radius = height * (RWR_SIZE / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
+            sx = Math.max(radius + 8.0D, Math.min(sx, width - radius - 8.0D));
+            sy = flightGauges ? Math.min(height * 0.66D, bottom - radius) : Math.min(sy, bottom - radius);
             drawRWRCircle(sx, sy, sc, rwr, RWR_SIZE);
             if(ac.jammingTick > 0) {
                 drawRWRCircle(sx, sy, sc, RWR_jammed, RWR_SIZE);
@@ -222,8 +231,52 @@ public class MCH_RenderRWR {
             long nowTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
             RwrHudState hudState = updateRwrHudState(ac, nowTick);
             renderRwrThreatRing(mc, sc, ac, player, sx, sy, RWR_SIZE, event.partialTicks, hudState, nowTick);
+            drawLockIndicators(mc, sx, sy + radius, radius, hasOutgoingLock(ac, player),
+                hudState.missileUntilTick >= nowTick, nowTick);
         }
         GL11.glPopMatrix();
+    }
+
+    private static boolean hasOutgoingLock(MCH_EntityAircraft ac, EntityPlayer player) {
+        if (isArmNarrowBandCurrentWeapon(ac, player) && getArmTrackingTargetId(ac) > 0) return true;
+        if (ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime()) {
+            if (getRadarTrackingTargetId(ac) > 0) return true;
+        } else if (ac.getAcInfo().enableBVR && MCH_RenderLeadCircle.getFireControlLockedTargetId() > 0
+            && MCH_EntityInfoClientTracker.getEntityInfo(MCH_RenderLeadCircle.getFireControlLockedTargetId()) != null) {
+            return true;
+        }
+        MCH_WeaponSet set = ac.getCurrentWeapon(player);
+        MCH_WeaponBase weapon = set == null ? null : set.getCurrentWeapon();
+        MCH_IGuidanceSystem guidance = weapon == null ? null : weapon.getGuidanceSystem();
+        return guidance instanceof MCH_WeaponGuidanceSystem && ((MCH_WeaponGuidanceSystem) guidance).isLockComplete();
+    }
+
+    private static void drawLockIndicators(Minecraft mc, double center, double ringBottom, double radius,
+                                           boolean hasLock, boolean missileTracking, long nowTick) {
+        int y = (int) Math.ceil(ringBottom) + 4;
+        int width = Math.max(24, (int) (radius * 0.74D));
+        int mid = (int) Math.round(center);
+        int green = 0xff00ff00;
+        int trackColor = missileTracking && ((nowTick / RWR_MSL_BLINK_TICK) & 1L) == 0L ? 0xffff3434 : green;
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        try {
+            drawLockIndicator(mc, "LCK", mid - width - 3, y, width, green, hasLock);
+            drawLockIndicator(mc, "TRK", mid + 3, y, width, trackColor, missileTracking);
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private static void drawLockIndicator(Minecraft mc, String label, int x, int y, int width,
+                                          int color, boolean highlighted) {
+        int right = x + width;
+        int bottom = y + 14;
+        Gui.drawRect(x + 1, y + 1, right - 1, bottom - 1, highlighted ? (color & 0x00ffffff) | 0x44000000 : 0x66000000);
+        Gui.drawRect(x, y, right, y + 1, color);
+        Gui.drawRect(x, bottom - 1, right, bottom, color);
+        Gui.drawRect(x, y + 1, x + 1, bottom - 1, color);
+        Gui.drawRect(right - 1, y + 1, right, bottom - 1, color);
+        mc.fontRenderer.drawStringWithShadow(label, x + (width - mc.fontRenderer.getStringWidth(label)) / 2, y + 3, color);
     }
 
     private void renderRwrThreatRing(Minecraft mc, ScaledResolution sc, MCH_EntityAircraft ac, EntityPlayer player,

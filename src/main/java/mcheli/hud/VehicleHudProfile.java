@@ -5,7 +5,7 @@ public enum VehicleHudProfile {
     MODERN_FIGHTER;
 
     public static VehicleHudProfile forVehicle(String name) {
-        if ("f15ex".equalsIgnoreCase(name) || "f35a".equalsIgnoreCase(name)) {
+        if ("f15ex".equalsIgnoreCase(name) || "f35a".equalsIgnoreCase(name) || "a10".equalsIgnoreCase(name)) {
             return MODERN_FIGHTER;
         }
         return STANDARD;

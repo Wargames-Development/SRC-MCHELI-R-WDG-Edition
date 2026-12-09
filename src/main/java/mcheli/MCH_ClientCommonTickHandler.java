@@ -201,6 +201,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onVehicleKeyInput(InputEvent.KeyInputEvent event) {
         MCH_VehicleControls.updateMount(mc);
+        MCH_VehicleControls.handleZoomKey(mc);
         MCH_VehicleControls.suppressVanilla(mc);
     }
 
@@ -1172,6 +1173,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
         gunnerBlockLock.resumeManualAim(aircraft, player);
         return true;
+    }
+
+    public boolean isReturningFromFreelook(MCH_EntityAircraft aircraft, EntityPlayer player) {
+        return freelookReturnStart != 0L && freelookReturnAircraft == aircraft && freelookReturnPilot == player;
     }
 
     private void resetFreelookReturn() {

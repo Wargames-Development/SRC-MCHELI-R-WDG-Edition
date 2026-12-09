@@ -3,8 +3,10 @@ package mcheli.hud;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Camera;
+import mcheli.MCH_ClientCommonTickHandler;
 import mcheli.MCH_Config;
 import mcheli.MCH_ViewEntityDummy;
+import mcheli.MCH_VehicleControls;
 import mcheli.MCH_CountermeasureProgram;
 import mcheli.MCH_KeyName;
 import mcheli.MCH_Key;
@@ -120,9 +122,12 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             if (!aircraft.isWeaponAvailableInMode(player, weapon)) weapon = null;
             boolean reticle = !aircraft.isDestroyed() && (missileView || gunnerCompass || weapon != null)
                 && mc.gameSettings.thirdPersonView != 2;
-            Entity headingView = gunnerCompass && mc.renderViewEntity instanceof MCH_ViewEntityDummy
+            MCH_ClientCommonTickHandler cameraHandler = MCH_ClientCommonTickHandler.instance;
+            boolean freelookHeading = seat == 0 && !missileView && (aircraft.isFreeLookMode()
+                || (cameraHandler != null && cameraHandler.isReturningFromFreelook(aircraft, player)));
+            Entity headingView = (gunnerCompass || freelookHeading) && mc.renderViewEntity instanceof MCH_ViewEntityDummy
                 ? mc.renderViewEntity : player;
-            float heading = (!flightHud && (thirdPerson || gunner)
+            float heading = (freelookHeading || (!flightHud && (thirdPerson || gunner))
                 ? headingView.prevRotationYaw + MathHelper.wrapAngleTo180_float(headingView.rotationYaw - headingView.prevRotationYaw) * smoothCamPartialTicks
                 : aircraft.calcRotYaw(smoothCamPartialTicks)) + 180.0F;
             heading = (heading % 360 + 360) % 360;
@@ -434,7 +439,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (!MCH_Config.HideKeybind.prmBool) {
             int y = centerX + slotCount * slotWidth / 2 > width - 138 ? height - 94 : height - 50;
             right(exitHint, width - MARGIN, y, GREEN);
-            right(zoomHint + (thirdPerson ? " + Wheel  Camera distance" : "  Zoom"), width - MARGIN, y + ROW, GREEN);
+            String cameraControl = MCH_VehicleControls.isZoomEnabled()
+                ? (thirdPerson ? "Wheel  Camera distance" : "Wheel  Adjust zoom")
+                : zoomHint + (thirdPerson ? "  Adjust camera" : "  Toggle zoom");
+            right(cameraControl, width - MARGIN, y + ROW, GREEN);
             if (contextHint != null) right(contextHint, width - MARGIN, y + 2 * ROW, GREEN);
             right(reloadHint, width - MARGIN, y + 3 * ROW, GREEN);
         }
@@ -459,8 +467,11 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         } else if (pilot && !gunnerCompass) {
             centered(key(MCH_Config.KeyFreeLook) + "  Freelook", centerX, 36, TEXT_HINT);
         }
-        right(key(MCH_Config.KeyVehicleZoom) + " + Wheel  " + (thirdPerson ? "Camera distance" : "Zoom"),
-            width - MARGIN, height / 2 - 14, TEXT_HINT);
+        right(key(MCH_Config.KeyVehicleZoom) + (thirdPerson ? "  Toggle camera adjustment" : "  Toggle zoom"),
+            width - MARGIN, height / 2 - 25, TEXT_HINT);
+        if (MCH_VehicleControls.isZoomEnabled()) {
+            right(thirdPerson ? "Wheel  Camera distance" : "Wheel  Adjust zoom", width - MARGIN, height / 2 - 14, TEXT_HINT);
+        }
         if (gunnerCompass && !thirdPerson && mc.renderViewEntity instanceof MCH_ViewEntityDummy) {
             centered("Stop moving the mouse to hold aim. Move to release.", centerX, centerY + 24, TEXT_HINT);
         }

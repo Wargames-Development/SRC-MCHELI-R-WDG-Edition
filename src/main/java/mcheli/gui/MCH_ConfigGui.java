@@ -186,7 +186,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[11] = new MCH_GuiListItemKeyBind(211, 311, x1, MCH_I18n.format("gui.mcheli.key.unmount_mobs"), MCH_Config.KeyUnmount);
         listKeyBindItems[12] = new MCH_GuiListItemKeyBind(212, 312, x1, MCH_I18n.format("gui.mcheli.key.flare"), MCH_Config.KeyFlare);
         listKeyBindItems[13] = new MCH_GuiListItemKeyBind(213, 313, x1, MCH_I18n.format("gui.mcheli.key.vtol_drop_fold_blade"), MCH_Config.KeyExtra);
-        listKeyBindItems[14] = new MCH_GuiListItemKeyBind(214, 314, x1, "Vehicle zoom", MCH_Config.KeyVehicleZoom);
+        listKeyBindItems[14] = new MCH_GuiListItemKeyBind(214, 314, x1, "Toggle vehicle zoom", MCH_Config.KeyVehicleZoom);
         listKeyBindItems[15] = new MCH_GuiListItemKeyBind(215, 315, x1, "Hold to dismount", MCH_Config.KeyVehicleDismount);
         listKeyBindItems[16] = new MCH_GuiListItemKeyBind(216, 316, x1, MCH_I18n.format("gui.mcheli.key.switch_free_look"), MCH_Config.KeyFreeLook);
         listKeyBindItems[17] = new MCH_GuiListItemKeyBind(217, 317, x1, MCH_I18n.format("gui.mcheli.key.open_gui"), MCH_Config.KeyGUI);

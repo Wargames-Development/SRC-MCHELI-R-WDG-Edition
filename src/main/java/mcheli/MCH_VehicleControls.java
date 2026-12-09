@@ -19,6 +19,7 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.MathHelper;
 import net.minecraftforge.client.event.MouseEvent;
+import org.lwjgl.input.Keyboard;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -29,8 +30,9 @@ public final class MCH_VehicleControls {
     private static final double CHASE_RESPONSE = 10.0D;
     private static MCH_EntityAircraft aircraft;
     private static Entity mount;
-    private static final float MIN_HELD_ZOOM = 1.5F;
-    private static float lens = MIN_HELD_ZOOM;
+    private static final float MIN_ZOOM = 1.5F;
+    private static float lens = MIN_ZOOM;
+    private static boolean zoomEnabled;
     private static float lastOpticalZoom = 1.0F;
     private static float vanillaDistance;
     private static float chaseDistance;
@@ -143,25 +145,41 @@ public final class MCH_VehicleControls {
         MCH_CountermeasureProgram.reset();
         aircraft = current;
         mount = currentMount;
-        lens = MIN_HELD_ZOOM;
+        lens = MIN_ZOOM;
+        zoomEnabled = false;
         requestedSlot = -1;
         MCH_ClientTickHandlerBase.setMouseWheel(0);
+    }
+
+    static void handleZoomKey(Minecraft mc) {
+        int binding = MCH_Config.KeyVehicleZoom.prmInt;
+        if (binding > 0 && Keyboard.getEventKey() == binding && Keyboard.getEventKeyState()
+            && !Keyboard.isRepeatEvent() && mc.currentScreen == null && mc.inGameHasFocus
+            && aircraft != null) {
+            zoomEnabled = !zoomEnabled;
+        }
+    }
+
+    public static boolean isZoomEnabled() {
+        return zoomEnabled && MCH_Config.KeyVehicleZoom.prmInt != 0;
     }
 
     static boolean handleMouse(Minecraft mc, MouseEvent event) {
         MCH_EntityAircraft current = occupied(mc);
         if (current == null || mc.currentScreen != null) return false;
-        if (event.dwheel == 0) {
-            int button = event.button - 100;
-            return event.button >= 0 && (button == mc.gameSettings.keyBindAttack.getKeyCode()
-                || button == mc.gameSettings.keyBindUseItem.getKeyCode());
-        }
         updateMount(mc);
+        int button = event.button - 100;
+        boolean zoomButton = event.button >= 0 && button == MCH_Config.KeyVehicleZoom.prmInt;
+        if (zoomButton && event.buttonstate && mc.inGameHasFocus) zoomEnabled = !zoomEnabled;
+        if (event.dwheel == 0) {
+            return zoomButton || (event.button >= 0 && (button == mc.gameSettings.keyBindAttack.getKeyCode()
+                || button == mc.gameSettings.keyBindUseItem.getKeyCode()));
+        }
         int steps = event.dwheel / 120;
         if (steps == 0) steps = Integer.signum(event.dwheel);
-        if (MCH_Key.isKeyDown(MCH_Config.KeyVehicleZoom.prmInt)) {
+        if (isZoomEnabled()) {
             if (mc.gameSettings.thirdPersonView == 0) {
-                lens = MathHelper.clamp_float((float) (lens * Math.pow(1.12D, steps)), MIN_HELD_ZOOM, maxZoom(current));
+                lens = MathHelper.clamp_float((float) (lens * Math.pow(1.12D, steps)), MIN_ZOOM, maxZoom(current));
             } else if (MCH_ServerSettings.enableCamDistChange) {
                 targetChaseDistance = MathHelper.clamp_float(targetChaseDistance - steps * 1.5F, 3.0F, 80.0F);
             }
@@ -230,7 +248,7 @@ public final class MCH_VehicleControls {
             W_Reflection.setThirdPersonDistance(chaseDistance);
         }
         float targetZoom = mc.currentScreen == null && mc.inGameHasFocus && !thirdPerson
-            && MCH_Key.isKeyDown(MCH_Config.KeyVehicleZoom.prmInt) ? lens : 1.0F;
+            && isZoomEnabled() ? lens : 1.0F;
         float zoom = thirdPerson ? 1.0F : approach(lastOpticalZoom, targetZoom, seconds, ZOOM_RESPONSE);
         if (aircraft.camera.getCameraZoom() != zoom) aircraft.camera.setCameraZoom(zoom);
         if (zoom != 1.0F || lastOpticalZoom != zoom) W_Reflection.setCameraZoom(zoom);

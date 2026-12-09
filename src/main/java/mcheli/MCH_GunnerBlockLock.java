@@ -1,6 +1,8 @@
 package mcheli;
 
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.integration.dh.DhLaserTerrainBridge;
+import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MathHelper;
@@ -8,14 +10,20 @@ import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
-/** Client camera stabilization against a fixed point on a loaded block. */
+/** Client camera stabilization against a fixed terrain point. */
 final class MCH_GunnerBlockLock {
     private static final int TRACE_RANGE = 800;
+    private static final long DH_RETRY_NANOS = 50_000_000L;
+    private static final long DH_WAIT_NANOS = 1_500_000_000L;
 
     private MCH_EntityAircraft aircraft;
     private EntityPlayer player;
     private Entity mount;
-    private MovingObjectPosition point;
+    private Vec3 point;
+    private MovingObjectPosition liveBlock;
+    private AimRay pendingAim;
+    private long pendingSince;
+    private long nextDhQuery;
     private AimRay lastSteeredAim;
     private boolean awaitingAim = true;
     private float yaw;
@@ -25,7 +33,7 @@ final class MCH_GunnerBlockLock {
         aircraft = null;
         player = null;
         mount = null;
-        point = null;
+        clearTarget();
         lastSteeredAim = null;
         awaitingAim = true;
     }
@@ -35,7 +43,7 @@ final class MCH_GunnerBlockLock {
             currentPlayer.rotationYaw = currentPlayer.prevRotationYaw = yaw;
             currentPlayer.rotationPitch = currentPlayer.prevRotationPitch = pitch;
         }
-        point = null;
+        clearTarget();
     }
 
     void update(MCH_EntityAircraft currentAircraft, EntityPlayer currentPlayer, MCH_ViewEntityDummy view,
@@ -51,19 +59,17 @@ final class MCH_GunnerBlockLock {
         World world = currentPlayer.worldObj;
         if (point == null) {
             AimRay aim = aimToTrace(eye, view.getLook(partialTicks), mouseMoving);
-            if (aim != null) point = traceBlock(world, aim.eye, aim.direction);
+            if (aim != null) acquire(world, aim);
+            if (pendingAim != null) updateDhAim(world, System.nanoTime());
         }
         if (point == null) return;
-        if (!world.blockExists(point.blockX, point.blockY, point.blockZ)
-            || world.isAirBlock(point.blockX, point.blockY, point.blockZ)
-            || eye.distanceTo(point.hitVec) > TRACE_RANGE) {
-            point = null;
+        if (eye.squareDistanceTo(point) > TRACE_RANGE * TRACE_RANGE || lostLiveBlock(world)) {
+            clearTarget();
             return;
         }
-        Vec3 target = point.hitVec;
-        double dx = target.xCoord - eye.xCoord;
-        double dy = target.yCoord - eye.yCoord;
-        double dz = target.zCoord - eye.zCoord;
+        double dx = point.xCoord - eye.xCoord;
+        double dy = point.yCoord - eye.yCoord;
+        double dz = point.zCoord - eye.zCoord;
         yaw = yawTo(dx, dz, view.rotationYaw);
         pitch = pitchTo(dx, dy, dz);
         // The camera position already uses the aircraft's interpolated render position.
@@ -94,17 +100,59 @@ final class MCH_GunnerBlockLock {
             this.eye = eye;
             this.direction = direction;
         }
+
+        Vec3 end() {
+            return eye.addVector(direction.xCoord * TRACE_RANGE, direction.yCoord * TRACE_RANGE,
+                direction.zCoord * TRACE_RANGE);
+        }
     }
 
     private boolean matches(MCH_EntityAircraft currentAircraft, EntityPlayer currentPlayer) {
         return aircraft == currentAircraft && player == currentPlayer && mount == currentPlayer.ridingEntity;
     }
 
-    private static MovingObjectPosition traceBlock(World world, Vec3 eye, Vec3 direction) {
-        Vec3 end = eye.addVector(direction.xCoord * TRACE_RANGE, direction.yCoord * TRACE_RANGE,
-            direction.zCoord * TRACE_RANGE);
-        MovingObjectPosition hit = MCH_RayTracer.rayTrace(world, eye, end);
-        return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK ? hit : null;
+    private void clearTarget() {
+        point = null;
+        liveBlock = null;
+        pendingAim = null;
+    }
+
+    private boolean lostLiveBlock(World world) {
+        if (liveBlock == null) return false;
+        int x = liveBlock.blockX;
+        int z = liveBlock.blockZ;
+        if (!WGMapLaserClientBridge.nativeChunkPresent(world.getChunkProvider(), x >> 4, z >> 4)) {
+            return !DhLaserTerrainBridge.isPresent();
+        }
+        return world.isAirBlock(x, liveBlock.blockY, z);
+    }
+
+    private void acquire(World world, AimRay aim) {
+        MovingObjectPosition hit = MCH_RayTracer.rayTrace(world, aim.eye, aim.end());
+        if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK && hit.hitVec != null) {
+            liveBlock = hit;
+            point = hit.hitVec;
+        } else if (DhLaserTerrainBridge.isPresent()) {
+            pendingAim = aim;
+            pendingSince = nextDhQuery = System.nanoTime();
+        }
+    }
+
+    private void updateDhAim(World world, long now) {
+        if (now - pendingSince >= DH_WAIT_NANOS) {
+            pendingAim = null;
+            return;
+        }
+        if (now - nextDhQuery < 0L) return;
+        nextDhQuery = now + DH_RETRY_NANOS;
+
+        // Retry the same ray while DH reads its cache. A confirmed DH position can
+        // stay locked even when its chunk is outside the live server view distance.
+        WGMapLaserClientBridge.Trace trace =
+            WGMapLaserClientBridge.traceDetailed(world, pendingAim.eye, pendingAim.end(), null);
+        if (trace.dhPending) return;
+        pendingAim = null;
+        if (trace.known && trace.hit != null) point = trace.hit.hitVec;
     }
 
     static float yawTo(double dx, double dz, float reference) {

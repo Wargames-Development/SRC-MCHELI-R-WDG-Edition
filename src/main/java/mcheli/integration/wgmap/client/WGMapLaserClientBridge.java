@@ -97,7 +97,7 @@ public final class WGMapLaserClientBridge {
         return null;
     }
 
-    static boolean nativeChunkPresent(IChunkProvider provider, int x, int z) {
+    public static boolean nativeChunkPresent(IChunkProvider provider, int x, int z) {
         // In 1.7.10 chunkExists() always returns true on ChunkProviderClient.
         // Its provideChunk() is an in-memory map lookup returning EmptyChunk on
         // a miss; only this verified client provider is safe to call here.
