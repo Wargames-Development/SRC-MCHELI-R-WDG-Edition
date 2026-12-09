@@ -1,6 +1,8 @@
 package mcheli.render;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.Loader;
+import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
 import mcheli.lweapon.MCH_ItemLightWeaponBase;
@@ -155,7 +157,7 @@ public class MCH_RenderGPSPosition {
 
         Vec3 look = player.getLookVec();
         double dot = vx * look.xCoord + vy * look.yCoord + vz * look.zCoord;
-        boolean inLock = dot >= LOCK_ALIGNMENT_COS;
+        boolean inLock = renderGps && Loader.isModLoaded("wgmap") ? isPinnedGpsCursor(player) : dot >= LOCK_ALIGNMENT_COS;
         float alpha = 1.0F;
 
         // —— 基于 FOV 的恒定像素大小 ——
@@ -264,6 +266,14 @@ public class MCH_RenderGPSPosition {
 
     private float getViewRollDeg(Minecraft mc, MCH_EntityAircraft ac, float partialTicks) {
         return ac != null ? -ac.rotationRoll : 0.0F;
+    }
+
+    private static boolean isPinnedGpsCursor(EntityPlayer player) {
+        try {
+            return WGMapGpsClientBridge.isCursorPinned(player);
+        } catch (LinkageError incompatible) {
+            return false;
+        }
     }
 
     private boolean isAircraftGpsWeaponContext(EntityPlayer player, MCH_EntityAircraft ac) {

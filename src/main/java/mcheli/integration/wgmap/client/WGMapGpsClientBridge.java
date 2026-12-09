@@ -17,7 +17,9 @@ import net.minecraft.world.World;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Loaded by client input only when WGMap is installed. */
@@ -36,6 +38,7 @@ public final class WGMapGpsClientBridge {
     private static boolean cycled;
     private static boolean legacyArmedLookup;
     private static WGMapGpsTarget selectedTarget;
+    private static final Map<UUID, WGMapGpsTarget> pinnedTargets = new LinkedHashMap<>();
     private static long lastSelectionCheck = Long.MIN_VALUE;
     private WGMapGpsClientBridge() { }
 
@@ -176,11 +179,18 @@ public final class WGMapGpsClientBridge {
         if (now >= lastSelectionCheck && now - lastSelectionCheck < 10L) return;
         lastSelectionCheck = now;
         selectedTarget = null;
+        Map<UUID, WGMapGpsTarget> livePins = new LinkedHashMap<>();
         for (Waypoint point : gpsPoints(player)) {
-            if (point.getId().equals(selectedId)) {
-                if (!legacyArmedLookup || isGpsEnabled(point)) selectedTarget = target(point);
-                break;
-            }
+            UUID id = point.getId();
+            boolean pinned = pinnedTargets.containsKey(id);
+            if ((!pinned && !id.equals(selectedId)) || (legacyArmedLookup && !isGpsEnabled(point))) continue;
+            WGMapGpsTarget target = target(point);
+            if (id.equals(selectedId)) selectedTarget = target;
+            if (pinned) livePins.put(id, target);
+        }
+        pinnedTargets.keySet().retainAll(livePins.keySet());
+        for (Map.Entry<UUID, WGMapGpsTarget> pin : livePins.entrySet()) {
+            pinnedTargets.put(pin.getKey(), pin.getValue());
         }
         applySelection(player);
     }
@@ -192,6 +202,7 @@ public final class WGMapGpsClientBridge {
             selectionOwnerId = player.getEntityId();
             selectedId = null;
             selectedTarget = null;
+            pinnedTargets.clear();
             cycled = false;
             lastSelectionCheck = Long.MIN_VALUE;
         }
@@ -240,6 +251,39 @@ public final class WGMapGpsClientBridge {
         if (target != null) MCH_GPSPosition.clientSet(target.x, target.y, target.z, true, player);
         return target;
     }
+
+    public static int togglePinnedTarget(EntityPlayer player) {
+        refreshSelection(player);
+        if (selectedTarget == null || selectedId == null) return 0;
+        if (pinnedTargets.remove(selectedId) != null) return -1;
+        pinnedTargets.put(selectedId, selectedTarget);
+        return 1;
+    }
+
+    public static boolean isCursorPinned(EntityPlayer player) {
+        return selectionWorld.get() == player.worldObj && selectionOwnerId == player.getEntityId()
+            && selectedId != null && pinnedTargets.containsKey(selectedId);
+    }
+
+    public static WGMapGpsTarget peekPinnedTarget(EntityPlayer player) {
+        if (player == null || player.worldObj == null) return null;
+        refreshSelection(player);
+        return pinnedTargets.isEmpty() ? null : pinnedTargets.values().iterator().next();
+    }
+
+    public static void advancePinnedTarget(WGMapGpsTarget fired) {
+        advancePinnedTarget(pinnedTargets, fired);
+    }
+
+    static void advancePinnedTarget(Map<UUID, WGMapGpsTarget> pins, WGMapGpsTarget fired) {
+        if (pins.isEmpty()) return;
+        UUID next = pins.keySet().iterator().next();
+        if (pins.get(next) == fired) {
+            pins.remove(next);
+            pins.put(next, fired);
+        }
+    }
+
 
     public static WGMapGpsTarget getSelectedTarget(EntityPlayer player) {
         if (player == null || player.worldObj == null) return null;

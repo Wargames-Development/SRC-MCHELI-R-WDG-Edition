@@ -1,6 +1,7 @@
 package mcheli.render;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import mcheli.MCH_Camera;
 import mcheli.MCH_EntityInfo;
 import mcheli.MCH_EntityInfoClientTracker;
 import mcheli.MCH_MOD;
@@ -143,7 +144,7 @@ public class MCH_RenderRWR {
             ac = ((MCH_EntityUavStation) player.ridingEntity).getControlAircract();
         }
 
-        if (ac == null) {
+        if (ac == null || ac.getAcInfo() == null) {
             return;
         }
         boolean hasLegacyRwr = ac.getAcInfo().hasRWR;
@@ -151,13 +152,17 @@ public class MCH_RenderRWR {
         if (ac instanceof MCH_EntityTank && enableRadarPanel && hasLegacyRwr) {
             hasLegacyRwr = false;
         }
+        if (enableRadarPanel && !ac.isRadarEnabledRuntime()) {
+            handleRadarPowerStateChanged(ac, false);
+        }
+        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) {
+            return;
+        }
         if (enableRadarPanel && ac.isRadarEnabledRuntime()) {
             renderRadarScanPanel(mc, sc, player, ac, event.partialTicks);
             if (ac instanceof MCH_EntityTank) {
                 return;
             }
-        } else if (enableRadarPanel) {
-            handleRadarPowerStateChanged(ac, false);
         }
         if (!hasLegacyRwr) {
             return;

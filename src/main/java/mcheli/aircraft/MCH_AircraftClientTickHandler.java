@@ -294,7 +294,8 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 } else if (ac.getAcInfo() != null && ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime()) {
                     fireControlToggle = MCH_RenderRWR.handleRadarSelectKey(this.cycleRadarTarget.isKeyPress(), player, ac);
                 } else {
-                    fireControlToggle = MCH_RenderLeadCircle.handleFireControlLockKey(this.KeyFireControlLock.isKeyDown(), player, ac);
+                    fireControlToggle = MCH_RenderLeadCircle.handleFireControlLockKey(this.KeyFireControlLock.isKeyDown()
+                        && !mcheli.MCH_VehicleControls.usesGpsWaypoints(ac.getCurrentWeapon(player)), player, ac);
                 }
                 if (fireControlToggle == 1 || fireControlToggle == -1) {
                     playSoundOK();
@@ -314,6 +315,10 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             boolean gpsWaypointMode = mcheli.MCH_VehicleControls.usesGpsWaypoints(gpsWeapon);
             if (gpsWaypointMode) {
                 ac.currentWeaponUnlock(player);
+                if (this.KeyFireControlLock.isKeyDown()) {
+                    if (mcheli.MCH_VehicleControls.toggleGpsWaypoint(player)) playSoundOK();
+                    else playSoundNG();
+                }
                 if (this.KeyCurrentWeaponLock.isKeyDown()) {
                     mcheli.MCH_VehicleControls.selectGpsWaypoint(player, 1);
                 } else if (Loader.isModLoaded("wgmap")) {
@@ -356,7 +361,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                     && gpsWeapon.getInfo().enableDataLink && gpsWeapon.getInfo().onlyDataLink) {
                     gpsWeapon.setDataLinkMode(true);
                 }
-                if (!armCurrentWeapon && ac.getSeatIdByEntity(player) >= 0 && ac.getSeatIdByEntity(player) <= 1) {
+                if (!gpsWaypointMode && !armCurrentWeapon && ac.getSeatIdByEntity(player) >= 0 && ac.getSeatIdByEntity(player) <= 1) {
                     int trackToggle = MCH_RenderRWR.handleRadarTrackToggleKey(this.KeyFireControlLock.isKeyDown(), player, ac);
                     if (trackToggle == 1 || trackToggle == -1) {
                         playSoundOK();
@@ -427,6 +432,9 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                         prm.gpsTarget = bombTarget;
                         used = ac.useCurrentWeapon(prm);
                     } else {
+                        if (waypointTarget != null) {
+                            MCH_GPSPosition.clientSet(waypointTarget.x, waypointTarget.y, waypointTarget.z, true, player);
+                        }
                         used = ac.useCurrentWeapon(player);
                     }
                 } finally {
@@ -443,6 +451,10 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                         // changing the existing weapon packet layout or positive option values.
                         option2 = -gpsRadarTargetId;
                     }
+                    if (gpsBomb && waypointTarget != null) {
+                        // The existing server validator authorizes one waypoint at a time.
+                        MCH_MOD.getPacketHandler().sendToServer(PacketUseWeapon.selectGpsBombTarget(waypointTarget));
+                    }
                     MCH_MOD.getPacketHandler().sendToServer(new PacketUseWeapon(
                         ac.getCurrentWeapon(player).getLastUsedOptionParameter1(),
                         option2,
@@ -450,6 +462,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                         waypointTarget == null ? ac.prevPosY : waypointTarget.y,
                         waypointTarget == null ? ac.prevPosZ : waypointTarget.z
                     ));
+                    if (waypointTarget != null) WGMapGpsClientBridge.advancePinnedTarget(waypointTarget);
                 }
             }
 
@@ -461,8 +474,8 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                                                     MCH_WeaponInfo info, boolean gpsBomb) {
         if (info == null || !info.isGPSMissile || !Loader.isModLoaded("wgmap")) return null;
         try {
-            return gpsBomb ? WGMapGpsClientBridge.getSelectedTarget(player)
-                : WGMapGpsClientBridge.select(player, ac.posX, ac.posZ);
+            WGMapGpsTarget pinned = WGMapGpsClientBridge.peekPinnedTarget(player);
+            return pinned != null || gpsBomb ? pinned : WGMapGpsClientBridge.peek(player, ac.posX, ac.posZ);
         }
         catch (LinkageError incompatible) { return null; }
     }

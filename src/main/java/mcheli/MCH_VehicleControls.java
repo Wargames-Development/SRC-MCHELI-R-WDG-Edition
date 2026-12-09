@@ -4,7 +4,6 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import mcheli.integration.wgmap.WGMapGpsTarget;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
-import mcheli.network.packets.PacketUseWeapon;
 import mcheli.weapon.MCH_GPSPosition;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponSet;
@@ -195,7 +194,6 @@ public final class MCH_VehicleControls {
         if (Loader.isModLoaded("wgmap")) {
             try {
                 WGMapGpsTarget target = WGMapGpsClientBridge.cycle(player, steps);
-                MCH_MOD.getPacketHandler().sendToServer(PacketUseWeapon.selectGpsBombTarget(target));
                 if (target != null) MCH_ClientTickHandlerBase.playSound("mark");
                 else MCH_ClientTickHandlerBase.playSoundNG();
                 return;
@@ -205,6 +203,17 @@ public final class MCH_VehicleControls {
         }
         MCH_GPSPosition.clientSet(0, 0, 0, false, player);
         MCH_ClientTickHandlerBase.playSoundNG();
+    }
+
+    public static boolean toggleGpsWaypoint(EntityPlayer player) {
+        if (Loader.isModLoaded("wgmap")) {
+            try {
+                return WGMapGpsClientBridge.togglePinnedTarget(player) != 0;
+            } catch (LinkageError incompatible) {
+                return false;
+            }
+        }
+        return false;
     }
 
     static void updateOptics(Minecraft mc) {

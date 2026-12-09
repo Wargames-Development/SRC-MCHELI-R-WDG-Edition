@@ -126,7 +126,13 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         new IdentityHashMap<Entity, RenderPositionSnapshot>();
     private static double prevMouseDeltaX;
     private static double prevMouseDeltaY;
+    private static final long FREELOOK_RETURN_NANOS = 220_000_000L;
     private final float[] freelookAngles = new float[2];
+    private MCH_EntityAircraft freelookReturnAircraft;
+    private EntityPlayer freelookReturnPilot;
+    private boolean viewedInFreelook;
+    private long freelookReturnStart;
+    private float returnYaw, returnPitch, returnRoll;
     private static double mouseDeltaX = 0.0D;
     private static double mouseDeltaY = 0.0D;
     private static double mouseRollDeltaX = 0.0D;
@@ -150,6 +156,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public MCH_Gui gui_EMarker;
     public MCH_Gui gui_RngFndr;
     public MCH_Gui gui_Title;
+    private final MCH_VehicleHud vehicleHud;
     public MCH_Gui[] guis;
     public MCH_Gui[] guiTicks;
     public MCH_ClientTickHandlerBase[] ticks;
@@ -264,7 +271,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         this.gui_RngFndr = new MCH_GuiRangeFinder(minecraft);
         this.gui_EMarker = new MCH_GuiTargetMarker(minecraft);
         this.gui_Title = new MCH_GuiTitle(minecraft);
-        this.guis = new MCH_Gui[]{new MCH_VehicleHud(minecraft), this.gui_RngFndr, this.gui_LWeapon, this.gui_GLTD};
+        this.vehicleHud = new MCH_VehicleHud(minecraft);
+        this.guis = new MCH_Gui[]{this.vehicleHud, this.gui_RngFndr, this.gui_LWeapon, this.gui_GLTD};
         this.guiTicks = new MCH_Gui[]{this.gui_Common, this.gui_GLTD, this.gui_LWeapon, this.gui_Wrench, this.gui_SwnGnr, this.gui_RngFndr, this.gui_EMarker, this.gui_Title};
         this.ticks = new MCH_ClientTickHandlerBase[]{new MCH_ClientHeliTickHandler(minecraft, config), new MCP_ClientPlaneTickHandler(minecraft, config), new MCH_ClientTankTickHandler(minecraft, config), new MCH_ClientGLTDTickHandler(minecraft, config), new MCH_ClientVehicleTickHandler(minecraft, config), new MCH_ClientLightWeaponTickHandler(minecraft, config), new MCH_ClientSeatTickHandler(minecraft, config), new MCH_ClientToolTickHandler(minecraft, config)};
         this.updatekeybind(config);
@@ -871,6 +879,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             this.lastAircraftControlNanos = 0L;
             this.lastControlledAircraft = null;
             applyLocalCameraMode(0);
+            resetFreelookReturn();
             teardownThirdPersonCamera("render_view_invalid");
             return;
         }
@@ -921,6 +930,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 }
 
                 float p;
+                boolean blendFreelookReturn = false;
                 boolean flightControl = var19 instanceof MCP_EntityPlane || var19 instanceof MCH_EntityHeli;
                 float controlTickDelta = partialTicks - prevTick;
                 if ((flightControl || var19 instanceof MCH_EntityTank) && var19.canMouseRot()) {
@@ -1004,12 +1014,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                         mouseRollDeltaY *= retention;
                     }
 
-                    p = getPilotCameraRoll(var19, var17);
-                    if (var19.isMissileCameraMode(var17)) {
-                        p = 0.0F;
-                    }
-
-                    W_Reflection.setCameraRoll(p);
+                    boolean missileCamera = var19.isMissileCameraMode(var17);
+                    p = missileCamera ? 0.0F : getPilotCameraRoll(var19, var17);
+                    blendFreelookReturn = flightControl && var19.isPilot(var17) && !var22 && !missileCamera;
+                    if (!blendFreelookReturn) W_Reflection.setCameraRoll(p);
                     this.correctViewEntityDummy(var17);
                 } else {
                     MCH_EntitySeat var21 = var17.ridingEntity instanceof MCH_EntitySeat ? (MCH_EntitySeat) var17.ridingEntity : null;
@@ -1102,6 +1110,13 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     var19.updateWeaponsRotationForRender(partialTicks);
                 }
 
+                // Apply the transition after saving the actual rider orientation for controls and weapons.
+                if (blendFreelookReturn) {
+                    W_Reflection.setCameraRoll(updateFreelookReturn(var19, var17, getPilotCameraRoll(var19, var17)));
+                } else {
+                    resetFreelookReturn();
+                }
+
                 MCH_ViewEntityDummy var24 = MCH_ViewEntityDummy.getInstance(var17.worldObj);
                 if (var24 != null) {
                     var24.rotationYaw = var17.rotationYaw;
@@ -1132,6 +1147,46 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if (camera instanceof MCH_3rdCamera) {
             ((MCH_3rdCamera) camera).beginRenderFrame();
         }
+    }
+
+    private void resetFreelookReturn() {
+        freelookReturnAircraft = null;
+        freelookReturnPilot = null;
+        viewedInFreelook = false;
+        freelookReturnStart = 0L;
+    }
+
+    private float updateFreelookReturn(MCH_EntityAircraft aircraft, EntityPlayer pilot, float cameraRoll) {
+        if (aircraft != freelookReturnAircraft || pilot != freelookReturnPilot) {
+            resetFreelookReturn();
+            freelookReturnAircraft = aircraft;
+            freelookReturnPilot = pilot;
+        }
+        if (aircraft.isFreeLookMode()) {
+            viewedInFreelook = true;
+            freelookReturnStart = 0L;
+            returnYaw = pilot.rotationYaw;
+            returnPitch = pilot.rotationPitch;
+            returnRoll = cameraRoll;
+            return cameraRoll;
+        }
+        long now = System.nanoTime();
+        if (viewedInFreelook) {
+            viewedInFreelook = false;
+            freelookReturnStart = now;
+        }
+        if (freelookReturnStart == 0L) return cameraRoll;
+        float elapsed = (now - freelookReturnStart) / (float) FREELOOK_RETURN_NANOS;
+        if (elapsed >= 1.0F) {
+            freelookReturnStart = 0L;
+            return cameraRoll;
+        }
+        float fraction = elapsed * elapsed * (3.0F - 2.0F * elapsed);
+        pilot.rotationYaw += MathHelper.wrapAngleTo180_float(returnYaw - pilot.rotationYaw) * (1.0F - fraction);
+        pilot.rotationPitch += (returnPitch - pilot.rotationPitch) * (1.0F - fraction);
+        pilot.prevRotationYaw = pilot.rotationYaw;
+        pilot.prevRotationPitch = pilot.rotationPitch;
+        return cameraRoll + MathHelper.wrapAngleTo180_float(returnRoll - cameraRoll) * (1.0F - fraction);
     }
 
     private static float getPilotCameraRoll(MCH_EntityAircraft aircraft, EntityPlayer player) {
@@ -1179,7 +1234,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public void onRenderGameOverlayEvent(RenderGameOverlayEvent event) {
         if (event.isCancelable()) {
             if ((event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS
-                || event.type == RenderGameOverlayEvent.ElementType.HOTBAR)
+                || event.type == RenderGameOverlayEvent.ElementType.HOTBAR
+                || (event.type == RenderGameOverlayEvent.ElementType.PLAYER_LIST && MCH_Key.isKeyDown(MCH_Config.KeyVehicleHints.prmInt)))
                 && MCH_VehicleControls.occupied(mc) != null) {
                 event.setCanceled(true);
             }
@@ -1190,6 +1246,30 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             renderHud(event);
         }
     }
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void renderThermalVehicleHud(RenderGameOverlayEvent.Post event) {
+        if (event.type != RenderGameOverlayEvent.ElementType.ALL || mc.thePlayer == null
+            || mc.gameSettings.hideGUI
+            || MCH_Camera.currentCameraMode != MCH_Camera.MODE_THERMALVISION
+            || !canDrawHud() || !vehicleHud.isDrawGui(mc.thePlayer)) {
+            return;
+        }
+        // FMUR composites the thermal scene during HELMET Post, over earlier HUD draws.
+        mc.entityRenderer.setupOverlayRendering();
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
+        try {
+            GL11.glDisable(GL11.GL_LIGHTING);
+            vehicleHud.drawOverlay(event.partialTicks, event.resolution.getScaleFactor());
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private boolean canDrawHud() {
+        return mc.currentScreen == null || mc.currentScreen instanceof GuiChat
+            || mc.currentScreen.getClass().toString().contains("GuiDriveableController");
+    }
+
     private void renderHud(RenderGameOverlayEvent event) {
         float partialTicks = event.partialTicks;
         EntityPlayer player = this.mc.thePlayer;
@@ -1236,9 +1316,13 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     GL11.glPopMatrix();
                 }
 
-                if (this.mc.currentScreen == null || this.mc.currentScreen instanceof GuiChat || this.mc.currentScreen.getClass().toString().contains("GuiDriveableController")) {
+                if (canDrawHud()) {
                     int scaleFactor = scaledresolution.getScaleFactor();
                     for (MCH_Gui gui : this.guis) {
+                        if (gui == vehicleHud && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
+                            && vehicleHud.isDrawGui(player)) {
+                            break;
+                        }
                         if (drawGui(gui, partialTicks, scaleFactor))
                             break;
                     }

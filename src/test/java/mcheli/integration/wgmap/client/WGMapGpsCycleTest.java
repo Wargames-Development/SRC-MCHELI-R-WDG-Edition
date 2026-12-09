@@ -1,8 +1,10 @@
 package mcheli.integration.wgmap.client;
 
+import mcheli.integration.wgmap.WGMapGpsTarget;
 import org.junit.Test;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import static org.junit.Assert.assertEquals;
@@ -33,5 +35,24 @@ public class WGMapGpsCycleTest {
         assertEquals(-1, WGMapGpsClientBridge.nextIndex(Collections.<UUID>emptyList(), first));
         assertEquals(0, WGMapGpsClientBridge.nextIndex(Collections.singletonList(first), first));
         assertEquals(0, WGMapGpsClientBridge.nextIndex(Arrays.asList(first, third), second));
+    }
+
+    @Test public void pinnedReleaseRotatesOnlyAfterFiringNextWaypoint() {
+        WGMapGpsTarget alpha = new WGMapGpsTarget(1, 2, 3, true, "Alpha");
+        WGMapGpsTarget bravo = new WGMapGpsTarget(4, 5, 6, true, "Bravo");
+        LinkedHashMap<UUID, WGMapGpsTarget> pins = new LinkedHashMap<>();
+        pins.put(first, alpha);
+        pins.put(second, bravo);
+
+        WGMapGpsClientBridge.advancePinnedTarget(pins, bravo);
+        assertEquals(alpha, pins.values().iterator().next());
+        WGMapGpsClientBridge.advancePinnedTarget(pins, alpha);
+        assertEquals(bravo, pins.values().iterator().next());
+        WGMapGpsClientBridge.advancePinnedTarget(pins, bravo);
+        assertEquals(alpha, pins.values().iterator().next());
+
+        pins.remove(first);
+        WGMapGpsClientBridge.advancePinnedTarget(pins, alpha);
+        assertEquals(Collections.singletonList(second), Arrays.asList(pins.keySet().toArray()));
     }
 }

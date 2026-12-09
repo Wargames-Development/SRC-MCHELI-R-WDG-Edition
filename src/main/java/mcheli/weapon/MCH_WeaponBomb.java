@@ -11,7 +11,7 @@ import net.minecraft.world.World;
 
 public class MCH_WeaponBomb extends MCH_WeaponBase {
 
-    public static final String SELECT_GPS_TARGET_MESSAGE = "Right-click to select a GPS target before dropping a GPS bomb.";
+    public static final String SELECT_GPS_TARGET_MESSAGE = "Pin a GPS waypoint with the fire-control lock key before dropping a GPS bomb.";
 
     public static boolean requiresSelectedGpsTarget(MCH_WeaponInfo info) {
         return info != null && info.isGPSMissile && "bomb".equalsIgnoreCase(info.type);
