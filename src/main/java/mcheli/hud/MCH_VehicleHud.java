@@ -4,6 +4,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Camera;
 import mcheli.MCH_Config;
+import mcheli.MCH_ViewEntityDummy;
 import mcheli.MCH_CountermeasureProgram;
 import mcheli.MCH_KeyName;
 import mcheli.MCH_Key;
@@ -117,9 +118,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             int activeId = aircraft.getCurrentWeaponID(player);
             MCH_WeaponInfo weapon = activeId >= 0 ? aircraft.getWeaponInfoById(activeId) : null;
             if (!aircraft.isWeaponAvailableInMode(player, weapon)) weapon = null;
-            boolean reticle = !aircraft.isDestroyed() && (missileView || weapon != null)
+            boolean reticle = !aircraft.isDestroyed() && (missileView || gunnerCompass || weapon != null)
                 && mc.gameSettings.thirdPersonView != 2;
-            Entity headingView = thermalGunner && mc.renderViewEntity != null ? mc.renderViewEntity : player;
+            Entity headingView = gunnerCompass && mc.renderViewEntity instanceof MCH_ViewEntityDummy
+                ? mc.renderViewEntity : player;
             float heading = (!flightHud && (thirdPerson || gunner)
                 ? headingView.prevRotationYaw + MathHelper.wrapAngleTo180_float(headingView.rotationYaw - headingView.prevRotationYaw) * smoothCamPartialTicks
                 : aircraft.calcRotYaw(smoothCamPartialTicks)) + 180.0F;
@@ -136,7 +138,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             try {
                 drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud, fighterCompass, gunnerCompass);
                 if (mc.currentScreen == null && MCH_Key.isKeyDown(MCH_Config.KeyVehicleHints.prmInt)) {
-                    drawControlHints(aircraft, player, weapon, thirdPerson, gunnerCompass, thermalGunner);
+                    drawControlHints(aircraft, player, weapon, thirdPerson, gunnerCompass);
                 }
             } finally {
                 HudProfiler.end(labels);
@@ -443,7 +445,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void drawControlHints(MCH_EntityAircraft aircraft, EntityPlayer player, MCH_WeaponInfo weapon,
-                                  boolean thirdPerson, boolean gunnerCompass, boolean thermalGunner) {
+                                  boolean thirdPerson, boolean gunnerCompass) {
         boolean pilot = aircraft.getSeatIdByEntity(player) == 0;
         if (flying && pilot) {
             int y = gaugesTop() - 32;
@@ -459,8 +461,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         right(key(MCH_Config.KeyVehicleZoom) + " + Wheel  " + (thirdPerson ? "Camera distance" : "Zoom"),
             width - MARGIN, height / 2 - 14, TEXT_HINT);
-        if (thermalGunner) {
-            centered("Hold aim still to lock terrain. Move mouse to release.", centerX, centerY + 24, TEXT_HINT);
+        if (gunnerCompass && !thirdPerson && mc.renderViewEntity instanceof MCH_ViewEntityDummy) {
+            centered("Stop moving the mouse to hold aim. Move to release.", centerX, centerY + 24, TEXT_HINT);
         }
         if (weapon != null) {
             String instructions = key(MCH_Config.KeyUseWeapon) + " Fire  |  " + weaponHelp(aircraft, player, weapon);

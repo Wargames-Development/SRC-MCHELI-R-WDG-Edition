@@ -127,7 +127,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     private static double prevMouseDeltaX;
     private static double prevMouseDeltaY;
     private static final long FREELOOK_RETURN_NANOS = 220_000_000L;
-    private final MCH_ThermalBlockLock thermalBlockLock = new MCH_ThermalBlockLock();
+    private final MCH_GunnerBlockLock gunnerBlockLock = new MCH_GunnerBlockLock();
     private final float[] freelookAngles = new float[2];
     private MCH_EntityAircraft freelookReturnAircraft;
     private EntityPlayer freelookReturnPilot;
@@ -881,7 +881,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             this.lastControlledAircraft = null;
             applyLocalCameraMode(0);
             resetFreelookReturn();
-            thermalBlockLock.reset();
+            gunnerBlockLock.reset();
             teardownThirdPersonCamera("render_view_invalid");
             return;
         }
@@ -933,7 +933,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
                 float p;
                 boolean blendFreelookReturn = false;
-                boolean thermalSlew = false;
+                boolean gunnerSlew = false;
                 boolean flightControl = var19 instanceof MCP_EntityPlane || var19 instanceof MCH_EntityHeli;
                 float controlTickDelta = partialTicks - prevTick;
                 if ((flightControl || var19 instanceof MCH_EntityTank) && var19.canMouseRot()) {
@@ -949,7 +949,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
                     isRideAircraft = true;
                     this.updateMouseDelta(var20, flightControl ? controlTickDelta : partialTicks);
-                    thermalSlew = resumeThermalSlew(var19, var17);
+                    gunnerSlew = resumeGunnerSlew(var19, var17);
                     boolean var22 = false;
                     float var23 = 0.0F;
                     float var25 = 0.0F;
@@ -1028,7 +1028,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     if (var21 != null && var21.getParent() != null) {
                         this.updateMouseDelta(var20, partialTicks);
                         var19 = var21.getParent();
-                        thermalSlew = resumeThermalSlew(var19, var17);
+                        gunnerSlew = resumeGunnerSlew(var19, var17);
                         boolean wi = false;
                         MCH_SeatInfo seatInfo = var19.getSeatInfo(var17);
                         if (seatInfo != null && seatInfo.fixRot && var19.getIsGunnerMode(var17) && !var19.isGunnerLookMode(var17)) {
@@ -1138,10 +1138,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     }
                 }
 
-                if (isThermalGunnerView(var19, var17) && var24 == mc.renderViewEntity) {
-                    thermalBlockLock.update(var19, var17, var24, thermalSlew);
+                if (isGunnerCameraView(var19, var17) && var24 == mc.renderViewEntity) {
+                    gunnerBlockLock.update(var19, var17, var24, gunnerSlew, partialTicks);
                 } else {
-                    thermalBlockLock.reset();
+                    gunnerBlockLock.reset();
                 }
 
                 prevTick = partialTicks;
@@ -1160,18 +1160,17 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
     }
 
-    private boolean isThermalGunnerView(MCH_EntityAircraft aircraft, EntityPlayer player) {
-        return MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
-            && mc.gameSettings.thirdPersonView == 0 && mc.renderViewEntity instanceof MCH_ViewEntityDummy
+    private boolean isGunnerCameraView(MCH_EntityAircraft aircraft, EntityPlayer player) {
+        return mc.gameSettings.thirdPersonView == 0 && mc.renderViewEntity instanceof MCH_ViewEntityDummy
             && aircraft != null && !aircraft.isDestroyed() && aircraft.getIsGunnerMode(player)
             && !aircraft.isMissileCameraMode(player);
     }
 
-    private boolean resumeThermalSlew(MCH_EntityAircraft aircraft, EntityPlayer player) {
-        if ((mouseDeltaX == 0.0D && mouseDeltaY == 0.0D) || !isThermalGunnerView(aircraft, player)) {
+    private boolean resumeGunnerSlew(MCH_EntityAircraft aircraft, EntityPlayer player) {
+        if ((mouseDeltaX == 0.0D && mouseDeltaY == 0.0D) || !isGunnerCameraView(aircraft, player)) {
             return false;
         }
-        thermalBlockLock.resumeManualAim(aircraft, player);
+        gunnerBlockLock.resumeManualAim(aircraft, player);
         return true;
     }
 
