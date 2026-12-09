@@ -1,6 +1,7 @@
 package mcheli.render;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import mcheli.MCH_Camera;
 import mcheli.MCH_EntityInfo;
 import mcheli.MCH_EntityInfoClientTracker;
 import mcheli.aircraft.MCH_AircraftInfo;
@@ -78,6 +79,7 @@ public class MCH_RenderLeadCircle {
 
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
+        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) return;
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
         if (player == null || mc.theWorld == null) {

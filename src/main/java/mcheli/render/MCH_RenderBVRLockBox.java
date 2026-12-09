@@ -2,6 +2,7 @@ package mcheli.render;
 
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import mcheli.MCH_Camera;
 import mcheli.MCH_EntityInfo;
 import mcheli.MCH_EntityInfoClientTracker;
 import mcheli.MCH_RadarDebug;
@@ -253,6 +254,7 @@ public class MCH_RenderBVRLockBox {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         this.activeProjectionValid = false;
+        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) return;
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
         if (player == null || mc.theWorld == null) return;

@@ -12,14 +12,18 @@ import mcheli.aircraft.MCH_AircraftCommonGui;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.render.MCH_RenderRWR;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MathHelper;
 import org.lwjgl.opengl.GL11;
+
+import java.util.List;
 
 @SideOnly(Side.CLIENT)
 public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
@@ -62,6 +66,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private String weaponName, instruments, flightState;
     private int throttle, fuel;
     private boolean flying, hasFuel, hasGear;
+    private boolean thermalPalette;
     private String zoomHint, contextHint, exitHint, reloadHint;
     private final String[] systems = new String[7];
     private final int[] systemColors = new int[7];
@@ -105,14 +110,15 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
             boolean flightHud = fighter && !gunner && seat == 0 && !missileView;
             boolean fighterCompass = flightHud || (gunner && !missileView);
-            boolean thermalGunner = !thirdPerson && gunner && !missileView
-                && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
+            thermalPalette = !thirdPerson && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
+            boolean thermalGunner = thermalPalette && gunner && !missileView;
             int activeId = aircraft.getCurrentWeaponID(player);
             MCH_WeaponInfo weapon = activeId >= 0 ? aircraft.getWeaponInfoById(activeId) : null;
             boolean reticle = !aircraft.isDestroyed() && (missileView || weapon != null)
                 && mc.gameSettings.thirdPersonView != 2;
+            Entity headingView = thermalGunner && mc.renderViewEntity != null ? mc.renderViewEntity : player;
             float heading = (!flightHud && (thirdPerson || gunner)
-                ? player.prevRotationYaw + MathHelper.wrapAngleTo180_float(player.rotationYaw - player.prevRotationYaw) * smoothCamPartialTicks
+                ? headingView.prevRotationYaw + MathHelper.wrapAngleTo180_float(headingView.rotationYaw - headingView.prevRotationYaw) * smoothCamPartialTicks
                 : aircraft.calcRotYaw(smoothCamPartialTicks)) + 180.0F;
             heading = (heading % 360 + 360) % 360;
             slotWidth = Math.min(27, Math.max(17, (width - 16) / Math.max(1, slotCount)));
@@ -127,7 +133,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             try {
                 drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud, fighterCompass);
                 if (mc.currentScreen == null && MCH_Key.isKeyDown(MCH_Config.KeyVehicleHints.prmInt)) {
-                    drawControlHints(weapon, aircraft.getSeatIdByEntity(player) == 0, thirdPerson);
+                    drawControlHints(aircraft, player, weapon, thirdPerson, thermalGunner);
                 }
             } finally {
                 HudProfiler.end(labels);
@@ -421,7 +427,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         return MCH_KeyName.getDescOrName(binding.prmInt);
     }
 
-    private void drawControlHints(MCH_WeaponInfo weapon, boolean pilot, boolean thirdPerson) {
+    private void drawControlHints(MCH_EntityAircraft aircraft, EntityPlayer player, MCH_WeaponInfo weapon,
+                                  boolean thirdPerson, boolean thermalGunner) {
+        boolean pilot = aircraft.getSeatIdByEntity(player) == 0;
         if (flying && pilot) {
             int y = gaugesTop() - 32;
             text(key(MCH_Config.KeyAircraftThrottleUp) + "  Throttle up", MARGIN, y, TEXT_HINT);
@@ -431,24 +439,50 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (pilot) centered(key(MCH_Config.KeyFreeLook) + "  Freelook", centerX, 36, TEXT_HINT);
         right(key(MCH_Config.KeyVehicleZoom) + " + Wheel  " + (thirdPerson ? "Camera distance" : "Zoom"),
             width - MARGIN, height / 2 - 14, TEXT_HINT);
+        if (thermalGunner) {
+            centered("Hold aim still to lock terrain. Move mouse to release.", centerX, centerY + 24, TEXT_HINT);
+        }
         if (weapon != null) {
-            String fire = key(MCH_Config.KeyUseWeapon) + "  Fire";
-            centered(fire + "  /  " + weaponHelp(weapon), centerX, height - 62, TEXT_HINT);
+            String instructions = key(MCH_Config.KeyUseWeapon) + " Fire  |  " + weaponHelp(aircraft, player, weapon);
+            List<String> lines = mc.fontRenderer.listFormattedStringToWidth(instructions, Math.max(80, width - 24));
+            int y = height - 52 - lines.size() * ROW;
+            for (String line : lines) {
+                centered(line, centerX, y, TEXT_HINT);
+                y += ROW;
+            }
         }
     }
 
-    private String weaponHelp(MCH_WeaponInfo weapon) {
-        if (weapon.isGPSMissile) return "GPS guided  " + (MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel" : key(MCH_Config.KeyCurrentWeaponLock))
-            + " browse, " + key(MCH_Config.KeyFireControlLock) + " pin or unpin";
-        if (weapon.antiRadiationMissile) return "Anti-radiation  Targets emitting radars";
-        if (weapon.activeRadar || weapon.passiveRadar || weapon.semiActiveRadar) {
-            return "Radar guided  " + key(MCH_Config.KeyFireControlLock) + " hard lock";
+    private String weaponHelp(MCH_EntityAircraft aircraft, EntityPlayer player, MCH_WeaponInfo weapon) {
+        String lock = key(MCH_Config.KeyFireControlLock);
+        String tracks = MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel" : key(MCH_Config.KeyCycleRadarTarget);
+        boolean radar = aircraft.getAcInfo().enableRadar && aircraft.isRadarEnabledRuntime();
+        boolean gun = "machinegun1".equalsIgnoreCase(weapon.type) || "machinegun2".equalsIgnoreCase(weapon.type)
+            || "railgun".equalsIgnoreCase(weapon.type);
+        if (weapon.isGPSMissile) {
+            String browse = MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel" : key(MCH_Config.KeyCurrentWeaponLock);
+            return "GPS: " + browse + " browse waypoints, " + lock + " pin or unpin. Fire cycles pinned points.";
         }
-        if (weapon.isHeatSeekerMissile) return "Heat seeking  Aim at the target for seeker lock";
-        if (weapon.laserGuidance) return "Laser guided  Keep the target designated";
-        if ("tvmissile".equalsIgnoreCase(weapon.type)) return "TV guided  Steer in the missile camera";
-        if ("bomb".equalsIgnoreCase(weapon.type)) return "Unguided bomb  Aim before release";
-        return "Direct fire  Aim with the reticle";
+        if (weapon.antiRadiationMissile) {
+            return MCH_RenderRWR.isArmNarrowBandCurrentWeapon(aircraft, player)
+                ? "Anti-radiation: " + tracks + " select an emitting radar, " + lock + " lock, then fire."
+                : "Anti-radiation: aim toward an active radar emitter and fire.";
+        }
+        if (weapon.activeRadar || weapon.passiveRadar || weapon.semiActiveRadar) {
+            return "Radar guided: " + tracks + " select a track, " + lock + " hard lock, then fire.";
+        }
+        if (weapon.isHeatSeekerMissile) {
+            return "IR missile: keep the seeker on the target. Fire when the growl changes to the lock tone.";
+        }
+        if (weapon.laserGuidance) return "Laser guided: fire at a designated target and keep the laser on it.";
+        if ("tvmissile".equalsIgnoreCase(weapon.type)) return "TV guided: fire, then steer in the missile camera.";
+        if (gun && aircraft.getAcInfo().enableBVR && !thermalPalette) {
+            return (radar ? tracks + " select a radar track, " + lock + " lock." : "Aim at a target and press " + lock + " to lock.")
+                + " Aim at the green lead indicator for moving targets.";
+        }
+        if (weapon.ccip && !thermalPalette) return "Place the green CCIP impact marker on the target, then fire.";
+        if ("bomb".equalsIgnoreCase(weapon.type)) return "Unguided bomb: align the run before release.";
+        return "Direct fire: aim with the reticle and lead moving targets.";
     }
 
     private int gaugesTop() {
@@ -488,7 +522,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void text(String label, int x, int y, int color) {
-        mc.fontRenderer.drawStringWithShadow(label, x, y, color);
+        mc.fontRenderer.drawStringWithShadow(hudLabel(label), x, y, hudColor(color));
     }
 
     private void movingCompassLabel(String label, float x, int y) {
@@ -499,14 +533,26 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void centered(String label, int x, int y, int color) {
-        text(label, x - mc.fontRenderer.getStringWidth(label) / 2, y, color);
+        text(label, x - mc.fontRenderer.getStringWidth(hudLabel(label)) / 2, y, color);
     }
 
     private void right(String label, int x, int y, int color) {
-        text(label, x - mc.fontRenderer.getStringWidth(label), y, color);
+        text(label, x - mc.fontRenderer.getStringWidth(hudLabel(label)), y, color);
+    }
+
+    private String hudLabel(String label) {
+        return thermalPalette ? EnumChatFormatting.getTextWithoutFormattingCodes(label) : label;
+    }
+
+    private int hudColor(int color) {
+        if (!thermalPalette) return color;
+        int gray = color == GREEN ? 245 : color == WARNING ? 205 : color == UNREADY ? 164
+            : (54 * (color >> 16 & 255) + 183 * (color >> 8 & 255) + 19 * (color & 255)) >> 8;
+        return color & 0xff000000 | gray * 0x010101;
     }
 
     private void quad(float l, float t, float r, float b, int color) {
+        color = hudColor(color);
         mesh.setColorRGBA_I(color & 0xffffff, color >>> 24);
         mesh.addVertex(l, b, 0);
         mesh.addVertex(r, b, 0);
@@ -515,6 +561,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void line(float x1, float y1, float x2, float y2, int color) {
+        color = hudColor(color);
         mesh.setColorRGBA_I(color & 0xffffff, color >>> 24);
         mesh.addVertex(x1, y1, 0);
         mesh.addVertex(x2, y2, 0);

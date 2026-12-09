@@ -3,6 +3,7 @@ package mcheli.render;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.Loader;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
+import mcheli.MCH_Camera;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
 import mcheli.lweapon.MCH_ItemLightWeaponBase;
@@ -53,6 +54,8 @@ public class MCH_RenderGPSPosition {
         Minecraft mc = Minecraft.getMinecraft();
         this.projectionReady = false;
         this.projectionWorld = mc.theWorld;
+        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
+                && MCH_EntityAircraft.getAircraft_RiddenOrControl(mc.thePlayer) != null) return;
         if (mc.thePlayer == null || mc.theWorld == null) return;
         this.worldModelView.clear();
         this.worldProjection.clear();
