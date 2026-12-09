@@ -19,7 +19,6 @@ import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.integration.wgmap.WGMapGpsTarget;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge.HudWaypoint;
-import mcheli.plane.MCP_EntityPlane;
 import mcheli.render.MCH_RenderCCIP;
 import mcheli.render.MCH_RenderGPSPosition;
 import mcheli.render.MCH_RenderRWR;
@@ -249,7 +248,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         gpsWaypoints = selectedInfo != null && selectedInfo.isGPSMissile ? sampleGpsWaypoints(player) : Collections.emptyList();
         if (gpsProjected.length < gpsWaypoints.size()) gpsProjected = new Vec3[gpsWaypoints.size()];
 
-        flying = ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli;
+        flying = MCH_VehicleControls.isFlyingVehicle(ac);
         int speed = (int) Math.round(Math.hypot(ac.posX - ac.prevPosX, ac.posZ - ac.prevPosZ) * 20.0);
         speedReadout = Integer.toString(speed);
         altitudeReadout = Long.toString(Math.round(ac.posY));
@@ -816,9 +815,13 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         right(zoomKey + (thirdPerson ? " + Wheel  Camera distance" : " + Wheel  Fine zoom"),
             width - MARGIN, height / 2 - ROW, TEXT_HINT);
         if (gunnerCompass && !thirdPerson && mc.renderViewEntity instanceof MCH_ViewEntityDummy) {
-            centered("Stop moving the mouse to hold aim. Move to release.", centerX, centerY + 24, TEXT_HINT);
+            int hintY = centerY + 24;
+            if (flying) {
+                centered("Stop moving the mouse to hold aim. Move to release.", centerX, hintY, TEXT_HINT);
+                hintY += ROW;
+            }
             centered("Ctrl + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
-                centerX, centerY + 24 + ROW, TEXT_HINT);
+                centerX, hintY, TEXT_HINT);
         }
         if (flightHud) {
             centered("Speed (m/s)", centerX - flightReadoutOffset(), centerY - 37, TEXT_HINT);

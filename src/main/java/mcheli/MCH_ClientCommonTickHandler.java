@@ -1137,8 +1137,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 }
 
                 MCH_ViewEntityDummy var24 = MCH_ViewEntityDummy.getInstance(var17.worldObj);
-                boolean gunnerCamera = var24 == mc.renderViewEntity && isGunnerCameraView(var19, var17);
-                boolean heliGunner = gunnerCamera && var19 instanceof MCH_EntityHeli;
+                boolean followPoint = var24 == mc.renderViewEntity && isGunnerPointFollowView(var19, var17);
+                boolean heliGunner = followPoint && var19 instanceof MCH_EntityHeli;
                 if (var19 != null && !heliGunner) updateWeaponRenderAim(var19, var17, partialTicks);
 
                 // Apply the transition after saving the actual rider orientation for controls and weapons.
@@ -1163,7 +1163,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     }
                 }
 
-                if (gunnerCamera) {
+                if (followPoint) {
                     mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(var19, var17);
                     Vec3 vehiclePoint = laser == null ? null : laser.getGunnerTrackedPoint(var17, partialTicks);
                     gunnerBlockLock.update(var19, var17, var24, gunnerSlew, partialTicks, vehiclePoint);
@@ -1191,9 +1191,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
     }
 
-    private boolean isGunnerCameraView(MCH_EntityAircraft aircraft, EntityPlayer player) {
+    private boolean isGunnerPointFollowView(MCH_EntityAircraft aircraft, EntityPlayer player) {
         return mc.gameSettings.thirdPersonView == 0 && mc.renderViewEntity instanceof MCH_ViewEntityDummy
-            && aircraft != null && !aircraft.isDestroyed() && aircraft.getIsGunnerMode(player)
+            && MCH_VehicleControls.isFlyingVehicle(aircraft) && !aircraft.isDestroyed() && aircraft.getIsGunnerMode(player)
             && !aircraft.isMissileCameraMode(player);
     }
 
@@ -1208,7 +1208,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     }
 
     private boolean resumeGunnerSlew(MCH_EntityAircraft aircraft, EntityPlayer player, double yawInput, double pitchInput) {
-        if ((yawInput == 0.0D && pitchInput == 0.0D) || !isGunnerCameraView(aircraft, player)) {
+        if ((yawInput == 0.0D && pitchInput == 0.0D) || !isGunnerPointFollowView(aircraft, player)) {
             return false;
         }
         mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(aircraft, player);

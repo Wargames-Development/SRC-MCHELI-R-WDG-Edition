@@ -17,12 +17,12 @@ public final class MCH_CountermeasureProgram {
 
         final String label;
         final boolean paired;
-        final boolean repeating;
+        final boolean latched;
 
-        Mode(String label, boolean paired, boolean repeating) {
+        Mode(String label, boolean paired, boolean latched) {
             this.label = label;
             this.paired = paired;
-            this.repeating = repeating;
+            this.latched = latched;
         }
     }
 
@@ -63,13 +63,13 @@ public final class MCH_CountermeasureProgram {
             mode = MODES[(mode.ordinal() + 1) % MODES.length];
             automatic = 0;
         }
-        if (mode == Mode.SINGLE) return held & stocked;
+        if (!mode.latched) {
+            return (mode.paired && held != 0 ? FLARE | CHAFF : held) & stocked;
+        }
         automatic &= stocked;
-        int requested = pressed != 0 && mode.paired ? FLARE | CHAFF : pressed;
-        if (!mode.repeating) return requested & stocked;
-        if (requested != 0) {
+        if (pressed != 0) {
             if (mode.paired) automatic = automatic == 0 ? stocked : 0;
-            else automatic ^= requested & stocked;
+            else automatic ^= pressed & stocked;
         }
         return automatic;
     }

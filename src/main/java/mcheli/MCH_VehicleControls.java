@@ -159,8 +159,11 @@ public final class MCH_VehicleControls {
 
     public static boolean hasEcmBinding(MCH_EntityAircraft aircraft) {
         int key = MCH_Config.KeyECMJammer.prmInt;
-        return key != 0 && (aircraft instanceof MCP_EntityPlane || aircraft instanceof MCH_EntityHeli
-            || key != MCH_Config.KeyUp.prmInt);
+        return key != 0 && (isFlyingVehicle(aircraft) || key != MCH_Config.KeyUp.prmInt);
+    }
+
+    public static boolean isFlyingVehicle(MCH_EntityAircraft aircraft) {
+        return aircraft instanceof MCP_EntityPlane || aircraft instanceof MCH_EntityHeli;
     }
 
     public static int takeWeaponSlot() {

@@ -5,6 +5,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_MOD;
 import mcheli.MCH_PlayerViewHandler;
 import mcheli.MCH_RayTracer;
+import mcheli.MCH_VehicleControls;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntityHide;
 import mcheli.aircraft.MCH_EntityHitBox;
@@ -105,8 +106,10 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
             }
 
             Minecraft mc = Minecraft.getMinecraft();
-            gunnerFollow = hasLaserGuidancePod && ac != null && user == mc.thePlayer
+            boolean aircraftView = MCH_VehicleControls.isFlyingVehicle(ac);
+            gunnerFollow = hasLaserGuidancePod && aircraftView && user == mc.thePlayer
                 && mc.gameSettings.thirdPersonView == 0 && ac.getIsGunnerMode(user) && !ac.isMissileCameraMode(user);
+            boolean followTargetWithView = cameraFollowLockEntity && !gunnerFollow && (ac == null || aircraftView);
             if (hasLaserGuidancePod) {
                 yaw = user.rotationYaw;  // 获取玩家的偏航角度
                 pitch = user.rotationPitch;  // 获取玩家的俯仰角度
@@ -192,7 +195,7 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
                 targetPosX = lod.centre.xCoord; targetPosY = lod.centre.yCoord; targetPosZ = lod.centre.zCoord;
                 followedVehicle = lod.uuid;
                 liveFollowTarget = null;
-                if (cameraFollowLockEntity && !gunnerFollow)
+                if (followTargetWithView)
                     MCH_PlayerViewHandler.updatePlayerViewDirection(user, targetPosX, targetPosY, targetPosZ, cameraFollowStrength);
             } else if(hitResult.entityHit != null) {
                 boolean jamming = false;
@@ -212,7 +215,7 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
                     targetPosY = hitResult.entityHit.posY + hitResult.entityHit.height / 2;
                     targetPosZ = hitResult.entityHit.posZ;
                     //让玩家的视角跟随锁定的实体
-                    if (cameraFollowLockEntity && !gunnerFollow) {
+                    if (followTargetWithView) {
                         MCH_PlayerViewHandler.updatePlayerViewDirection(user, targetPosX, targetPosY, targetPosZ, cameraFollowStrength);
                     }
                 }
