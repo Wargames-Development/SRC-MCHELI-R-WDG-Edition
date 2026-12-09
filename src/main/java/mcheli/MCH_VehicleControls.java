@@ -112,6 +112,14 @@ public final class MCH_VehicleControls {
         }
     }
 
+    public static String dismountHint() {
+        int key = MCH_Config.KeyVehicleDismount.prmInt;
+        if (key == 0) return "Bind dismount in MCHR controls";
+        String name = key == Keyboard.KEY_LMENU ? "Left Alt"
+            : key == Keyboard.KEY_RMENU ? "Right Alt" : MCH_KeyName.getDescOrName(key);
+        return "Hold " + name + " to dismount";
+    }
+
     public static int takeWeaponSlot() {
         int slot = requestedSlot;
         requestedSlot = -1;

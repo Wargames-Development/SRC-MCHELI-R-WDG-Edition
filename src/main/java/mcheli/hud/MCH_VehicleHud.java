@@ -214,10 +214,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             system("APS", MCH_Config.KeyAPS.prmInt, ac.canUseAPS(), rounds);
         }
         zoomHint = MCH_KeyName.getDescOrName(MCH_Config.KeyVehicleZoom.prmInt);
-        int dismountKey = MCH_Config.KeyVehicleDismount.prmInt;
-        String dismountKeyName = dismountKey == org.lwjgl.input.Keyboard.KEY_LMENU ? "Left Alt"
-            : dismountKey == org.lwjgl.input.Keyboard.KEY_RMENU ? "Right Alt" : MCH_KeyName.getDescOrName(dismountKey);
-        exitHint = dismountKey == 0 ? "Bind dismount in MCHR controls" : "Hold " + dismountKeyName + " to dismount";
+        exitHint = MCH_VehicleControls.dismountHint();
         reloadHint = MCH_KeyName.getDescOrName(MCH_Config.KeyGUI.prmInt) + " Reload";
         contextHint = MCH_Config.CycleRadarWithMouseWheel.prmBool && selectedInfo != null && selectedInfo.isGPSMissile
             ? "Wheel GPS / " + key(MCH_Config.KeyFireControlLock) + " Pin" : gunner ? MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " GPS / Ctrl + " + MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " Team GPS"

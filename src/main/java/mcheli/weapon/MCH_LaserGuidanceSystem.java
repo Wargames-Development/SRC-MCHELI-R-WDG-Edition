@@ -123,6 +123,13 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
             // 计算发射源
             Vec3 src = W_WorldFunc.getWorldVec3(this.worldObj, posX, posY, posZ);
             Vec3 look = Vec3.createVectorHelper(targetX, targetY, targetZ);
+            if (hasLaserGuidancePod && ac != null && user instanceof net.minecraft.entity.player.EntityPlayer) {
+                Vec3[] aim = mcheli.render.MCH_RenderGPSPosition.getRenderedGunnerAim((net.minecraft.entity.player.EntityPlayer) user);
+                if (aim != null) {
+                    src = aim[0];
+                    look = aim[1];
+                }
+            }
             Vec3 end = src.addVector(look.xCoord * maxDist, look.yCoord * maxDist, look.zCoord * maxDist);
 
             // 射线检测

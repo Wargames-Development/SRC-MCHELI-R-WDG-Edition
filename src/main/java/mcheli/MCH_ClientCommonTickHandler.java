@@ -1424,9 +1424,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         float progress = ((float) this.vehicleDismountHoldTicks + partialTicks) / (float) VEHICLE_DISMOUNT_HOLD_TICKS;
         progress = MathHelper.clamp_float(progress, 0.0F, 1.0F);
 
-        String text = "Dismounting";
+        String text = MCH_VehicleControls.dismountHint();
         int centerX = screenW / 2;
-        int textY = screenH / 2 + 28;
+        int textY = Math.min(screenH - 58, Math.max(screenH / 2 + 42, screenH * 3 / 4 - 24));
         int barWidth = 84;
         int barHeight = 5;
         int barLeft = centerX - barWidth / 2;
