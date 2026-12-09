@@ -35,10 +35,6 @@ public class MCH_VehicleInfo extends MCH_AircraftInfo {
         return super.isValidData();
     }
 
-    public String getDefaultHudName(int seatId) {
-        return "vehicle";
-    }
-
     public void loadItemData(String item, String data) {
         super.loadItemData(item, data);
         if (item.compareTo("canmove") == 0) {

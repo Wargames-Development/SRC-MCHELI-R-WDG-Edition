@@ -5869,7 +5869,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return getWeapon(getCurrentWeaponID(entity));
     }
 
-    protected MCH_WeaponSet getWeapon(int id) {
+    public MCH_WeaponSet getWeapon(int id) {
         if (id < 0 || this.weapons.length <= 0 || id >= this.weapons.length)
             return this.dummyWeapon;
         return this.weapons[id];
@@ -6064,6 +6064,38 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return (id >= 0 && id < this.currentWeaponID.length) ? this.currentWeaponID[id] : -1;
     }
 
+    public boolean canSelectWeapon(Entity entity, int id) {
+        return canSelectWeaponForSeat(getSeatIdByEntity(entity), id);
+    }
+
+    private boolean canSelectWeaponForSeat(int seat, int id) {
+        if (seat < 0 || getAcInfo() == null || id < 0 || id >= getWeaponNum()) return false;
+        MCH_AircraftInfo.Weapon weapon = getAcInfo().getWeaponById(id);
+        if (weapon == null) return false;
+        int assigned = getWeaponSeatID(getWeaponInfoById(id), weapon);
+        if (assigned == seat) return true;
+        if (seat != 0 || !weapon.canUsePilot || assigned < 0 || assigned > getSeatNum()) return false;
+        Entity occupant = getEntityBySeatId(assigned);
+        return !(occupant instanceof EntityPlayer) && !(occupant instanceof MCH_EntityGunner);
+    }
+
+    /** Slots follow definition order and page with the current selection. */
+    public int getWeaponBarSlots(Entity entity, int[] slots) {
+        if (slots.length == 0) return 0;
+        int seat = getSeatIdByEntity(entity);
+        int selected = getCurrentWeaponID(entity);
+        int preceding = 0;
+        for (int id = 0; id < selected; id++) {
+            if (canSelectWeaponForSeat(seat, id)) preceding++;
+        }
+        int skip = preceding / slots.length * slots.length;
+        int count = 0;
+        for (int id = 0; id < getWeaponNum() && count < slots.length; id++) {
+            if (canSelectWeaponForSeat(seat, id) && skip-- <= 0) slots[count++] = id;
+        }
+        return count;
+    }
+
     public int getNextWeaponID(Entity entity, int step) {
         if (getAcInfo() == null) {
             return -1;
@@ -6080,14 +6112,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             } else {
                 id = (id > 0) ? (id - 1) : (getWeaponNum() - 1);
             }
-            MCH_AircraftInfo.Weapon w = getAcInfo().getWeaponById(id);
-            if (w != null) {
-                MCH_WeaponInfo wi = getWeaponInfoById(id);
-                int wpsid = getWeaponSeatID(wi, w);
-                if (wpsid < getSeatNum() + 1 + 1 && (wpsid == sid || (sid == 0 && w.canUsePilot && !(getEntityBySeatId(wpsid) instanceof EntityPlayer) && !(getEntityBySeatId(wpsid) instanceof MCH_EntityGunner)))) {
-                    break;
-                }
-            }
+            if (canSelectWeaponForSeat(sid, id)) break;
         }
         if (i >= getWeaponNum()) {
             return -1;

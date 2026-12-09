@@ -1,5 +1,7 @@
 package mcheli.weapon;
 
+import mcheli.hud.WeaponHudProfile;
+
 import mcheli.MCH_BaseInfo;
 import mcheli.MCH_Color;
 import mcheli.MCH_DamageFactor;
@@ -26,6 +28,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     public int nukeFlashDurationMin;
     public int nukeFlashDurationMax;
     public String displayName;
+    public WeaponHudProfile hudProfile = WeaponHudProfile.AUTO;
     public String type;
     public int power;
     public String fmurBullet = "";
@@ -855,6 +858,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     public void loadItemData(String item, String data) {
         if (item.compareTo("displayname") == 0) {
             this.displayName = data;
+        } else if (item.equalsIgnoreCase("HudProfile")) {
+            this.hudProfile = WeaponHudProfile.parse(data);
         } else if (item.compareTo("type") == 0) {
             this.type = data.toLowerCase();
             if (this.type.equalsIgnoreCase("bomb") || this.type.equalsIgnoreCase("dispenser")) {

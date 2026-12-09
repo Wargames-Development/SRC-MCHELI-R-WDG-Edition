@@ -20,6 +20,15 @@ public class WGMapGpsCycleTest {
         assertEquals(0, WGMapGpsClientBridge.nextIndex(ids, third));
     }
 
+    @Test public void wheelCanMoveInBothDirectionsAndWrapMultipleDetents() {
+        List<UUID> ids = Arrays.asList(first, second, third);
+        assertEquals(2, WGMapGpsClientBridge.nextIndex(ids, null, -1));
+        assertEquals(2, WGMapGpsClientBridge.nextIndex(ids, first, -1));
+        assertEquals(0, WGMapGpsClientBridge.nextIndex(ids, third, 1));
+        assertEquals(1, WGMapGpsClientBridge.nextIndex(ids, first, -2));
+        assertEquals(1, WGMapGpsClientBridge.nextIndex(ids, third, 5));
+    }
+
     @Test public void emptySingleAndDeletedSelectionsAreSafe() {
         assertEquals(-1, WGMapGpsClientBridge.nextIndex(Collections.<UUID>emptyList(), first));
         assertEquals(0, WGMapGpsClientBridge.nextIndex(Collections.singletonList(first), first));

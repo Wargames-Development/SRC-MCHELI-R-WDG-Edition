@@ -61,10 +61,6 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
         return 8;
     }
 
-    public String getDefaultHudName(int seatId) {
-        return seatId <= 0 ? "plane" : (seatId == 1 ? "plane" : "gunner");
-    }
-
     public boolean isValidData() throws Exception {
         if (this.haveHatch() && this.haveWing()) {
             this.wingList.clear();

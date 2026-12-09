@@ -3,19 +3,12 @@ package mcheli.aircraft;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Config;
-import mcheli.MCH_I18n;
-import mcheli.MCH_KeyName;
-import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
 import mcheli.gui.MCH_Gui;
-import mcheli.hud.MCH_Hud;
-import mcheli.tank.MCH_EntityTank;
 import mcheli.weapon.MCH_EntityTvMissile;
-import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.W_McClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
-import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
 @SideOnly(Side.CLIENT)
@@ -23,35 +16,6 @@ public abstract class MCH_AircraftCommonGui extends MCH_Gui {
 
     public MCH_AircraftCommonGui(Minecraft minecraft) {
         super(minecraft);
-    }
-
-    public void drawHud(MCH_EntityAircraft ac, EntityPlayer player, int seatId) {
-        MCH_AircraftInfo info = ac.getAcInfo();
-        if (info != null) {
-            if (ac.isMissileCameraMode(player) && ac.getTVMissile() != null && info.hudTvMissile != null) {
-                info.hudTvMissile.draw(ac, player, super.smoothCamPartialTicks);
-            } else {
-                if (seatId < 0) {
-                    return;
-                }
-
-                if (seatId < info.hudList.size()) {
-                    MCH_Hud hud = (MCH_Hud) info.hudList.get(seatId);
-                    if (hud != null) {
-                        hud.draw(ac, player, super.smoothCamPartialTicks);
-                    }
-                }
-            }
-
-        }
-    }
-
-    public void drawDebugtInfo(MCH_EntityAircraft ac) {
-        MCH_Config var10000 = MCH_MOD.config;
-        if (MCH_Config.DebugLog) {
-            int LX = super.centerX - 100;
-        }
-
     }
 
     public void drawNightVisionNoise() {
@@ -89,36 +53,6 @@ public abstract class MCH_AircraftCommonGui extends MCH_Gui {
         this.drawHitBullet(ac.getHitStatus(), ac.getMaxHitStatus(), color);
     }
 
-    protected void drawCountermeasureCounts(MCH_EntityAircraft ac) {
-        if (ac == null || (!ac.haveFlare() && !ac.haveChaff()
-            && !(ac instanceof MCH_EntityTank && ac.haveAPS()))) {
-            return;
-        }
-        int y = super.height * 7 / 16;
-        if (ac.haveFlare()) {
-            y = this.drawCountermeasureCount(
-                MCH_I18n.format("gui.mcheli.key.flare"),
-                ac.getRemainingFlarePairs(), ac.getFlareCapacity(), y);
-        }
-        if (ac.haveChaff()) {
-            y = this.drawCountermeasureCount(
-                MCH_I18n.format("gui.mcheli.key.chaff"),
-                ac.getRemainingChaffPairs(), ac.getChaffCapacity(), y);
-        }
-        if (ac instanceof MCH_EntityTank && ac.haveAPS() && ac.getAcInfo().apsRange != 100) {
-            this.drawCountermeasureCount(
-                MCH_I18n.format("gui.mcheli.key.aps"),
-                Math.max(0, ac.aps.remainingShots), ac.getAPSShotCapacity(), y);
-        }
-    }
-
-    private int drawCountermeasureCount(String label, int remaining, int capacity, int y) {
-        String text = String.format("%s %d/%d", label, remaining, capacity);
-        int x = super.width - super.mc.fontRenderer.getStringWidth(text) - 8;
-        this.drawString(text, x, y, 0x00FF00);
-        return y + 10;
-    }
-
     protected void drawTvMissileNoise(MCH_EntityAircraft ac, MCH_EntityTvMissile tvmissile) {
         if (!ac.isMissileCameraMode(tvmissile.shootingEntity)) {
             return;
@@ -134,145 +68,4 @@ public abstract class MCH_AircraftCommonGui extends MCH_Gui {
         GL11.glDisable(3042);
     }
 
-    public void drawKeyBind(MCH_EntityAircraft ac, MCH_AircraftInfo info, EntityPlayer player, int seatID, int RX, int LX, int colorActive, int colorInactive) {
-        String msg = "";
-        boolean c = false;
-        StringBuilder var10000;
-        MCH_Config var10001;
-        if (seatID == 0 && ac.canPutToRack()) {
-            var10000 = (new StringBuilder()).append("PutRack : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyPutToRack.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY - 10, colorActive);
-        }
-
-        if (seatID == 0 && ac.canDownFromRack()) {
-            var10000 = (new StringBuilder()).append("DownRack : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyDownFromRack.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY - 0, colorActive);
-        }
-
-        if (seatID == 0 && ac.canRideRack()) {
-            var10000 = (new StringBuilder()).append("RideRack : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyPutToRack.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY + 10, colorActive);
-        }
-
-        if (seatID == 0 && ac.ridingEntity != null) {
-            var10000 = (new StringBuilder()).append("DismountRack : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyDownFromRack.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY + 10, colorActive);
-        }
-
-        int c1;
-        label133:
-        {
-            if (seatID <= 0 || ac.getSeatNum() <= 1) {
-                MCH_Config var15 = MCH_MOD.config;
-                if (!Keyboard.isKeyDown(MCH_Config.KeyFreeLook.prmInt)) {
-                    break label133;
-                }
-            }
-
-            c1 = seatID == 0 ? -208 : colorActive;
-            String var16;
-            if (seatID == 0) {
-                var10000 = new StringBuilder();
-                var10001 = MCH_MOD.config;
-                var16 = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyFreeLook.prmInt)).append(" + ").toString();
-            } else {
-                var16 = "";
-            }
-
-            String ws = var16;
-            var10000 = (new StringBuilder()).append("NextSeat : ").append(ws);
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyGUI.prmInt)).toString();
-            this.drawString(msg, RX, super.centerY - 70, c1);
-            var10000 = (new StringBuilder()).append("PrevSeat : ").append(ws);
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyExtra.prmInt)).toString();
-            this.drawString(msg, RX, super.centerY - 60, c1);
-        }
-
-        if (seatID >= 0 && seatID <= 1 && ac.haveFlare()) {
-            c1 = ac.isFlarePreparation() ? colorInactive : colorActive;
-            var10000 = (new StringBuilder()).append("Flare : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyFlare.prmInt)).toString();
-            this.drawString(msg, RX, super.centerY - 50, c1);
-        }
-
-        if (seatID == 0 && info.haveLandingGear()) {
-            if (ac.canFoldLandingGear()) {
-                var10000 = (new StringBuilder()).append("Gear Up : ");
-                var10001 = MCH_MOD.config;
-                msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyGearUpDown.prmInt)).toString();
-                this.drawString(msg, RX, super.centerY - 40, colorActive);
-            } else if (ac.canUnfoldLandingGear()) {
-                var10000 = (new StringBuilder()).append("Gear Down : ");
-                var10001 = MCH_MOD.config;
-                msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyGearUpDown.prmInt)).toString();
-                this.drawString(msg, RX, super.centerY - 40, colorActive);
-            }
-        }
-
-        MCH_WeaponSet ws1 = ac.getCurrentWeapon(player);
-        if (ac.getWeaponNum() > 1) {
-            var10000 = (new StringBuilder()).append("Weapon : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeySwitchWeapon2.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY - 70, colorActive);
-        }
-
-        if (ws1.getCurrentWeapon().numMode > 0) {
-            var10000 = (new StringBuilder()).append("WeaponMode : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeySwWeaponMode.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY - 60, colorActive);
-        }
-
-        if (ac.canSwitchSearchLight(player)) {
-            var10000 = (new StringBuilder()).append("SearchLight : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyCameraMode.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY - 50, colorActive);
-        } else if (ac.canSwitchCameraMode(seatID)) {
-            var10000 = (new StringBuilder()).append("CameraMode : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyCameraMode.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY - 50, colorActive);
-        }
-
-        if (seatID == 0 && ac.getSeatNum() >= 1) {
-            int color = colorActive;
-            if (info.isEnableParachuting && MCH_Lib.getBlockIdY(ac, 3, -10) == 0) {
-                var10000 = (new StringBuilder()).append("Parachuting : ");
-                var10001 = MCH_MOD.config;
-                msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyUnmount.prmInt)).toString();
-            } else if (ac.canStartRepelling()) {
-                var10000 = (new StringBuilder()).append("Repelling : ");
-                var10001 = MCH_MOD.config;
-                msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyUnmount.prmInt)).toString();
-                color = -256;
-            } else {
-                var10000 = (new StringBuilder()).append("Dismount : ");
-                var10001 = MCH_MOD.config;
-                msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyUnmount.prmInt)).toString();
-            }
-
-            this.drawString(msg, LX, super.centerY - 30, color);
-        }
-
-        if (seatID == 0 && ac.canSwitchFreeLook() || seatID > 0 && ac.canSwitchGunnerModeOtherSeat(player)) {
-            var10000 = (new StringBuilder()).append("FreeLook : ");
-            var10001 = MCH_MOD.config;
-            msg = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyFreeLook.prmInt)).toString();
-            this.drawString(msg, LX, super.centerY - 20, colorActive);
-        }
-
-    }
 }

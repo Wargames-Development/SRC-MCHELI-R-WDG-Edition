@@ -16,9 +16,7 @@ import mcheli.gltd.MCH_GuiGLTD;
 import mcheli.gui.MCH_Gui;
 import mcheli.helicopter.MCH_ClientHeliTickHandler;
 import mcheli.helicopter.MCH_EntityHeli;
-import mcheli.helicopter.MCH_GuiHeli;
-import mcheli.hud.MCH_Hud;
-import mcheli.hud.MCH_HudManager;
+import mcheli.hud.MCH_VehicleHud;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
 import mcheli.lweapon.MCH_GuiLightWeapon;
@@ -29,10 +27,8 @@ import mcheli.multiplay.MCH_GuiTargetMarker;
 import mcheli.multiplay.MCH_MultiplayClient;
 import mcheli.plane.MCP_ClientPlaneTickHandler;
 import mcheli.plane.MCP_EntityPlane;
-import mcheli.plane.MCP_GuiPlane;
 import mcheli.tank.MCH_ClientTankTickHandler;
 import mcheli.tank.MCH_EntityTank;
-import mcheli.tank.MCH_GuiTank;
 import mcheli.tool.MCH_ClientToolTickHandler;
 import mcheli.tool.MCH_GuiWrench;
 import mcheli.tool.MCH_ItemWrench;
@@ -40,7 +36,6 @@ import mcheli.tool.rangefinder.MCH_GuiRangeFinder;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.vehicle.MCH_ClientVehicleTickHandler;
 import mcheli.vehicle.MCH_EntityVehicle;
-import mcheli.vehicle.MCH_GuiVehicle;
 import mcheli.weapon.MCH_GPSPosition;
 import mcheli.weapon.MCH_LaserStateStore;
 import mcheli.weapon.MCH_RenderLaser;
@@ -98,7 +93,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public static final float hitTotalDamageScaleOrigin = 2.0f;
     private static final int DISPLAY_TEXTURE_CLEANUP_INTERVAL_TICKS = 20;
     private static final int VEHICLE_DISMOUNT_HOLD_TICKS = 20;
-    private static final ResourceLocation cross3rd = new ResourceLocation(W_MOD.DOMAIN, "textures/3rdcross.png");
     private static final ResourceLocation TEX_ICON_SL = new ResourceLocation("mcheli", "textures/gui/economy/coin_sl.png");
     private static final ResourceLocation TEX_ICON_GE = new ResourceLocation("mcheli", "textures/gui/economy/coin_ge.png");
     private static final ResourceLocation TEX_ICON_RP = new ResourceLocation("mcheli", "textures/gui/economy/coin_rp.png");
@@ -123,7 +117,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public static float nukeFlashPeakAlpha = 0.0F;
     public static float nukeFlashPow01 = 0.0F;
     public static boolean enableNew3rdCamera = true;
-    public static boolean showVehicleCrossHair = false;
     @SideOnly(Side.CLIENT)
     public static EntityLivingBase camera;
     private static Entity cameraPlayer;
@@ -133,6 +126,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         new IdentityHashMap<Entity, RenderPositionSnapshot>();
     private static double prevMouseDeltaX;
     private static double prevMouseDeltaY;
+    private final float[] freelookAngles = new float[2];
     private static double mouseDeltaX = 0.0D;
     private static double mouseDeltaY = 0.0D;
     private static double mouseRollDeltaX = 0.0D;
@@ -149,11 +143,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     private static float savedZoomMouseSensitivity;
     private final RenderItem economyHudItemRenderer = new RenderItem();
     public MCH_GuiCommon gui_Common;
-    public MCH_Gui gui_Heli;
-    public MCH_Gui gui_Plane;
-    public MCH_Gui gui_Tank;
     public MCH_Gui gui_GLTD;
-    public MCH_Gui gui_Vehicle;
     public MCH_Gui gui_LWeapon;
     public MCH_Gui gui_Wrench;
     public MCH_Gui gui_SwnGnr;
@@ -164,8 +154,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public MCH_Gui[] guiTicks;
     public MCH_ClientTickHandlerBase[] ticks;
     public MCH_Key[] Keys;
-    public MCH_Key KeyCamDistUp;
-    public MCH_Key KeyCamDistDown;
     public MCH_Key KeyScoreboard;
     public MCH_Key KeyMultiplayManager;
     private MCH_Key keyMarkGunnerGps;
@@ -180,69 +168,38 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     private int vehicleDismountHoldTicks = 0;
     private boolean vehicleDismountKeyGateActive = false;
 
-    /**
-     * Prevent an accidental tap of Minecraft's Sneak/Dismount key from ejecting a
-     * player from an MCH vehicle. The physical key state is read directly so this
-     * follows whatever key the player has bound to Sneak/Dismount (Shift by
-     * default), including mouse-button bindings.
-     *
-     * While mounted, vanilla only sees the key as pressed after it has been held
-     * continuously for one second (20 client ticks). Releasing the key or opening
-     * a GUI resets the hold.
-     */
-    private void updateVehicleDismountHoldGate(EntityClientPlayerMP player) {
-        if (this.mc == null || this.mc.gameSettings == null || this.mc.gameSettings.keyBindSneak == null) {
-            this.vehicleDismountHoldTicks = 0;
-            this.vehicleDismountKeyGateActive = false;
+    private void updateVehicleDismountHoldGate(EntityPlayer player) {
+        int sneakKey = W_KeyBinding.getKeyCode(mc.gameSettings.keyBindSneak);
+        boolean occupied = MCH_VehicleControls.occupied(mc) != null;
+        if (!occupied) {
+            if (vehicleDismountKeyGateActive && sneakKey != 0) {
+                net.minecraft.client.settings.KeyBinding.setKeyBindState(sneakKey, MCH_Key.isKeyDown(sneakKey));
+            }
+            vehicleDismountHoldTicks = 0;
+            vehicleDismountKeyGateActive = false;
             return;
         }
 
-        int keyCode = W_KeyBinding.getKeyCode(this.mc.gameSettings.keyBindSneak);
-        boolean physicallyDown = MCH_Key.isKeyDown(this.mc.gameSettings.keyBindSneak);
-        boolean ridingMchVehicle = false;
-
-        if (player != null) {
-            if (player.ridingEntity instanceof MCH_EntityAircraft) {
-                ridingMchVehicle = true;
-            } else if (player.ridingEntity instanceof MCH_EntitySeat) {
-                ridingMchVehicle = ((MCH_EntitySeat) player.ridingEntity).getParent() != null;
-            }
-        }
-
-        if (!ridingMchVehicle) {
-            // Restore the real key state immediately so normal sneaking works
-            // after leaving an MCH vehicle.
-            if (this.vehicleDismountKeyGateActive && keyCode != 0) {
-                net.minecraft.client.settings.KeyBinding.setKeyBindState(keyCode, physicallyDown);
-            }
-            this.vehicleDismountHoldTicks = 0;
-            this.vehicleDismountKeyGateActive = false;
-            return;
-        }
-
-        this.vehicleDismountKeyGateActive = true;
-
-        // Time spent in an inventory/menu does not count toward the hold.
-        if (this.mc.currentScreen != null || !physicallyDown) {
-            this.vehicleDismountHoldTicks = 0;
-            if (keyCode != 0) {
-                net.minecraft.client.settings.KeyBinding.setKeyBindState(keyCode, false);
-            }
-            return;
-        }
-
-        if (this.vehicleDismountHoldTicks < VEHICLE_DISMOUNT_HOLD_TICKS) {
-            ++this.vehicleDismountHoldTicks;
-        }
-
-        if (keyCode != 0) {
-            net.minecraft.client.settings.KeyBinding.setKeyBindState(
-                    keyCode,
-                    this.vehicleDismountHoldTicks >= VEHICLE_DISMOUNT_HOLD_TICKS
-            );
+        vehicleDismountKeyGateActive = true;
+        boolean holding = mc.currentScreen == null && mc.inGameHasFocus
+            && MCH_Key.isKeyDown(MCH_Config.KeyVehicleDismount.prmInt);
+        vehicleDismountHoldTicks = holding ? Math.min(VEHICLE_DISMOUNT_HOLD_TICKS, vehicleDismountHoldTicks + 1) : 0;
+        if (sneakKey != 0) {
+            net.minecraft.client.settings.KeyBinding.setKeyBindState(sneakKey,
+                vehicleDismountHoldTicks >= VEHICLE_DISMOUNT_HOLD_TICKS && player.ridingEntity != null);
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onVehicleKeyInput(InputEvent.KeyInputEvent event) {
+        MCH_VehicleControls.updateMount(mc);
+        MCH_VehicleControls.suppressVanilla(mc);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onVehicleMouseInput(InputEvent.MouseInputEvent event) {
+        MCH_VehicleControls.suppressVanilla(mc);
+    }
     private int[] getAndUpdateTrackedBvrMissileIds(MCH_EntityAircraft ac) {
         long now = System.currentTimeMillis();
 
@@ -300,19 +257,15 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public MCH_ClientCommonTickHandler(Minecraft minecraft, MCH_Config config) {
         super(minecraft);
         this.gui_Common = new MCH_GuiCommon(minecraft);
-        this.gui_Heli = new MCH_GuiHeli(minecraft);
-        this.gui_Plane = new MCP_GuiPlane(minecraft);
-        this.gui_Tank = new MCH_GuiTank(minecraft);
         this.gui_GLTD = new MCH_GuiGLTD(minecraft);
-        this.gui_Vehicle = new MCH_GuiVehicle(minecraft);
         this.gui_LWeapon = new MCH_GuiLightWeapon(minecraft);
         this.gui_Wrench = new MCH_GuiWrench(minecraft);
         this.gui_SwnGnr = new MCH_GuiSpawnGunner(minecraft);
         this.gui_RngFndr = new MCH_GuiRangeFinder(minecraft);
         this.gui_EMarker = new MCH_GuiTargetMarker(minecraft);
         this.gui_Title = new MCH_GuiTitle(minecraft);
-        this.guis = new MCH_Gui[]{this.gui_RngFndr, this.gui_LWeapon, this.gui_Heli, this.gui_Plane, this.gui_Tank, this.gui_GLTD, this.gui_Vehicle};
-        this.guiTicks = new MCH_Gui[]{this.gui_Common, this.gui_Heli, this.gui_Plane, this.gui_Tank, this.gui_GLTD, this.gui_Vehicle, this.gui_LWeapon, this.gui_Wrench, this.gui_SwnGnr, this.gui_RngFndr, this.gui_EMarker, this.gui_Title};
+        this.guis = new MCH_Gui[]{new MCH_VehicleHud(minecraft), this.gui_RngFndr, this.gui_LWeapon, this.gui_GLTD};
+        this.guiTicks = new MCH_Gui[]{this.gui_Common, this.gui_GLTD, this.gui_LWeapon, this.gui_Wrench, this.gui_SwnGnr, this.gui_RngFndr, this.gui_EMarker, this.gui_Title};
         this.ticks = new MCH_ClientTickHandlerBase[]{new MCH_ClientHeliTickHandler(minecraft, config), new MCP_ClientPlaneTickHandler(minecraft, config), new MCH_ClientTankTickHandler(minecraft, config), new MCH_ClientGLTDTickHandler(minecraft, config), new MCH_ClientVehicleTickHandler(minecraft, config), new MCH_ClientLightWeaponTickHandler(minecraft, config), new MCH_ClientSeatTickHandler(minecraft, config), new MCH_ClientToolTickHandler(minecraft, config)};
         this.updatekeybind(config);
         FMLCommonHandler.instance().bus().register(this);
@@ -373,11 +326,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     }
 
     public void updatekeybind(MCH_Config config) {
-        this.KeyCamDistUp = new MCH_Key(MCH_Config.KeyCameraDistUp.prmInt);
-        this.KeyCamDistDown = new MCH_Key(MCH_Config.KeyCameraDistDown.prmInt);
         this.KeyScoreboard = new MCH_Key(MCH_Config.KeyScoreboard.prmInt);
         this.KeyMultiplayManager = new MCH_Key(MCH_Config.KeyMultiplayManager.prmInt);
-        this.Keys = new MCH_Key[]{this.KeyCamDistUp, this.KeyCamDistDown, this.KeyScoreboard, this.KeyMultiplayManager};
+        this.Keys = new MCH_Key[]{this.KeyScoreboard, this.KeyMultiplayManager};
         MCH_ClientTickHandlerBase[] arr$ = this.ticks;
 
         for (MCH_ClientTickHandlerBase t : arr$) {
@@ -469,6 +420,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public void onTick() {
         Minecraft minecraft = Minecraft.getMinecraft();
         MCH_ClientTickHandlerBase.initRotLimit();
+        MCH_VehicleControls.updateMount(mc);
+        MCH_VehicleControls.suppressVanilla(mc);
         MCH_Key[] player = this.Keys;
         int inOtherGui = player.length;
 
@@ -479,25 +432,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
         EntityClientPlayerMP var7 = super.mc.thePlayer;
         if (var7 != null && super.mc.currentScreen == null) {
-            if (MCH_ServerSettings.enableCamDistChange && (this.KeyCamDistUp.isKeyDown() || this.KeyCamDistDown.isKeyDown())) {
-                inOtherGui = (int) W_Reflection.getThirdPersonDistance();
-                if (this.KeyCamDistUp.isKeyDown() && inOtherGui < 60) {
-                    inOtherGui += 4;
-                    if (inOtherGui > 60) {
-                        inOtherGui = 60;
-                    }
-
-                    W_Reflection.setThirdPersonDistance((float) inOtherGui);
-                } else if (this.KeyCamDistDown.isKeyDown()) {
-                    inOtherGui -= 4;
-                    if (inOtherGui < 4) {
-                        inOtherGui = 4;
-                    }
-
-                    W_Reflection.setThirdPersonDistance((float) inOtherGui);
-                }
-            }
-
             if (super.mc.currentScreen == null) {
                 label85:
                 {
@@ -624,9 +558,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             TextureManager textures = mc.getTextureManager();
             if (textures == null) return;
             W_TextureUtil.clearTextureInfo();
-            for (Object hud : MCH_HudManager.getValues()) {
-                ((MCH_Hud) hud).preloadTextures(textures);
-            }
             MCH_RenderRWR.preloadCircleTextures(textures);
             MCH_RWRDisplayTextureManager.reloadBackgrounds(resources);
         });
@@ -678,7 +609,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
 
         minecraft.renderViewEntity = camera;
-        showVehicleCrossHair = true;
     }
 
     public static void cleanupClientState(String reason) {
@@ -708,7 +638,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         cameraPlayer = null;
         cameraMount = null;
         cameraWorld = null;
-        showVehicleCrossHair = false;
     }
 
     private static String describeCameraEntity(Entity entity) {
@@ -777,7 +706,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         this.keyMarkGunnerGps.update();
         if (Loader.isModLoaded("wgmap")) {
             WGMapGpsClientBridge.tickGunnerWaypoint(this.mc, markKey != 0,
-                    !bindingChanged && this.keyMarkGunnerGps.isKeyDown());
+                    !bindingChanged && this.keyMarkGunnerGps.isKeyDown(),
+                    org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_LCONTROL)
+                        || org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_RCONTROL));
         }
         World world = super.mc.theWorld;
         if (world != null) {
@@ -990,7 +921,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 }
 
                 float p;
-                float r;
                 boolean flightControl = var19 instanceof MCP_EntityPlane || var19 instanceof MCH_EntityHeli;
                 float controlTickDelta = partialTicks - prevTick;
                 if ((flightControl || var19 instanceof MCH_EntityTank) && var19.canMouseRot()) {
@@ -1034,7 +964,17 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                             // interpolates the server-controlled wheeled hull/camera.
                             ((MCH_EntityTank) var19).setAngles(var17, var22, var23, var25, (float) (mouseDeltaX + prevMouseDeltaX) / 2.0F, (float) (mouseDeltaY + prevMouseDeltaY) / 2.0F, (float) mouseRollDeltaX, (float) mouseRollDeltaY, controlTickDelta, partialTicks);
                         } else {
-                            var19.setAngles(var17, var22, var23, var25, (float) (mouseDeltaX + prevMouseDeltaX) / 2.0F, (float) (mouseDeltaY + prevMouseDeltaY) / 2.0F, (float) mouseRollDeltaX, (float) mouseRollDeltaY, controlTickDelta);
+                            float yawInput = (float) (mouseDeltaX + prevMouseDeltaX) / 2.0F;
+                            float pitchInput = (float) (mouseDeltaY + prevMouseDeltaY) / 2.0F;
+                            if (var19 instanceof MCP_EntityPlane && var19.isPilot(var17) && var19.isFreeLookMode()
+                                && !var22 && !var19.isMissileCameraMode(var17)) {
+                                MCH_RenderMouseHelper.unrollFreelook(yawInput, pitchInput,
+                                    getPilotCameraRoll(var19, var17), mc.gameSettings.thirdPersonView == 2, freelookAngles);
+                                yawInput = freelookAngles[0];
+                                pitchInput = freelookAngles[1];
+                            }
+                            var19.setAngles(var17, var22, var23, var25, yawInput, pitchInput,
+                                (float) mouseRollDeltaX, (float) mouseRollDeltaY, controlTickDelta);
                         }
                         if (flightControl) {
                             // Both aircraft use per-frame controls. Render their final yaw,
@@ -1064,9 +1004,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                         mouseRollDeltaY *= retention;
                     }
 
-                    p = MathHelper.wrapAngleTo180_float(var19.getRotRoll());
-                    r = MathHelper.wrapAngleTo180_float(var19.getRotYaw() - var17.rotationYaw);
-                    p *= MathHelper.cos((float) ((double) r * 3.141592653589793D / 180.0D));
+                    p = getPilotCameraRoll(var19, var17);
                     if (var19.isMissileCameraMode(var17)) {
                         p = 0.0F;
                     }
@@ -1095,7 +1033,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                         var17.setAngles((float) mouseDeltaX, (float) mouseDeltaY);
                         float y = var19.getRotYaw();
                         p = var19.getRotPitch();
-                        r = var19.getRotRoll();
+                        float r = var19.getRotRoll();
                         var19.setRotYaw(var19.calcRotYaw(partialTicks));
                         var19.setRotPitch(var19.calcRotPitch(partialTicks));
                         var19.setRotRoll(var19.calcRotRoll(partialTicks));
@@ -1189,10 +1127,17 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
         // Older FMUR clients install their MCHeli camera at client tick END.
         // Select the chase camera after tick handlers finish and before vanilla picks and draws the world.
+        MCH_VehicleControls.updateOptics(this.mc);
         updateThirdPersonCamera(this.mc);
         if (camera instanceof MCH_3rdCamera) {
             ((MCH_3rdCamera) camera).beginRenderFrame();
         }
+    }
+
+    private static float getPilotCameraRoll(MCH_EntityAircraft aircraft, EntityPlayer player) {
+        float bank = MathHelper.wrapAngleTo180_float(aircraft.getRotRoll());
+        float relativeYaw = MathHelper.wrapAngleTo180_float(aircraft.getRotYaw() - player.rotationYaw);
+        return bank * MathHelper.cos((float) (relativeYaw * Math.PI / 180.0D));
     }
 
     public void correctViewEntityDummy(Entity entity) {
@@ -1230,16 +1175,21 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public void onPlayerTickPost(EntityPlayer player) {
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onRenderGameOverlayEvent(RenderGameOverlayEvent event) {
-        if (event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS && event.isCancelable() && mc.thePlayer == null) {
-            event.setCanceled(true);
-        } else if (!event.isCancelable() && (event.type == RenderGameOverlayEvent.ElementType.HELMET
-                || event.type == RenderGameOverlayEvent.ElementType.HOTBAR)) {
+        if (event.isCancelable()) {
+            if ((event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS
+                || event.type == RenderGameOverlayEvent.ElementType.HOTBAR)
+                && MCH_VehicleControls.occupied(mc) != null) {
+                event.setCanceled(true);
+            }
+            return;
+        }
+        if (event.type == RenderGameOverlayEvent.ElementType.HELMET
+            || event.type == RenderGameOverlayEvent.ElementType.HOTBAR) {
             renderHud(event);
         }
     }
-
     private void renderHud(RenderGameOverlayEvent event) {
         float partialTicks = event.partialTicks;
         EntityPlayer player = this.mc.thePlayer;
@@ -1248,6 +1198,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         int j = scaledresolution.getScaledHeight();
 
         if (event.type == RenderGameOverlayEvent.ElementType.HELMET) {
+            MCH_VehicleControls.suppressMountedOverlays(mc);
             this.mc.entityRenderer.setupOverlayRendering();
             // World-space markers can leave lighting enabled; HUD colors must be unlit.
             GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_LIGHTING_BIT | GL11.GL_CURRENT_BIT
@@ -1301,42 +1252,15 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
                 this.renderVehicleDismountHoldIndicator(i, j, partialTicks);
 
-                //渲染第三人称准心
-                if (player != null && showVehicleCrossHair) {
-                    final int scrW = scaledresolution.getScaledWidth();
-                    final int scrH = scaledresolution.getScaledHeight();
-                    final float cx = scrW * 0.5f;
-                    final float cy = scrH * 0.5f;
-                    final float sizePx = 32.0f;
-                    final float half = sizePx * 0.5f;
-                    GL11.glPushMatrix();
-                    GL11.glEnable(GL11.GL_BLEND);
-                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                    GL11.glDisable(GL11.GL_DEPTH_TEST);
-                    GL11.glDepthMask(false);
-
-                    GL11.glTranslatef(cx, cy, 0.0f);
-
-                    mc.getTextureManager().bindTexture(cross3rd);
-                    Tessellator t = Tessellator.instance;
-                    t.startDrawingQuads();
-                    t.addVertexWithUV(-half, half, 0, 0, 1);
-                    t.addVertexWithUV(half, half, 0, 1, 1);
-                    t.addVertexWithUV(half, -half, 0, 1, 0);
-                    t.addVertexWithUV(-half, -half, 0, 0, 0);
-                    t.draw();
-                    GL11.glDepthMask(true);
-                    GL11.glEnable(GL11.GL_DEPTH_TEST);
-                    GL11.glDisable(GL11.GL_BLEND);
-                    GL11.glPopMatrix();
-                }
             } finally {
                 GL11.glPopAttrib();
             }
         }
 
         //渲染命中信息
-        if (event.type == RenderGameOverlayEvent.ElementType.HOTBAR) {
+        if (event.type == RenderGameOverlayEvent.ElementType.HOTBAR
+            || (event.type == RenderGameOverlayEvent.ElementType.HELMET
+                && MCH_VehicleControls.occupied(this.mc) != null)) {
             drawEconomyGainToast(i, j);
             Locale formatLocale = Locale.getDefault(Locale.Category.FORMAT);
             if (!hitList.isEmpty() && hitTotalDamage > 0) {
@@ -1386,7 +1310,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         float progress = ((float) this.vehicleDismountHoldTicks + partialTicks) / (float) VEHICLE_DISMOUNT_HOLD_TICKS;
         progress = MathHelper.clamp_float(progress, 0.0F, 1.0F);
 
-        String text = "EXITING VEHICLE";
+        String text = "Dismounting";
         int centerX = screenW / 2;
         int textY = screenH / 2 + 28;
         int barWidth = 84;

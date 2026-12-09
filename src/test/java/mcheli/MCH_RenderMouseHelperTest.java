@@ -36,6 +36,33 @@ public class MCH_RenderMouseHelperTest {
         }
     }
 
+    @Test
+    public void bankedFreelookKeepsMouseMotionInScreenAxes() {
+        float[] angles = new float[2];
+        for (float bank : new float[]{0.0F, 45.0F, 90.0F, -90.0F, 135.0F, 180.0F}) {
+            double radians = Math.toRadians(bank);
+            for (boolean frontView : new boolean[]{false, true}) {
+                for (float[] mouse : new float[][]{{9.0F, 0.0F}, {0.0F, 7.0F}, {-4.0F, 3.0F}}) {
+                    MCH_RenderMouseHelper.unrollFreelook(mouse[0], mouse[1], bank, frontView, angles);
+                    double yaw = angles[0];
+                    double pitch = frontView ? -angles[1] : angles[1];
+                    double screenX = yaw * Math.cos(radians) - pitch * Math.sin(radians);
+                    double screenY = yaw * Math.sin(radians) + pitch * Math.cos(radians);
+                    assertEquals(mouse[0], screenX, 0.00001D);
+                    assertEquals(mouse[1], screenY, 0.00001D);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void uprightFreelookUsesTheExistingYawAndPitchInputs() {
+        float[] angles = new float[2];
+        MCH_RenderMouseHelper.unrollFreelook(5.0F, -3.0F, 0.0F, false, angles);
+        assertEquals(5.0F, angles[0], 0.0F);
+        assertEquals(-3.0F, angles[1], 0.0F);
+    }
+
     private static double mouseGain(float sensitivity) {
         float gain = sensitivity * 0.6F + 0.2F;
         return gain * gain * gain * 8.0F;

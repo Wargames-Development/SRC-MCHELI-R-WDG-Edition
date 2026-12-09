@@ -120,7 +120,7 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
     }
 
     public void mouseEvent(MouseEvent event) {
-        if (MCH_ClientTickHandlerBase.updateMouseWheel(event.dwheel)) {
+        if (MCH_VehicleControls.handleMouse(Minecraft.getMinecraft(), event)) {
             event.setCanceled(true);
         }
 
@@ -348,6 +348,11 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
             return;
         }
 
+        if (MCH_VehicleControls.occupied(mc) != null) {
+            event.setCanceled(true);
+            return;
+        }
+
         Render render = RenderManager.instance.getEntityRenderObject(mc.thePlayer);
         if (render instanceof RenderPlayer) {
             RenderPlayer playerRender = (RenderPlayer) render;
@@ -363,6 +368,7 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
         if (event.world == null || !event.world.isRemote) {
             return;
         }
+        MCH_VehicleControls.clear();
         MCH_ClientCommonTickHandler.cleanupClientState("world_unload");
         mcheli.weapon.MCH_LaserStateStore.clearClientStates();
         MCH_RadarDisplayTextureManager.clear();

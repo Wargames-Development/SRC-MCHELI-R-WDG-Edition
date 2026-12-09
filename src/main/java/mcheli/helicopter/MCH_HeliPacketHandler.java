@@ -76,7 +76,7 @@ public class MCH_HeliPacketHandler {
                         heli.switchCameraMode(player, pc.switchCameraMode - 1);
                     }
 
-                    if (pc.switchWeapon >= 0) {
+                    if (heli.canSelectWeapon(player, pc.switchWeapon)) {
                         heli.switchWeapon(player, pc.switchWeapon);
                     }
 

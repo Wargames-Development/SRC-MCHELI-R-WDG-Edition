@@ -63,7 +63,7 @@ public class MCH_TankPacketHandler {
                         tank.switchCameraMode(player, pc.switchCameraMode - 1);
                     }
 
-                    if (pc.switchWeapon >= 0) {
+                    if (tank.canSelectWeapon(player, pc.switchWeapon)) {
                         tank.switchWeapon(player, pc.switchWeapon);
                     }
 

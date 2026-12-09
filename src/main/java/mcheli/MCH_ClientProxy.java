@@ -24,7 +24,6 @@ import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.helicopter.MCH_HeliInfo;
 import mcheli.helicopter.MCH_HeliInfoManager;
 import mcheli.helicopter.MCH_RenderHeli;
-import mcheli.hud.MCH_HudManager;
 import mcheli.lweapon.MCH_ItemLightWeaponRender;
 import mcheli.lweapon.MCH_LightWeaponInfo;
 import mcheli.lweapon.MCH_LightWeaponInfoManager;
@@ -73,7 +72,6 @@ import java.util.Iterator;
 
 public class MCH_ClientProxy extends MCH_CommonProxy {
 
-    public String lastLoadHUDPath = "";
 
     @Override
     public boolean isShiftKeyDown() {
@@ -611,15 +609,6 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
         MCH_Config config = this.loadConfig(super.lastConfigFileName);
         MCH_ClientCommonTickHandler.instance.updatekeybind(config);
         return config;
-    }
-
-    public void loadHUD(String path) {
-        this.lastLoadHUDPath = path;
-        MCH_HudManager.load(path);
-    }
-
-    public void reloadHUD() {
-        this.loadHUD(this.lastLoadHUDPath);
     }
 
     public Entity getClientPlayer() {

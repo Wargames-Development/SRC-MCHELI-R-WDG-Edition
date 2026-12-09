@@ -21,7 +21,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
 
     public MCH_Key KeySwitchMode;
     public MCH_Key KeySwitchHovering;
-    public MCH_Key KeyZoom;
+    public MCH_Key KeyHatch;
     public MCH_Key[] Keys;
     public MCH_Key KeyEjectSeat;
 
@@ -36,8 +36,8 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeySwitchMode.prmInt);
         this.KeyEjectSeat = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
         this.KeySwitchHovering = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
-        this.KeyZoom = new MCH_Key(MCH_Config.KeyZoom.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyZoom, super.KeyCameraMode, super.KeyUnmount, super.KeyUnmountForce, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
+        this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
     }
 
     protected void update(EntityPlayer player, MCH_EntityHeli heli, boolean isPilot) {
@@ -114,9 +114,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
         }
 
         if (!this.isBeforeRiding && this.isRiding) {
-            W_Reflection.setThirdPersonDistance(var8.thirdPersonDist);
         } else if (this.isBeforeRiding && !this.isRiding) {
-            W_Reflection.restoreDefaultThirdPersonDistance();
             W_Reflection.setCameraRoll(0.0F);
             MCH_Lib.enableFirstPersonItemRender();
             MCH_Lib.setRenderViewEntity(var7);
@@ -180,7 +178,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
             }
         }
 
-        if (this.KeyZoom.isKeyDown()) {
+        if (this.KeyHatch.isKeyDown()) {
             boolean isUav = heli.isUAV() && !heli.getAcInfo().haveHatch();
             if (!heli.getIsGunnerMode(player) && !isUav) {
                 if (isPilot && heli.getAcInfo().haveHatch()) {
@@ -194,9 +192,6 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
                         playSoundNG();
                     }
                 }
-            } else {
-                heli.zoomCamera();
-                playSound("zoom", 0.5F, 1.0F);
             }
         }
         if (!heli.isDestroyed() && this.KeyAirburstDistReset.isKeyDown()) {

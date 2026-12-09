@@ -25,7 +25,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.Vec3;
 import cpw.mods.fml.common.Loader;
-import org.lwjgl.input.Keyboard;
 
 public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandlerBase {
     public MCH_Key KeyUp;
@@ -37,7 +36,6 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
     public MCH_Key KeySwitchWeapon2;
     public MCH_Key KeySwWeaponMode;
     public MCH_Key KeyUnmount;
-    public MCH_Key KeyUnmountForce;
     public MCH_Key KeyExtra;
     public MCH_Key KeyFlare;
     public MCH_Key KeyCameraMode;
@@ -68,6 +66,12 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
     public MCH_Key KeyOpenGPSPanel;
     public MCH_Key KeyFireControlLock;
     public MCH_Key KeyRadarSwitch;
+    private final int[] weaponSlots = new int[9];
+    private MCH_Key nextSeat;
+    private MCH_Key previousSeat;
+    private MCH_Key acm;
+    private MCH_Key cycleRadarTarget;
+    private MCH_Key countermeasureProgram;
     protected boolean isRiding = false;
     protected boolean isBeforeRiding = false;
 
@@ -77,8 +81,10 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
     }
 
     public void updateKeybind(MCH_Config config) {
-        this.KeyUp = new MCH_Key(MCH_Config.KeyUp.prmInt);
-        this.KeyDown = new MCH_Key(MCH_Config.KeyDown.prmInt);
+        boolean aircraft = this instanceof mcheli.plane.MCP_ClientPlaneTickHandler
+            || this instanceof mcheli.helicopter.MCH_ClientHeliTickHandler;
+        this.KeyUp = new MCH_Key((aircraft ? MCH_Config.KeyAircraftThrottleUp : MCH_Config.KeyUp).prmInt);
+        this.KeyDown = new MCH_Key((aircraft ? MCH_Config.KeyAircraftThrottleDown : MCH_Config.KeyDown).prmInt);
         this.KeyRight = new MCH_Key(MCH_Config.KeyRight.prmInt);
         this.KeyLeft = new MCH_Key(MCH_Config.KeyLeft.prmInt);
         this.KeyUseWeapon = new MCH_Key(MCH_Config.KeyUseWeapon.prmInt);
@@ -86,7 +92,6 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         this.KeySwitchWeapon2 = new MCH_Key(MCH_Config.KeySwitchWeapon2.prmInt);
         this.KeySwWeaponMode = new MCH_Key(MCH_Config.KeySwWeaponMode.prmInt);
         this.KeyUnmount = new MCH_Key(MCH_Config.KeyUnmount.prmInt);
-        this.KeyUnmountForce = new MCH_Key(42);
         this.KeyExtra = new MCH_Key(MCH_Config.KeyExtra.prmInt);
         this.KeyFlare = new MCH_Key(MCH_Config.KeyFlare.prmInt);
         this.KeyCameraMode = new MCH_Key(MCH_Config.KeyCameraMode.prmInt);
@@ -105,6 +110,11 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         this.KeyOpenGPSPanel = new MCH_Key(MCH_Config.KeyOpenGPSPanel.prmInt);
         this.KeyFireControlLock = new MCH_Key(MCH_Config.KeyFireControlLock.prmInt);
         this.KeyRadarSwitch = new MCH_Key(MCH_Config.KeyRadarSwitch.prmInt);
+        this.nextSeat = new MCH_Key(MCH_Config.KeyVehicleNextSeat.prmInt);
+        this.previousSeat = new MCH_Key(MCH_Config.KeyVehiclePreviousSeat.prmInt);
+        this.acm = new MCH_Key(MCH_Config.KeyVehicleAcm.prmInt);
+        this.cycleRadarTarget = new MCH_Key(MCH_Config.KeyCycleRadarTarget.prmInt);
+        this.countermeasureProgram = new MCH_Key(MCH_Config.KeyCountermeasureProgram.prmInt);
     }
 
     protected void commonPlayerControlInGUI(EntityPlayer player, MCH_EntityAircraft ac, boolean isPilot, MCH_PacketPlayerControlBase pc) {
@@ -112,33 +122,22 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
 
     public boolean commonPlayerControl(EntityPlayer player, MCH_EntityAircraft ac, boolean isPilot, MCH_PacketPlayerControlBase pc) {
         this.syncTVMissileGuidance(player, ac);
-        if (Keyboard.isKeyDown(MCH_Config.KeyFreeLook.prmInt)) {
-            if (this.KeyGUI.isKeyDown() || this.KeyExtra.isKeyDown()) {
-                MCH_PacketSeatPlayerControl psc = new MCH_PacketSeatPlayerControl();
-                if (isPilot) {
-                    psc.switchSeat = (byte) (this.KeyGUI.isKeyDown() ? 1 : 2);
-                } else {
-                    ac.keepOnRideRotation = true;
-                    psc.switchSeat = 3;
-                }
-                W_Network.sendToServer((W_PacketBase) psc);
-                return false;
-            }
-        } else if (!isPilot && ac.getSeatNum() > 1) {
-            MCH_PacketSeatPlayerControl psc = new MCH_PacketSeatPlayerControl();
-            if (this.KeyGUI.isKeyDown()) {
-                psc.switchSeat = 1;
-                W_Network.sendToServer((W_PacketBase) psc);
-                return false;
-            }
-            if (this.KeyExtra.isKeyDown()) {
-                psc.switchSeat = 2;
-                W_Network.sendToServer((W_PacketBase) psc);
-                return false;
-            }
+        nextSeat.update();
+        previousSeat.update();
+        acm.update();
+        cycleRadarTarget.update();
+        countermeasureProgram.update();
+        if (nextSeat.isKeyDown() || previousSeat.isKeyDown()) {
+            MCH_PacketSeatPlayerControl seat = new MCH_PacketSeatPlayerControl();
+            seat.switchSeat = (byte) (nextSeat.isKeyDown() ? 1 : 2);
+            W_Network.sendToServer(seat);
+            return false;
+        }        boolean send = false;
+        if (this.KeyGUI.isKeyDown() && !ac.isDestroyed()) {
+            pc.openGui = true;
+            send = true;
         }
-        boolean send = false;
-        if (this.KeyCameraMode.isKeyDown())
+        if (this.KeyCameraMode.isKeyDown() && !sharesCountermeasureBinding(ac, MCH_Config.KeyCameraMode.prmInt))
             if (ac.haveSearchLight()) {
                 if (ac.canSwitchSearchLight((Entity) player)) {
                     pc.switchSearchLight = true;
@@ -158,8 +157,6 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             } else {
                 playSoundNG();
             }
-        if (this.KeyUnmount.isKeyDown() && !ac.isDestroyed() && ac.getSizeInventory() > 0 && !isPilot)
-            MCH_PacketIndOpenScreen.send(3);
         if (isPilot) {
             if (this.KeyUnmount.isKeyDown()) {
                 pc.isUnmount = 2;
@@ -192,15 +189,12 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                     send = true;
                 }
             }
-            if (this.KeyFreeLook.isKeyDown())
+            if (this.KeyFreeLook.isKeyDown() && (!ac.getIsGunnerMode(player)
+                    || MCH_Config.KeyFreeLook.prmInt != MCH_Config.KeyMarkGunnerGPS.prmInt))
                 if (ac.canSwitchFreeLook()) {
                     pc.switchFreeLook = (byte) (ac.isFreeLookMode() ? 2 : 1);
                     send = true;
                 }
-            if (this.KeyGUI.isKeyDown()) {
-                pc.openGui = true;
-                send = true;
-            }
             if (ac.isRepelling()) {
                 pc.throttleDown = ac.throttleDown = false;
                 pc.throttleUp = ac.throttleUp = false;
@@ -233,29 +227,25 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 pc.moveLeft = ac.moveLeft = this.KeyLeft.isKeyPress();
             }
         }
-        if (!ac.isDestroyed() && (this.KeyFlare.isKeyDown()
-            || (this.KeyFlare.isKeyPress() && ac.canUseFlare()))) {
-            if (ac.getSeatIdByEntity(player) <= 1)
-                if (ac.canUseFlare() && ac.useFlare(ac.getCurrentFlareType())) {
-                    pc.useFlareType = (byte) ac.getCurrentFlareType();
-                    ac.nextFlareType();
-                    send = true;
-                } else {
-                    playSoundNG();
-                }
-        }
-        if (!ac.isDestroyed() && (this.KeyChaff.isKeyDown()
-            || (this.KeyChaff.isKeyPress() && ac.canUseChaff()))) {
-            if (ac.getSeatIdByEntity(player) <= 1) {
-                if (ac.canUseChaff() && ac.useChaff()) {
-                    pc.useChaff = true;
-                    send = true;
-                } else {
-                    playSoundNG();
-                }
+        int cmSeat = ac.getSeatIdByEntity(player);
+        if (cmSeat >= 0 && cmSeat <= 1 && !ac.isDestroyed()) {
+            boolean programs = MCH_CountermeasureProgram.supports(ac);
+            int requests = programs ? MCH_CountermeasureProgram.poll(ac, countermeasureProgram.isKeyDown(),
+                KeyFlare, KeyChaff) : 0;
+            boolean flare = programs ? (requests & MCH_CountermeasureProgram.FLARE) != 0
+                : KeyFlare.isKeyDown() || KeyFlare.isKeyPress() && ac.canUseFlare();
+            boolean chaff = programs ? (requests & MCH_CountermeasureProgram.CHAFF) != 0
+                : KeyChaff.isKeyDown() || KeyChaff.isKeyPress() && ac.canUseChaff();
+            if (flare && ac.canUseFlare() && ac.useFlare(ac.getCurrentFlareType())) {
+                pc.useFlareType = (byte) ac.getCurrentFlareType();
+                ac.nextFlareType();
+                send = true;
             }
-        }
-        if (!ac.isDestroyed() && this.KeyMaintenance.isKeyDown()) {
+            if (chaff && ac.canUseChaff() && ac.useChaff()) {
+                pc.useChaff = true;
+                send = true;
+            }
+        }        if (!ac.isDestroyed() && this.KeyMaintenance.isKeyDown()) {
             if (ac.getSeatIdByEntity(player) <= 1) {
                 if (ac.canUseMaintenance() && ac.useMaintenance()) {
                     pc.useMaintenance = true;
@@ -265,7 +255,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 }
             }
         }
-        if (!ac.isDestroyed() && this.KeyAPS.isKeyDown()) {
+        if (!ac.isDestroyed() && this.KeyAPS.isKeyDown() && !sharesCountermeasureBinding(ac, MCH_Config.KeyAPS.prmInt)) {
             if (ac.getSeatIdByEntity(player) <= 1) {
                 if (ac.canUseAPS() && ac.useAPS(player)) {
                     pc.useAPS = true;
@@ -298,11 +288,11 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 boolean armNarrowBandMode = MCH_RenderRWR.isArmNarrowBandCurrentWeapon(ac, player);
                 int fireControlToggle;
                 if (armNarrowBandMode) {
-                    fireControlToggle = MCH_RenderRWR.handleArmSelectKey(this.KeyFireControlLock.isKeyDown(), player, ac);
+                    fireControlToggle = MCH_RenderRWR.handleArmSelectKey(this.cycleRadarTarget.isKeyPress(), player, ac);
                 } else if (armCurrentWeapon) {
                     fireControlToggle = 0;
                 } else if (ac.getAcInfo() != null && ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime()) {
-                    fireControlToggle = MCH_RenderRWR.handleRadarSelectKey(this.KeyFireControlLock.isKeyDown(), player, ac);
+                    fireControlToggle = MCH_RenderRWR.handleRadarSelectKey(this.cycleRadarTarget.isKeyPress(), player, ac);
                 } else {
                     fireControlToggle = MCH_RenderLeadCircle.handleFireControlLockKey(this.KeyFireControlLock.isKeyDown(), player, ac);
                 }
@@ -321,33 +311,23 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             boolean armNarrowBandMode = MCH_RenderRWR.isArmNarrowBandCurrentWeapon(ac, player);
             boolean automaticIrSeeker = isPureHeatSeeker(ac, player);
             MCH_WeaponSet gpsWeapon = ac.getCurrentWeapon(player);
-            boolean gpsWaypointMode = gpsWeapon != null && gpsWeapon.getInfo() != null
-                    && gpsWeapon.getInfo().isGPSMissile;
+            boolean gpsWaypointMode = mcheli.MCH_VehicleControls.usesGpsWaypoints(gpsWeapon);
             if (gpsWaypointMode) {
                 ac.currentWeaponUnlock(player);
-                if (Loader.isModLoaded("wgmap")) {
+                if (this.KeyCurrentWeaponLock.isKeyDown()) {
+                    mcheli.MCH_VehicleControls.selectGpsWaypoint(player, 1);
+                } else if (Loader.isModLoaded("wgmap")) {
                     try {
-                        if (this.KeyCurrentWeaponLock.isKeyDown()) {
-                            WGMapGpsTarget target = WGMapGpsClientBridge.cycle(player);
-                            MCH_MOD.getPacketHandler().sendToServer(PacketUseWeapon.selectGpsBombTarget(target));
-                            if (target != null) playSound("mark");
-                            else playSoundNG();
-                        } else {
-                            WGMapGpsClientBridge.refreshSelection(player);
-                        }
+                        WGMapGpsClientBridge.refreshSelection(player);
                     } catch (LinkageError incompatible) {
                         MCH_GPSPosition.clientSet(0, 0, 0, false, player);
                     }
-                } else if (this.KeyCurrentWeaponLock.isKeyDown()) {
-                    MCH_GPSPosition.clientSet(0, 0, 0, false, player);
-                    playSoundNG();
-                }
-            } else if (armCurrentWeapon) {
+                }            } else if (armCurrentWeapon) {
                 // ARM窄频使用RWR目标层锁定，不走常规武器锁定与雷达STT上报
                 ac.currentWeaponUnlock(player);
                 MCH_RenderRWR.clearRadarTrackForArmMode(ac);
                 if (armNarrowBandMode) {
-                    int armTrackToggle = MCH_RenderRWR.handleArmTrackToggleKey(lockKeyPress, player, ac);
+                    int armTrackToggle = MCH_RenderRWR.handleArmTrackToggleKey(lockKeyPress || this.KeyFireControlLock.isKeyPress(), player, ac);
                     if (armTrackToggle == 1 || armTrackToggle == -1) {
                         playSoundOK();
                     } else if (armTrackToggle == 2) {
@@ -366,17 +346,18 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             }
             boolean radarEnabled = ac.getAcInfo() != null && ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime();
             if (radarEnabled) {
-                int acmToggle = MCH_RenderRWR.handleRadarAcmToggleKey(MCH_Key.isKeyDown(-98), player, ac);
+                int acmToggle = MCH_RenderRWR.handleRadarAcmToggleKey(this.acm.isKeyPress() && !ac.getIsGunnerMode(player), player, ac);
                 if (acmToggle == 1 || acmToggle == -1) {
                     playSoundOK();
                 } else if (acmToggle == 2) {
                     playSoundNG();
                 }
-                boolean weaponNeedsRightLock = shouldKeepWeaponRightLock(ac, player);
-                boolean hasRadarTracking = MCH_RenderRWR.getRadarTrackingTargetId(ac) > 0;
-                boolean allowRadarToggle = !weaponNeedsRightLock || !hasRadarTracking;
-                if (allowRadarToggle && !armCurrentWeapon && !gpsWaypointMode) {
-                    int trackToggle = MCH_RenderRWR.handleRadarTrackToggleKey(lockKeyPress, player, ac);
+                if (gpsWeapon != null && gpsWeapon.getInfo() != null
+                    && gpsWeapon.getInfo().enableDataLink && gpsWeapon.getInfo().onlyDataLink) {
+                    gpsWeapon.setDataLinkMode(true);
+                }
+                if (!armCurrentWeapon && ac.getSeatIdByEntity(player) >= 0 && ac.getSeatIdByEntity(player) <= 1) {
+                    int trackToggle = MCH_RenderRWR.handleRadarTrackToggleKey(this.KeyFireControlLock.isKeyDown(), player, ac);
                     if (trackToggle == 1 || trackToggle == -1) {
                         playSoundOK();
                     } else if (trackToggle == 2) {
@@ -387,16 +368,21 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
 
             updateAheadPreSolve(player, ac);
 
-            if (this.KeySwitchWeapon1.isKeyDown() || this.KeySwitchWeapon2.isKeyDown() || getMouseWheel() != 0) {
-                if (getMouseWheel() > 0) {
-                    pc.switchWeapon = (byte) ac.getNextWeaponID((Entity) player, -1);
-                } else {
-                    pc.switchWeapon = (byte) ac.getNextWeaponID((Entity) player, 1);
-                }
-                setMouseWheel(0);
-                ac.switchWeapon((Entity) player, pc.switchWeapon);
+            int direct = mcheli.MCH_VehicleControls.takeWeaponSlot();
+            int wheel = getMouseWheel();
+            setMouseWheel(0);
+            int next = -1;
+            if (direct >= 0) {
+                int count = ac.getWeaponBarSlots(player, weaponSlots);
+                if (direct < count) next = weaponSlots[direct];
+            } else if (this.KeySwitchWeapon1.isKeyDown() || this.KeySwitchWeapon2.isKeyDown() || wheel != 0) {
+                next = ac.getNextWeaponID(player, wheel > 0 || this.KeySwitchWeapon1.isKeyDown() ? -1 : 1);
+            }
+            if (next >= 0 && next <= Byte.MAX_VALUE && next != ac.getCurrentWeaponID(player)) {
+                pc.switchWeapon = (byte) next;
+                ac.switchWeapon(player, next);
                 send = true;
-            } else if (this.KeySwWeaponMode.isKeyDown()) {
+            } else if (this.KeySwWeaponMode.isKeyDown() && !sharesCountermeasureBinding(ac, MCH_Config.KeySwWeaponMode.prmInt)) {
                 MCH_WeaponSet ws = ac.getCurrentWeapon(player);
                 MCH_WeaponInfo info = ws != null ? ws.getInfo() : null;
                 boolean canDataLinkToggle = info != null && info.enableDataLink && !info.onlyDataLink && (
@@ -502,6 +488,11 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         return targetId;
     }
 
+    private static boolean sharesCountermeasureBinding(MCH_EntityAircraft ac, int key) {
+        return MCH_CountermeasureProgram.supports(ac)
+            && (key == MCH_Config.KeyFlare.prmInt || key == MCH_Config.KeyChaff.prmInt);
+    }
+
     private void syncTVMissileGuidance(EntityPlayer player, MCH_EntityAircraft ac) {
         if (player == null || ac == null) {
             return;
@@ -512,33 +503,6 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             return;
         }
         MCH_PacketTVMissileGuidance.send(missile.getEntityId(), player.rotationYaw, player.rotationPitch);
-    }
-
-    private boolean shouldKeepWeaponRightLock(MCH_EntityAircraft ac, EntityPlayer player) {
-        if (ac == null || player == null) {
-            return false;
-        }
-        MCH_WeaponSet ws = ac.getCurrentWeapon(player);
-        if (ws == null || ws.getCurrentWeapon() == null || ws.getCurrentWeapon().getInfo() == null) {
-            return false;
-        }
-        MCH_WeaponInfo info = ws.getCurrentWeapon().getInfo();
-        String type = info.type != null ? info.type.toLowerCase() : "";
-        if (info.enableDataLink && info.onlyDataLink) {
-            ws.setDataLinkMode(true);
-        }
-        if (usesBvrRadarFireControl(ac, info)) {
-            return false;
-        }
-        // These weapon modes rely on right-click guidance/lock and should keep their original behavior.
-        return info.passiveRadar || info.isGPSMissile || info.laserGuidance || "tvmissile".equals(type);
-    }
-
-    private boolean usesBvrRadarFireControl(MCH_EntityAircraft ac, MCH_WeaponInfo info) {
-        return ac != null && ac.getAcInfo() != null
-            && ac.getAcInfo().enableBVR && ac.getAcInfo().enableRadar
-            && info != null && !info.antiRadiationMissile
-            && (info.activeRadar || info.passiveRadar || info.semiActiveRadar);
     }
 
     private boolean isPureHeatSeeker(MCH_EntityAircraft ac, EntityPlayer player) {

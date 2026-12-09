@@ -57,10 +57,6 @@ public class MCH_TankInfo extends MCH_AircraftInfo {
         return 8;
     }
 
-    public String getDefaultHudName(int seatId) {
-        return seatId <= 0 ? "tank" : (seatId == 1 ? "tank" : "gunner");
-    }
-
     public boolean isValidData() throws Exception {
         // Resolve after all fields load: Speed may precede WeightType/WheeledHandling.
         this.speed = MCH_WheeledControlMath.speedLimit(this.speed, MCH_Config.AllTankSpeed.prmDouble, this.isWheeledHandling());

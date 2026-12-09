@@ -70,6 +70,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
     private MCH_GuiOnOffButton buttonThrottleTank;
     private MCH_GuiOnOffButton buttonFlightSimMode;
     private MCH_GuiOnOffButton buttonSwitchWeaponWheel;
+    private MCH_GuiOnOffButton buttonRadarWheel;
     private W_GuiButton buttonReloadAircraftInfo;
     private W_GuiButton buttonReloadWeaponInfo;
     private W_GuiButton buttonReloadAllHUD;
@@ -113,7 +114,9 @@ public class MCH_ConfigGui extends W_GuiContainer {
         this.listControlButtons.add(this.buttonThrottleTank);
         this.listControlButtons.add(this.buttonTestMode);
         this.listControlButtons.add(this.buttonFlightSimMode);
+        this.buttonRadarWheel = new MCH_GuiOnOffButton(0, x2, y + 175, 150, 20, "Wheel selects targets");
         this.listControlButtons.add(this.buttonSwitchWeaponWheel);
+        this.listControlButtons.add(this.buttonRadarWheel);
         Iterator id = this.listControlButtons.iterator();
 
         W_GuiButton idr;
@@ -168,7 +171,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         this.listKeyBindingButtons.add(new W_GuiButton(54, x1 + 90, y + 175, 60, 20, MCH_I18n.format("gui.mcheli.reset_all")));
         boolean var13 = true;
         boolean var14 = true;
-        MCH_GuiListItemKeyBind[] listKeyBindItems = new MCH_GuiListItemKeyBind[33];
+        MCH_GuiListItemKeyBind[] listKeyBindItems = new MCH_GuiListItemKeyBind[43];
         listKeyBindItems[0] = new MCH_GuiListItemKeyBind(200, 300, x1, MCH_I18n.format("gui.mcheli.key.up"), MCH_Config.KeyUp);
         listKeyBindItems[1] = new MCH_GuiListItemKeyBind(201, 301, x1, MCH_I18n.format("gui.mcheli.key.down"), MCH_Config.KeyDown);
         listKeyBindItems[2] = new MCH_GuiListItemKeyBind(202, 302, x1, MCH_I18n.format("gui.mcheli.key.right"), MCH_Config.KeyRight);
@@ -178,13 +181,13 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[6] = new MCH_GuiListItemKeyBind(206, 306, x1, MCH_I18n.format("gui.mcheli.key.switch_weapon1"), MCH_Config.KeySwitchWeapon1);
         listKeyBindItems[7] = new MCH_GuiListItemKeyBind(207, 307, x1, MCH_I18n.format("gui.mcheli.key.switch_weapon2"), MCH_Config.KeySwitchWeapon2);
         listKeyBindItems[8] = new MCH_GuiListItemKeyBind(208, 308, x1, MCH_I18n.format("gui.mcheli.key.switch_weapon_mode"), MCH_Config.KeySwWeaponMode);
-        listKeyBindItems[9] = new MCH_GuiListItemKeyBind(209, 309, x1, MCH_I18n.format("gui.mcheli.key.zoom_fold_wing"), MCH_Config.KeyZoom);
+        listKeyBindItems[9] = new MCH_GuiListItemKeyBind(209, 309, x1, "Handheld zoom", MCH_Config.KeyZoom);
         listKeyBindItems[10] = new MCH_GuiListItemKeyBind(210, 310, x1, MCH_I18n.format("gui.mcheli.key.camera_mode"), MCH_Config.KeyCameraMode);
         listKeyBindItems[11] = new MCH_GuiListItemKeyBind(211, 311, x1, MCH_I18n.format("gui.mcheli.key.unmount_mobs"), MCH_Config.KeyUnmount);
         listKeyBindItems[12] = new MCH_GuiListItemKeyBind(212, 312, x1, MCH_I18n.format("gui.mcheli.key.flare"), MCH_Config.KeyFlare);
         listKeyBindItems[13] = new MCH_GuiListItemKeyBind(213, 313, x1, MCH_I18n.format("gui.mcheli.key.vtol_drop_fold_blade"), MCH_Config.KeyExtra);
-        listKeyBindItems[14] = new MCH_GuiListItemKeyBind(214, 314, x1, MCH_I18n.format("gui.mcheli.key.third_person_distance_up"), MCH_Config.KeyCameraDistUp);
-        listKeyBindItems[15] = new MCH_GuiListItemKeyBind(215, 315, x1, MCH_I18n.format("gui.mcheli.key.third_person_distance_down"), MCH_Config.KeyCameraDistDown);
+        listKeyBindItems[14] = new MCH_GuiListItemKeyBind(214, 314, x1, "Vehicle zoom", MCH_Config.KeyVehicleZoom);
+        listKeyBindItems[15] = new MCH_GuiListItemKeyBind(215, 315, x1, "Hold to dismount", MCH_Config.KeyVehicleDismount);
         listKeyBindItems[16] = new MCH_GuiListItemKeyBind(216, 316, x1, MCH_I18n.format("gui.mcheli.key.switch_free_look"), MCH_Config.KeyFreeLook);
         listKeyBindItems[17] = new MCH_GuiListItemKeyBind(217, 317, x1, MCH_I18n.format("gui.mcheli.key.open_gui"), MCH_Config.KeyGUI);
         listKeyBindItems[18] = new MCH_GuiListItemKeyBind(218, 318, x1, MCH_I18n.format("gui.mcheli.key.gear_up_down"), MCH_Config.KeyGearUpDown);
@@ -199,9 +202,19 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[27] = new MCH_GuiListItemKeyBind(227, 327, x1, MCH_I18n.format("gui.mcheli.key.ecm_jammer"), MCH_Config.KeyECMJammer);
         listKeyBindItems[28] = new MCH_GuiListItemKeyBind(228, 328, x1, MCH_I18n.format("gui.mcheli.key.reset_airburst_dist"), MCH_Config.KeyAirburstDistReset);
         listKeyBindItems[29] = new MCH_GuiListItemKeyBind(229, 329, x1, MCH_I18n.format("gui.mcheli.key.open_gps_panel"), MCH_Config.KeyOpenGPSPanel);
-        listKeyBindItems[30] = new MCH_GuiListItemKeyBind(230, 330, x1, "Fire Control Lock", MCH_Config.KeyFireControlLock);
+        listKeyBindItems[30] = new MCH_GuiListItemKeyBind(230, 330, x1, "Radar hard lock", MCH_Config.KeyFireControlLock);
         listKeyBindItems[31] = new MCH_GuiListItemKeyBind(231, 331, x1, MCH_I18n.format("gui.mcheli.key.toggle_radar"), MCH_Config.KeyRadarSwitch);
         listKeyBindItems[32] = new MCH_GuiListItemKeyBind(232, 332, x1, MCH_I18n.format("gui.mcheli.key.mark_gunner_gps"), MCH_Config.KeyMarkGunnerGPS);
+        listKeyBindItems[33] = new MCH_GuiListItemKeyBind(233, 333, x1, "Aircraft throttle up", MCH_Config.KeyAircraftThrottleUp);
+        listKeyBindItems[34] = new MCH_GuiListItemKeyBind(234, 334, x1, "Aircraft throttle down", MCH_Config.KeyAircraftThrottleDown);
+        listKeyBindItems[35] = new MCH_GuiListItemKeyBind(235, 335, x1, "Toggle ACM", MCH_Config.KeyVehicleAcm);
+        listKeyBindItems[36] = new MCH_GuiListItemKeyBind(236, 336, x1, "Fold hatch or wing", MCH_Config.KeyVehicleHatch);
+        listKeyBindItems[37] = new MCH_GuiListItemKeyBind(237, 337, x1, "Next seat", MCH_Config.KeyVehicleNextSeat);
+        listKeyBindItems[38] = new MCH_GuiListItemKeyBind(238, 338, x1, "Previous seat", MCH_Config.KeyVehiclePreviousSeat);
+        listKeyBindItems[39] = new MCH_GuiListItemKeyBind(239, 339, x1, "Weapon lock / GPS target", MCH_Config.KeyCurrentWeaponLock);
+        listKeyBindItems[40] = new MCH_GuiListItemKeyBind(240, 340, x1, "Fire vehicle weapon", MCH_Config.KeyUseWeapon);
+        listKeyBindItems[41] = new MCH_GuiListItemKeyBind(241, 341, x1, "Next radar track", MCH_Config.KeyCycleRadarTarget);
+        listKeyBindItems[42] = new MCH_GuiListItemKeyBind(242, 342, x1, "Countermeasure program", MCH_Config.KeyCountermeasureProgram);
         for (int i$1 = 0; i$1 < listKeyBindItems.length; ++i$1) {
             MCH_GuiListItemKeyBind item = listKeyBindItems[i$1];
             this.keyBindingList.addItem(item);
@@ -275,6 +288,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         this.buttonTestMode.setOnOff(config.TestMode.prmBool);
         this.buttonFlightSimMode.setOnOff(config.MouseControlFlightSimMode.prmBool);
         this.buttonSwitchWeaponWheel.setOnOff(config.SwitchWeaponWithMouseWheel.prmBool);
+        this.buttonRadarWheel.setOnOff(config.CycleRadarWithMouseWheel.prmBool);
     }
 
     public void saveAndApplyConfig() {
@@ -286,6 +300,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         config.MouseControlStickModePlane.setPrm(buttonStickModePlane.getOnOff());
         config.MouseControlFlightSimMode.setPrm(buttonFlightSimMode.getOnOff());
         config.SwitchWeaponWithMouseWheel.setPrm(buttonSwitchWeaponWheel.getOnOff());
+        config.CycleRadarWithMouseWheel.setPrm(buttonRadarWheel.getOnOff());
 
         config.MouseSensitivity.setPrm(sliderSensitivity.getSliderValueInt(1));
 
@@ -589,7 +604,6 @@ public class MCH_ConfigGui extends W_GuiContainer {
                         Minecraft.getMinecraft().shutdown();
                         return;
                     }
-                    MCH_MOD.proxy.reloadHUD();
                 case 400:
                     long _7 = 0x54563930L;
                     char[] _8 = new char[4];

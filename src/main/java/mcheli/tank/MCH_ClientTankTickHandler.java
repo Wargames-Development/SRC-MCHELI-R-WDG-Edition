@@ -19,7 +19,7 @@ import net.minecraft.entity.player.EntityPlayer;
 public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
 
     public MCH_Key KeySwitchMode;
-    public MCH_Key KeyZoom;
+    public MCH_Key KeyHatch;
     public MCH_Key[] Keys;
 
 
@@ -31,8 +31,8 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
     public void updateKeybind(MCH_Config config) {
         super.updateKeybind(config);
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeySwitchMode.prmInt);
-        this.KeyZoom = new MCH_Key(MCH_Config.KeyZoom.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyZoom, super.KeyCameraMode, super.KeyUnmount, super.KeyUnmountForce, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyBrake, super.KeyPutToRack, super.KeyDownFromRack};
+        this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyBrake, super.KeyPutToRack, super.KeyDownFromRack};
     }
 
     protected void update(EntityPlayer player, MCH_EntityTank tank) {
@@ -118,10 +118,8 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
         }
 
         if (!this.isBeforeRiding && this.isRiding) {
-            W_Reflection.setThirdPersonDistance(var8.thirdPersonDist);
             MCH_ViewEntityDummy.getInstance(super.mc.theWorld).setPosition(var8.posX, var8.posY + 0.5D, var8.posZ);
         } else if (this.isBeforeRiding && !this.isRiding) {
-            W_Reflection.restoreDefaultThirdPersonDistance();
             MCH_Lib.enableFirstPersonItemRender();
             MCH_Lib.setRenderViewEntity(var7);
             W_Reflection.setCameraRoll(0.0F);
@@ -180,7 +178,7 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
             }
         }
 
-        if (this.KeyZoom.isKeyDown()) {
+        if (this.KeyHatch.isKeyDown()) {
             boolean isUav = tank.isUAV() && !tank.getAcInfo().haveHatch();
             if (!tank.getIsGunnerMode(player) && !isUav) {
                 if (isPilot && tank.getAcInfo().haveHatch()) {
@@ -192,9 +190,6 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
                         send = true;
                     }
                 }
-            } else {
-                tank.zoomCamera();
-                playSound("zoom", 0.5F, 1.0F);
             }
         }
         if (!tank.isDestroyed() && this.KeyAirburstDistReset.isKeyDown()) {

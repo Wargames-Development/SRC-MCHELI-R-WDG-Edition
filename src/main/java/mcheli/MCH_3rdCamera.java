@@ -2,11 +2,8 @@ package mcheli;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import mcheli.aircraft.MCH_BoundingBox;
 import mcheli.aircraft.MCH_EntityAircraft;
-import mcheli.helicopter.MCH_EntityHeli;
-import mcheli.plane.MCP_EntityPlane;
-import mcheli.tank.MCH_EntityTank;
-import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.vector.Quaternion;
 import mcheli.wrapper.W_Reflection;
 import net.minecraft.client.Minecraft;
@@ -31,6 +28,7 @@ public class MCH_3rdCamera extends EntityLivingBase {
     private final Quaternion target = new Quaternion();
     private final Quaternion vehicleRotation = new Quaternion();
     private final double pivotHeight;
+    private final double pivotLength;
     private double pivotX;
     private double pivotY;
     private double pivotZ;
@@ -45,7 +43,9 @@ public class MCH_3rdCamera extends EntityLivingBase {
     public MCH_3rdCamera(World world, MCH_EntityAircraft aircraft, EntityPlayer player) {
         super(world);
         entity = aircraft;
-        pivotHeight = getPivotHeight(aircraft);
+        Bounds bounds = new Bounds(aircraft);
+        pivotHeight = bounds.top + Math.min(3.0D, bounds.span() * 0.10D);
+        pivotLength = (bounds.front + bounds.back) * 0.5D;
         setSize(0.0F, 0.0F);
         // With this offset, vanilla places the eye at the entity origin.
         yOffset = VANILLA_EYE_OFFSET;
@@ -137,9 +137,9 @@ public class MCH_3rdCamera extends EntityLivingBase {
         double dz = entity.posZ - entity.lastTickPosZ;
         float positionFraction = dx * dx + dy * dy + dz * dz > HARD_SNAP_DISTANCE_SQ ? 1.0F : partialTicks;
         double x = vehicleRotation.x, y = vehicleRotation.y, z = vehicleRotation.z, w = vehicleRotation.w;
-        pivotX = entity.lastTickPosX + dx * positionFraction + 2.0D * (x * y - z * w) * pivotHeight;
-        pivotY = entity.lastTickPosY + dy * positionFraction + (1.0D - 2.0D * (x * x + z * z)) * pivotHeight;
-        pivotZ = entity.lastTickPosZ + dz * positionFraction + 2.0D * (y * z + x * w) * pivotHeight;
+        pivotX = entity.lastTickPosX + dx * positionFraction + 2.0D * (x * y - z * w) * pivotHeight + 2.0D * (x * z + y * w) * pivotLength;
+        pivotY = entity.lastTickPosY + dy * positionFraction + (1.0D - 2.0D * (x * x + z * z)) * pivotHeight + 2.0D * (y * z - x * w) * pivotLength;
+        pivotZ = entity.lastTickPosZ + dz * positionFraction + 2.0D * (y * z + x * w) * pivotHeight + (1.0D - 2.0D * (x * x + y * y)) * pivotLength;
     }
 
     private Vec3 clipEye(Vec3 backward, double distance) {
@@ -200,19 +200,32 @@ public class MCH_3rdCamera extends EntityLivingBase {
         return MathHelper.clamp_float(player.rotationPitch + 2.0F, -89.9F, 89.9F);
     }
 
-    private static double getPivotHeight(MCH_EntityAircraft entity) {
-        if (entity instanceof MCP_EntityPlane) {
-            return 10.0D;
-        } else if (entity instanceof MCH_EntityHeli) {
-            return 5.0D;
-        } else if (entity instanceof MCH_EntityTank) {
-            return 4.0D;
-        } else if (entity instanceof MCH_EntityVehicle) {
-            return 2.0D;
-        }
-        return 0.0D;
+    static float defaultDistance(MCH_EntityAircraft aircraft) {
+        return MathHelper.clamp_float((float) (3.0D + new Bounds(aircraft).span() * 0.85D), 4.0F, 80.0F);
     }
 
+    private static final class Bounds {
+        double left, right, back, front, top;
+
+        Bounds(MCH_EntityAircraft aircraft) {
+            right = front = aircraft.width * 0.5D;
+            left = back = -right;
+            top = aircraft.height;
+            if (aircraft.getAcInfo() == null) return;
+            for (Object value : aircraft.getAcInfo().extraBoundingBox) {
+                MCH_BoundingBox box = (MCH_BoundingBox) value;
+                left = Math.min(left, box.offsetX - box.halfWidth);
+                right = Math.max(right, box.offsetX + box.halfWidth);
+                back = Math.min(back, box.offsetZ - box.halfDepth);
+                front = Math.max(front, box.offsetZ + box.halfDepth);
+                top = Math.max(top, box.offsetY + box.halfHeight);
+            }
+        }
+
+        double span() {
+            return Math.max(top, Math.max(right - left, front - back));
+        }
+    }
     @Override
     public ItemStack getHeldItem() {
         return null;

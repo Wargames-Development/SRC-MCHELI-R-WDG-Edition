@@ -26,7 +26,7 @@ public class MCH_VehiclePacketHandler {
                         vehicle.switchCameraMode(player, pc.switchCameraMode - 1);
                     }
 
-                    if (pc.switchWeapon >= 0) {
+                    if (vehicle.canSelectWeapon(player, pc.switchWeapon)) {
                         vehicle.switchWeapon(player, pc.switchWeapon);
                     }
 

@@ -316,7 +316,6 @@ public class MCH_MOD {
         creativeTabsGunner = new MCH_CreativeTabs("MCH-Reforged Gunners");
         W_ItemList.init();
         config = proxy.loadConfig("config/mcheli.cfg");
-        proxy.loadHUD(sourcePath + "/assets/" + "mcheli" + "/hud");
         MCH_WeaponInfoManager.load(sourcePath + "/assets/" + "mcheli" + "/weapons");
         MCH_HeliInfoManager.getInstance().load(sourcePath + "/assets/" + "mcheli" + "/", "helicopters");
         MCP_PlaneInfoManager.getInstance().load(sourcePath + "/assets/" + "mcheli" + "/", "planes");

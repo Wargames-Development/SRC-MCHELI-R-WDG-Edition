@@ -67,7 +67,7 @@ public class MCP_PlanePacketHandler {
                         plane.switchCameraMode(player, pc.switchCameraMode - 1);
                     }
 
-                    if (pc.switchWeapon >= 0) {
+                    if (plane.canSelectWeapon(player, pc.switchWeapon)) {
                         plane.switchWeapon(player, pc.switchWeapon);
                     }
 

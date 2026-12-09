@@ -47,10 +47,6 @@ public class MCH_HeliInfo extends MCH_AircraftInfo {
         return this.item;
     }
 
-    public String getDefaultHudName(int seatId) {
-        return seatId <= 0 ? "heli" : (seatId == 1 ? "heli_gnr" : "gunner");
-    }
-
     public void loadItemData(String item, String data) {
         super.loadItemData(item, data);
         if (item.compareTo("enablefoldblade") == 0) {

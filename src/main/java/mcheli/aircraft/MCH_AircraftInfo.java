@@ -5,8 +5,7 @@ import mcheli.MCH_Config;
 import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
 import mcheli.MCH_ThermalProfiles;
-import mcheli.hud.MCH_Hud;
-import mcheli.hud.MCH_HudManager;
+import mcheli.hud.VehicleHudProfile;
 import mcheli.weapon.MCH_WeaponInfoManager;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -68,8 +67,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
     public List weaponSetList;
     public List seatList;
     public List exclusionSeatList;
-    public List hudList;
-    public MCH_Hud hudTvMissile;
+    public VehicleHudProfile hudProfile;
     public float damageFactor;
     public float submergedDamageHeight;
     public boolean regeneration;
@@ -451,8 +449,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         this.weaponSetList = new ArrayList();
         this.seatList = new ArrayList();
         this.exclusionSeatList = new ArrayList();
-        this.hudList = new ArrayList();
-        this.hudTvMissile = null;
+        this.hudProfile = VehicleHudProfile.forVehicle(this.name);
         this.bodyHeight = 0.7F;
         this.bodyWidth = 2.0F;
         this.isFloat = false;
@@ -668,8 +665,6 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         return this.landingGear.size() > 0;
     }
 
-    public abstract String getDefaultHudName(int var1);
-
     private int parseRewardValueOrFallback(String value, int fallback, String keyName) {
         try {
             int parsed = Integer.parseInt(value.trim());
@@ -771,16 +766,6 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
             throw new Exception();
         } else {
             int var10;
-            if (this.getNumHud() < this.getNumSeat()) {
-                for (var10 = this.getNumHud(); var10 < this.getNumSeat(); ++var10) {
-                    this.hudList.add(MCH_HudManager.get(this.getDefaultHudName(var10)));
-                }
-            }
-
-            if (this.getNumSeat() == 1 && this.getNumHud() == 1) {
-                this.hudList.add(MCH_HudManager.get(this.getDefaultHudName(1)));
-            }
-
             Iterator var11 = this.entityRackList.iterator();
 
             while (var11.hasNext()) {
@@ -789,9 +774,6 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
             }
 
             this.entityRackList.clear();
-            if (this.hudTvMissile == null) {
-                this.hudTvMissile = MCH_HudManager.get("tv_missile");
-            }
 
             if (this.textureNameList.size() < 1) {
                 throw new Exception();
@@ -870,10 +852,6 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
 
     public int getNumRack() {
         return this.entityRackNum;
-    }
-
-    public int getNumHud() {
-        return this.hudList.size();
     }
 
     public float getMaxSpeed() {
@@ -1250,21 +1228,8 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
 
                                                 this.exclusionSeatList.add(var27);
                                             }
-                                        } else if (MCH_MOD.proxy.isRemote() && item.equalsIgnoreCase("HUD")) {
-                                            this.hudList.clear();
-                                            s = data.split("\\s*,\\s*");
-                                            var17 = s;
-                                            c = s.length;
-
-                                            for (var22 = 0; var22 < c; ++var22) {
-                                                String var43 = var17[var22];
-                                                MCH_Hud var38 = MCH_HudManager.get(var43);
-                                                if (var38 == null) {
-                                                    var38 = MCH_Hud.NoDisp;
-                                                }
-
-                                                this.hudList.add(var38);
-                                            }
+                                        } else if (item.equalsIgnoreCase("HudProfile")) {
+                                            this.hudProfile = VehicleHudProfile.parse(data, this.name);
                                         } else if (item.compareTo("enablenightvision") == 0) {
                                             this.isEnableNightVision = this.toBool(data);
                                         } else if (item.compareTo("enableentityradar") == 0) {
@@ -1969,7 +1934,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         this.canopyList.clear();
         this.flare = new MCH_AircraftInfo.Flare();
         this.hatchList.clear();
-        this.hudList.clear();
+        this.hudProfile = VehicleHudProfile.forVehicle(this.name);
         this.landingGear.clear();
         this.particleSplashs.clear();
         this.searchLights.clear();

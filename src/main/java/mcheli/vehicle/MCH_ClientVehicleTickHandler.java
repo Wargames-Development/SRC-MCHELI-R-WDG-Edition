@@ -19,7 +19,7 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
 
     public MCH_Key KeySwitchMode;
     public MCH_Key KeySwitchHovering;
-    public MCH_Key KeyZoom;
+    public MCH_Key KeyHatch;
     public MCH_Key KeyExtra;
     public MCH_Key[] Keys;
 
@@ -33,9 +33,9 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
         super.updateKeybind(config);
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeySwitchMode.prmInt);
         this.KeySwitchHovering = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
-        this.KeyZoom = new MCH_Key(MCH_Config.KeyZoom.prmInt);
+        this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
         this.KeyExtra = new MCH_Key(MCH_Config.KeyExtra.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyZoom, super.KeyCameraMode, super.KeyUnmount, super.KeyUnmountForce, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, this.KeyExtra, super.KeyGUI};
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, this.KeyExtra, super.KeyGUI};
     }
 
     protected void update(EntityPlayer player, MCH_EntityVehicle vehicle, MCH_VehicleInfo info) {
@@ -92,9 +92,7 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
         }
 
         if (!this.isBeforeRiding && this.isRiding) {
-            W_Reflection.setThirdPersonDistance(var7.thirdPersonDist);
         } else if (this.isBeforeRiding && !this.isRiding) {
-            W_Reflection.restoreDefaultThirdPersonDistance();
             MCH_Lib.enableFirstPersonItemRender();
             MCH_Lib.setRenderViewEntity(var6);
         }
@@ -123,11 +121,8 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
             ;
         }
 
-        if (this.KeyZoom.isKeyDown()) {
-            if (vehicle.canZoom()) {
-                vehicle.zoomCamera();
-                playSound("zoom", 0.5F, 1.0F);
-            } else if (vehicle.getAcInfo().haveHatch()) {
+        if (this.KeyHatch.isKeyDown()) {
+            if (isPilot && vehicle.getAcInfo().haveHatch()) {
                 if (vehicle.canFoldHatch()) {
                     pc.switchHatch = 2;
                     send = true;

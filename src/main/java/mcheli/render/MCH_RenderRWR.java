@@ -74,7 +74,9 @@ public class MCH_RenderRWR {
     private static final int RADAR_UI_COLOR_GREEN = 0x00FF00;
     private static final double PLANE_UI_BASE_WIDTH = 960.0D;
     private static final double PLANE_UI_BASE_HEIGHT = 500.0D;
-    private static final double PLANE_COMPACT_AZIMUTH_DOWN_OFFSET = 24.0D;
+    private static final int RADAR_TITLE_Y = 4;
+    private static final int RADAR_RANGE_GAP = 11;
+    private static final int RADAR_SWEEP_GAP = 14;
     private static final int _RWR_SIZE = 180;
     private static final int _RWR_CENTER_X = 100;
     private static final int _RWR_CENTER_Y = 280;
@@ -200,6 +202,14 @@ public class MCH_RenderRWR {
 
             double sx = sc.getScaledHeight() * (RWR_CENTER_X / SCREEN_HEIGHT_ADAPT_CONSTANT);
             double sy = sc.getScaledHeight() * (RWR_CENTER_Y / SCREEN_HEIGHT_ADAPT_CONSTANT);
+            if ((ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli) && !ac.getAcInfo().isFloat) {
+                // Keep the ring above the flight gauges, including their labels at compact HUD widths.
+                double halfSize = sc.getScaledHeight() * RWR_SIZE / SCREEN_HEIGHT_ADAPT_CONSTANT * 0.5D;
+                double gaugeClearance = sc.getScaledHeight() - 110.0D;
+                sy = Math.min(sc.getScaledHeight() * 0.66D, gaugeClearance - halfSize * 0.62D);
+                RWR_SIZE = Math.min(RWR_SIZE, (int) ((gaugeClearance - sy) * 2.0D
+                    * SCREEN_HEIGHT_ADAPT_CONSTANT / sc.getScaledHeight()));
+            }
             drawRWRCircle(sx, sy, sc, rwr, RWR_SIZE);
             if(ac.jammingTick > 0) {
                 drawRWRCircle(sx, sy, sc, RWR_jammed, RWR_SIZE);
@@ -825,7 +835,6 @@ public class MCH_RenderRWR {
         int panelCenterY = _RWR_CENTER_Y;
         int radarUiColor = RADAR_UI_COLOR_AMBER;
         boolean planeAdaptiveLayout = false;
-        double planeAdaptiveScale = 1.0D;
 
         if (ac instanceof MCP_EntityPlane) {
             if (ac.getAcInfo().isFloat) {
@@ -836,7 +845,6 @@ public class MCH_RenderRWR {
                 // Fixed-wing radar panel anchor (reference resolution 960x500), then adapt to current width/height.
                 panelSize = 168;
                 panelCenterX = 760;
-                panelCenterY = 140;
                 planeAdaptiveLayout = true;
                 radarUiColor = RADAR_UI_COLOR_GREEN;
             }
@@ -844,7 +852,6 @@ public class MCH_RenderRWR {
             // Helicopter uses the same radar panel style/layout as fixed-wing.
             panelSize = 168;
             panelCenterX = 760;
-            panelCenterY = 140;
             planeAdaptiveLayout = true;
             radarUiColor = RADAR_UI_COLOR_GREEN;
         } else if (ac instanceof MCH_EntityVehicle) {
@@ -864,11 +871,10 @@ public class MCH_RenderRWR {
         double radius;
         if (planeAdaptiveLayout) {
             sx = sc.getScaledWidth_double() * (panelCenterX / PLANE_UI_BASE_WIDTH);
-            sy = sc.getScaledHeight_double() * (panelCenterY / PLANE_UI_BASE_HEIGHT);
+            sy = RADAR_TITLE_Y + RADAR_RANGE_GAP + RADAR_SWEEP_GAP;
             double sw = sc.getScaledWidth_double() / PLANE_UI_BASE_WIDTH;
             double sh = sc.getScaledHeight_double() / PLANE_UI_BASE_HEIGHT;
             double scale = Math.min(sw, sh);
-            planeAdaptiveScale = scale;
             radius = panelSize * scale * 0.5D;
         } else {
             sx = sc.getScaledHeight() * (panelCenterX / SCREEN_HEIGHT_ADAPT_CONSTANT);
@@ -897,10 +903,8 @@ public class MCH_RenderRWR {
         String elevationCoverage = ac.getAcInfo().radarElevationCoverage;
         String searchType = normalizeRadarSearchType(ac.getAcInfo().radarSearchType);
         boolean followTurretYaw = (ac instanceof MCH_EntityTank) && ac.getAcInfo().radarFollowTurretYaw;
-        double adjustedCy = computeRadarPanelCenterY(sy, radius, scanAngleDeg, elevationDeg, elevationRef, elevationCoverage);
-        if (planeAdaptiveLayout && scanAngleDeg > 0.0F && scanAngleDeg < 270.0F) {
-            adjustedCy += PLANE_COMPACT_AZIMUTH_DOWN_OFFSET * planeAdaptiveScale;
-        }
+        double adjustedCy = planeAdaptiveLayout ? sy + radius
+            : computeRadarPanelCenterY(sy, radius, scanAngleDeg, elevationDeg, elevationRef, elevationCoverage);
         // Keep radar UI orientation fixed on screen; do not rotate with aircraft attitude.
         double axisDeg = -90.0D;
         int scanTick = Math.max(1, ac.getAcInfo().radarScanTick);
@@ -1044,11 +1048,11 @@ public class MCH_RenderRWR {
         int halfAz = clampedAz >= 359.9F ? 180 : Math.round(clampedAz * 0.5F);
         int maxDistInt = (int)Math.round(maxDistance);
         String modeText = "RADAR " + (modeLabel == null ? "SRC" : modeLabel);
-        int modeY = (int)Math.round(cy - radius - 24.0D);
+        int modeY = RADAR_TITLE_Y;
         drawRadarText(mc, sc, modeText, cx, modeY, color, true, 1.00F);
 
         String top = String.format(Locale.ROOT, "-%d%s   %dm   %d%s", halfAz, degUnit, maxDistInt, halfAz, degUnit);
-        int topY = (int)Math.round(cy - radius - 14.0D);
+        int topY = Math.max(modeY + RADAR_RANGE_GAP, (int)Math.round(cy - radius - RADAR_SWEEP_GAP));
         drawRadarText(mc, sc, top, cx, topY, color, true, 1.00F);
 
         // Intentionally hide elevation labels on radar panel for cleaner HUD.
@@ -2860,6 +2864,11 @@ public class MCH_RenderRWR {
             return 0;
         }
         radarSelectKeyPrevDown = true;
+        return cycleRadarSelection(player, ac, 1, false);
+    }
+
+    public static int cycleRadarSelection(EntityPlayer player, MCH_EntityAircraft ac, int steps, boolean wheel) {
+        if (steps == 0) return 0;
         if (player == null || ac == null || ac.getAcInfo() == null || !ac.getAcInfo().enableRadar || !ac.isRadarEnabledRuntime()) {
             return 2;
         }
@@ -2867,38 +2876,40 @@ public class MCH_RenderRWR {
         long t = ac.worldObj.getTotalWorldTime();
         RadarTrackState state = getOrCreateRadarTrackState(aircraftId);
         tickRadarTrackState(state, t);
+        int selectionFrom = state.selectedTargetId;
         if (state.trackingTargetId > 0) {
+            selectionFrom = state.trackingTargetId;
             if (MCH_RadarDebug.isEnabled()) {
-                MCH_RadarDebug.trace(ac.worldObj, ac, "select acId=%d target=%d reason=MANUAL_UNLOCK_BY_CAP", aircraftId, state.trackingTargetId);
+                MCH_RadarDebug.trace(ac.worldObj, ac, "select acId=%d target=%d reason=MANUAL_UNLOCK_FOR_SELECTION", aircraftId, state.trackingTargetId);
             }
             setTrackingTarget(ac, aircraftId, state, -1);
-            state.lastTrackToggleTick = t;
-            return -1;
+            state.lastTrackToggleTick = wheel ? -1L : t;
+            if (!wheel) return -1;
         }
         Map<Integer, RadarContact> cache = radarContactCache.get(aircraftId);
         if (cache == null || cache.isEmpty()) {
             state.selectedTargetId = -1;
             return 2;
         }
-        List<ContactCandidate> candidates = getSelectableCandidates(ac, player, cache, state);
+        List<ContactCandidate> candidates = getSelectableCandidates(ac, player, cache, wheel ? null : state);
         if (candidates.isEmpty()) {
             state.selectedTargetId = -1;
             return 2;
         }
-        int nextId = candidates.get(0).entityId;
-        if (state.selectedTargetId > 0) {
+        int nextId = candidates.get(Math.floorMod(steps > 0 ? steps - 1 : steps, candidates.size())).entityId;
+        if (selectionFrom > 0) {
             int currentIdx = -1;
             for (int i = 0; i < candidates.size(); i++) {
-                if (candidates.get(i).entityId == state.selectedTargetId) {
+                if (candidates.get(i).entityId == selectionFrom) {
                     currentIdx = i;
                     break;
                 }
             }
             if (currentIdx >= 0) {
-                nextId = candidates.get((currentIdx + 1) % candidates.size()).entityId;
+                nextId = candidates.get(Math.floorMod(currentIdx + steps, candidates.size())).entityId;
             }
         }
-        if (state.selectedTargetId > 0 && state.selectedTargetId != nextId) {
+        if (!wheel && state.selectedTargetId > 0 && state.selectedTargetId != nextId) {
             state.lastManualDroppedTargetId = state.selectedTargetId;
             state.manualDropCooldownTick = Math.max(0, ac.getAcInfo().radarRetargetCooldownTick);
         }
@@ -3726,7 +3737,7 @@ public class MCH_RenderRWR {
             if (info == null) {
                 continue;
             }
-            // CAPSLOCK cycles vehicle targets; missiles remain in the radar display cache.
+            // Vehicle tracks participate in manual selection; missile contacts remain in the display.
             if (isMissileClassName(info.entityClassName)) {
                 continue;
             }
@@ -3750,7 +3761,8 @@ public class MCH_RenderRWR {
         Collections.sort(result, new Comparator<ContactCandidate>() {
             @Override
             public int compare(ContactCandidate a, ContactCandidate b) {
-                return Double.compare(a.score, b.score);
+                int rank = Double.compare(a.score, b.score);
+                return rank != 0 ? rank : Integer.compare(a.entityId, b.entityId);
             }
         });
         return result;

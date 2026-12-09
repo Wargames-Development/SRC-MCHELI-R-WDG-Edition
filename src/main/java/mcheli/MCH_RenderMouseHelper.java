@@ -23,6 +23,16 @@ final class MCH_RenderMouseHelper extends MouseHelper {
         return (float) ((gain / Math.cbrt(zoom) - 0.2D) / 0.6D);
     }
 
+    static void unrollFreelook(float mouseX, float mouseY, float cameraRoll, boolean frontView, float[] angles) {
+        double angle = Math.toRadians(cameraRoll);
+        float cos = (float) Math.cos(angle);
+        float sin = (float) Math.sin(angle);
+        // Entity angles act on the unbanked camera axes. Undo vanilla's view-space Z rotation.
+        angles[0] = mouseX * cos + mouseY * sin;
+        float pitch = mouseY * cos - mouseX * sin;
+        angles[1] = frontView ? -pitch : pitch;
+    }
+
     @Override
     public void mouseXYChange() {
         // Do not drain LWJGL: movement arriving during rendering belongs to the next frame.

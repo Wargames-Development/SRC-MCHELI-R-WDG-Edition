@@ -1,0 +1,461 @@
+package mcheli.hud;
+
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import mcheli.MCH_Config;
+import mcheli.MCH_CountermeasureProgram;
+import mcheli.MCH_KeyName;
+import mcheli.aircraft.MCH_AircraftCommonGui;
+import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.helicopter.MCH_EntityHeli;
+import mcheli.plane.MCP_EntityPlane;
+import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponSet;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.MathHelper;
+import org.lwjgl.opengl.GL11;
+
+@SideOnly(Side.CLIENT)
+public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
+    private static final int GREEN = 0xff00ff00;
+    private static final int WARNING = 0xffffcf75;
+    private static final int UNREADY = 0xffff827b;
+    private static final int PANEL = 0xb419272e;
+    private static final int MARGIN = 8;
+    private static final int ROW = 11;
+    private static final int RING_STEPS = 48;
+    private static final float[] RING_X = new float[RING_STEPS + 1];
+    private static final float[] RING_Y = new float[RING_STEPS + 1];
+    private static final String[] HEADINGS = new String[360];
+    private static final String[] PERCENTAGES = new String[101];
+    private static final String[] DIRECTIONS = {"N", "E", "S", "W"};
+
+    static {
+        for (int i = 0; i <= RING_STEPS; i++) {
+            double angle = i * 2.0 * Math.PI / RING_STEPS;
+            RING_X[i] = (float) Math.sin(angle);
+            RING_Y[i] = (float) -Math.cos(angle);
+        }
+        for (int i = 0; i < HEADINGS.length; i++) {
+            HEADINGS[i] = (i < 10 ? "00" : i < 100 ? "0" : "") + i;
+        }
+        for (int i = 0; i < PERCENTAGES.length; i++) PERCENTAGES[i] = i + "%";
+    }
+
+    private static final String[] PITCH_LABELS = {"0", "10", "20", "30", "40", "50", "60", "70", "80", "90"};
+    private String speedReadout, altitudeReadout;
+    private final int[] weaponSlots = new int[9];
+    private final String[] slotNumbers = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    private final String[] slotAmmo = new String[9];
+    private String[] crew = new String[0];
+    private int seat, percent, crewFirst, crewCount, slotCount, slotWidth;
+    private int dataTick = Integer.MIN_VALUE;
+    private MCH_EntityAircraft lastAircraft;
+    private EntityPlayer lastPlayer;
+    private String weaponName, instruments, flightState;
+    private int throttle, fuel;
+    private boolean flying, hasFuel, hasGear;
+    private String zoomHint, contextHint, exitHint, reloadHint;
+    private final String[] systems = new String[7];
+    private final int[] systemColors = new int[7];
+    private int systemCount;
+    private final Tessellator mesh = Tessellator.instance;
+
+    public MCH_VehicleHud(Minecraft mc) {
+        super(mc);
+    }
+
+    @Override
+    public boolean isDrawGui(EntityPlayer player) {
+        return MCH_EntityAircraft.getAircraft_RiddenOrControl(player) != null;
+    }
+
+    @Override
+    public void drawGui(EntityPlayer player, boolean thirdPerson) {
+        MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
+        if (aircraft == null || aircraft.getAcInfo() == null) return;
+        long total = HudProfiler.begin("mchr.hud.vehicle");
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LINE_BIT);
+        try {
+            GL11.glLineWidth(scaleFactor);
+            boolean missileView = !thirdPerson && aircraft.isMissileCameraMode(player) && aircraft.getTVMissile() != null;
+            if (!thirdPerson && aircraft.getCameraMode(player) == 1) drawNightVisionNoise();
+            if (missileView) drawTvMissileNoise(aircraft, aircraft.getTVMissile());
+            if (thirdPerson && !MCH_Config.DisplayHUDThirdPerson.prmBool) {
+                drawHitBullet(aircraft, 0, aircraft.getSeatIdByEntity(player));
+                return;
+            }
+
+            boolean fighter = aircraft.getAcInfo().hudProfile == VehicleHudProfile.MODERN_FIGHTER;
+            boolean gunner = aircraft.getIsGunnerMode(player);
+            if (aircraft != lastAircraft || player != lastPlayer || player.ticksExisted != dataTick) {
+                long data = HudProfiler.begin("mchr.hud.data");
+                try {
+                    sample(aircraft, player, fighter, gunner);
+                } finally {
+                    HudProfiler.end(data);
+                }
+            }
+            boolean flightHud = fighter && !gunner && seat == 0 && !missileView;
+            int activeId = aircraft.getCurrentWeaponID(player);
+            MCH_WeaponInfo weapon = activeId >= 0 ? aircraft.getWeaponInfoById(activeId) : null;
+            boolean reticle = !aircraft.isDestroyed() && (missileView || weapon != null)
+                && mc.gameSettings.thirdPersonView != 2;
+            float heading = (!flightHud && (thirdPerson || gunner)
+                ? player.prevRotationYaw + MathHelper.wrapAngleTo180_float(player.rotationYaw - player.prevRotationYaw) * smoothCamPartialTicks
+                : aircraft.calcRotYaw(smoothCamPartialTicks)) + 180.0F;
+            heading = (heading % 360 + 360) % 360;
+            slotWidth = Math.min(27, Math.max(17, (width - 16) / Math.max(1, slotCount)));
+            long geometry = HudProfiler.begin("mchr.hud.geometry");
+            try {
+                drawGeometry(aircraft, heading, reticle, weapon, flightHud,
+                    gunner || missileView, thirdPerson, activeId);
+            } finally {
+                HudProfiler.end(geometry);
+            }
+            long labels = HudProfiler.begin("mchr.hud.labels");
+            try {
+                drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud);
+            } finally {
+                HudProfiler.end(labels);
+            }
+            drawHitBullet(aircraft, 0, seat);
+        } finally {
+            GL11.glPopAttrib();
+            HudProfiler.end(total);
+        }
+    }
+
+    private void sample(MCH_EntityAircraft ac, EntityPlayer player, boolean fighter, boolean gunner) {
+        lastAircraft = ac;
+        lastPlayer = player;
+        dataTick = player.ticksExisted;
+        seat = ac.getSeatIdByEntity(player);
+        percent = MathHelper.clamp_int(Math.round(100.0F * ac.getHP() / Math.max(1, ac.getMaxHP())), 0, 100);
+        int seats = ac.getAcInfo().getNumSeat();
+        crewCount = seats > 1 ? Math.min(Math.max(1, (height - 120) / ROW), seats) : 0;
+        if (crew.length < crewCount) crew = new String[crewCount];
+        crewFirst = MathHelper.clamp_int(seat - crewCount + 1, 0, Math.max(0, seats - crewCount));
+        for (int i = 0; i < crewCount; i++) {
+            Entity occupant = ac.getEntityBySeatId(crewFirst + i);
+            crew[i] = (crewFirst + i + 1) + "  " + (occupant == null ? "Empty" : occupant.getCommandSenderName());
+        }
+
+        slotCount = ac.getWeaponBarSlots(player, weaponSlots);
+        for (int i = 0; i < slotCount; i++) {
+            MCH_WeaponSet set = ac.getWeapon(weaponSlots[i]);
+            slotAmmo[i] = set.getAllAmmoNum() <= 0 ? "-" : Integer.toString(set.getAmmoNum());
+        }
+        MCH_WeaponSet selected = ac.getCurrentWeapon(player);
+        MCH_WeaponInfo selectedInfo = ac.getCurrentWeaponID(player) >= 0 && selected != null ? selected.getInfo() : null;
+        weaponName = selectedInfo == null ? null : selected.getCurrentWeapon().getInfo().displayName;
+
+        flying = ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli;
+        int speed = (int) Math.round(Math.hypot(ac.posX - ac.prevPosX, ac.posZ - ac.prevPosZ) * 20.0);
+        speedReadout = Integer.toString(speed);
+        altitudeReadout = Long.toString(Math.round(ac.posY));
+        instruments = flying ? speed + " m/s   ALT " + Math.round(ac.posY) + " m" : speed + " m/s";
+        throttle = MathHelper.clamp_int((int) Math.round(ac.getCurrentThrottle() * 100.0), 0, 100);
+        fuel = MathHelper.clamp_int(Math.round(ac.getFuelP() * 100.0F), 0, 100);
+        hasFuel = ac.getMaxFuel() > 0;
+        hasGear = ac.getAcInfo().haveLandingGear();
+        flightState = "THR " + PERCENTAGES[throttle]
+            + (ac.getMaxFuel() > 0 ? "   FUEL " + PERCENTAGES[fuel] : "");
+
+        systemCount = 0;
+        if (MCH_CountermeasureProgram.supports(ac)) {
+            system("Program", MCH_Config.KeyCountermeasureProgram.prmInt, true, MCH_CountermeasureProgram.label());
+        }
+        if (ac.haveFlare()) system("Flare", MCH_Config.KeyFlare.prmInt, ac.canUseFlare(),
+            count(ac.getRemainingFlarePairs(), ac.getFlareCapacity()) + autoSuffix(MCH_CountermeasureProgram.FLARE));
+        if (ac.haveChaff()) system("Chaff", MCH_Config.KeyChaff.prmInt, ac.canUseChaff(),
+            count(ac.getRemainingChaffPairs(), ac.getChaffCapacity()) + autoSuffix(MCH_CountermeasureProgram.CHAFF));
+        if (ac.haveECMJammer()) system("ECM", MCH_Config.KeyECMJammer.prmInt, ac.canUseECMJammer(), cooldown(ac.ecmJammer.tick));
+        if (ac.haveMaintenance()) system("Maintenance", MCH_Config.KeyMaintenance.prmInt, ac.canUseMaintenance(), cooldown(ac.maintenance.tick));
+        if (ac.haveAPS()) {
+            String rounds = ac.getAPSShotCapacity() > 0 ? count(ac.aps.remainingShots, ac.getAPSShotCapacity()) : null;
+            system("APS", MCH_Config.KeyAPS.prmInt, ac.canUseAPS(), rounds);
+        }
+        zoomHint = MCH_KeyName.getDescOrName(MCH_Config.KeyVehicleZoom.prmInt);
+        int dismountKey = MCH_Config.KeyVehicleDismount.prmInt;
+        String dismountKeyName = dismountKey == org.lwjgl.input.Keyboard.KEY_LMENU ? "Left Alt"
+            : dismountKey == org.lwjgl.input.Keyboard.KEY_RMENU ? "Right Alt" : MCH_KeyName.getDescOrName(dismountKey);
+        exitHint = dismountKey == 0 ? "Bind dismount in MCHR controls" : "Hold " + dismountKeyName + " to dismount";
+        reloadHint = MCH_KeyName.getDescOrName(MCH_Config.KeyGUI.prmInt) + " Reload";
+        contextHint = MCH_Config.CycleRadarWithMouseWheel.prmBool && selectedInfo != null && selectedInfo.isGPSMissile
+            ? "Wheel GPS waypoints" : gunner ? MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " GPS / Ctrl + " + MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " Team GPS"
+            : ac.getAcInfo().enableRadar ? (MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel Tracks / " : "") + MCH_KeyName.getDescOrName(MCH_Config.KeyFireControlLock.prmInt) + " Lock"
+            : null;
+    }
+
+    private static String count(int remaining, int capacity) {
+        return Math.max(0, remaining) + "/" + capacity;
+    }
+
+    private static String cooldown(int ticks) {
+        return ticks > 0 ? (ticks + 19) / 20 + "s" : null;
+    }
+
+    private static String autoSuffix(int channel) {
+        return MCH_CountermeasureProgram.isAutomatic(channel) ? " AUTO" : "";
+    }
+
+    private void system(String name, int key, boolean ready, String detail) {
+        String binding = key != 0 && !MCH_Config.HideKeybind.prmBool ? "[" + MCH_KeyName.getDescOrName(key) + "] " : "";
+        systems[systemCount] = binding + name + (detail == null ? "" : "  " + detail);
+        systemColors[systemCount++] = ready ? GREEN : UNREADY;
+    }
+    private int healthColor() {
+        return percent > 60 ? GREEN : percent > 25 ? WARNING : UNREADY;
+    }
+
+    private void drawGeometry(MCH_EntityAircraft ac, float heading, boolean reticle, MCH_WeaponInfo weapon,
+                              boolean flightLadder, boolean optic, boolean third, int active) {
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        mesh.startDrawingQuads();
+        if (!flightLadder) quad(centerX - 56, 5, centerX + 56, 27, PANEL);
+        if (flying) {
+            int top = gaugesTop();
+            gauge(MARGIN, top, throttle, false);
+            if (hasFuel) gauge(MARGIN + 29, top, fuel, true);
+            if (hasGear) {
+                float gear = gearExtension(ac);
+                gauge(MARGIN + (hasFuel ? 58 : 29), top, Math.round(100 * gear), false);
+                quad(MARGIN + (hasFuel ? 67 : 38), top + 44, MARGIN + (hasFuel ? 72 : 43), top + 49,
+                    gear >= 0.99F ? GREEN : gear <= 0.01F ? 0xff546067 : WARNING);
+            }
+        } else {
+            quad(MARGIN, instrumentTop(), MARGIN + 126, instrumentTop() + 26, PANEL);
+        }
+        int x = barLeft();
+        for (int i = 0; i < slotCount; i++, x += slotWidth) {
+            quad(x, height - 27, x + slotWidth - 2, height - 6, weaponSlots[i] == active ? 0xd82b4c28 : PANEL);
+            if (weaponSlots[i] == active) quad(x, height - 8, x + slotWidth - 2, height - 6, GREEN);
+        }
+        mesh.draw();
+        mesh.startDrawing(GL11.GL_LINES);
+        for (int i = 0; i < RING_STEPS; i++) {
+            line(27 + RING_X[i] * 18, 33 + RING_Y[i] * 18,
+                27 + RING_X[i + 1] * 18, 33 + RING_Y[i + 1] * 18,
+                i < Math.round(percent * RING_STEPS / 100.0F) ? healthColor() : 0xd03b565e);
+        }
+        int headingY = headingY(flightLadder);
+        float scale = flightLadder ? 1.7F : 1.2F;
+        for (int degrees = -40; degrees <= 40; degrees += 5) {
+            int tick = MathHelper.floor_float(heading / 5.0F) * 5 + degrees;
+            float tickX = centerX + (tick - heading) * scale;
+            line(tickX, headingY, tickX, headingY - (tick % 15 == 0 ? 7 : 3), GREEN);
+        }
+        line(centerX - 3, headingY + 5, centerX, headingY + 1, GREEN);
+        line(centerX, headingY + 1, centerX + 3, headingY + 5, GREEN);
+        if (flightLadder) {
+            float cx = mc.displayWidth / (2.0F * scaleFactor);
+            float cy = mc.displayHeight / (2.0F * scaleFactor);
+            flightBox(cx - flightReadoutOffset(), cy - 14);
+            flightBox(cx + flightReadoutOffset(), cy - 14);
+            pitchLadder(ac, cx, cy, false);
+        }
+        if (reticle) {
+            // Half-pixel coordinates keep opposite strokes symmetric in the scaled viewport.
+            float cx = mc.displayWidth / (2.0F * scaleFactor);
+            float cy = mc.displayHeight / (2.0F * scaleFactor);
+            WeaponHudProfile profile = weapon == null ? WeaponHudProfile.AUTO : weapon.hudProfile;
+            boolean scoped = profile == WeaponHudProfile.OPTIC || profile == WeaponHudProfile.AUTO && optic;
+            boolean guided = profile == WeaponHudProfile.GUIDED || profile == WeaponHudProfile.AUTO && weapon != null
+                && (weapon.type.endsWith("missile") || weapon.isGPSMissile);
+            int color = GREEN;
+            int gap = third && !flightLadder ? 4 : guided || scoped ? 9 : 5;
+            line(cx - gap - 5, cy, cx - gap, cy, color);
+            line(cx + gap, cy, cx + gap + 5, cy, color);
+            line(cx, cy + gap, cx, cy + gap + 5, color);
+            if (!flightLadder || scoped) line(cx, cy - gap - 5, cx, cy - gap, color);
+            line(cx - 1, cy, cx + 1, cy, color);
+
+        }
+        mesh.draw();
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+    }
+
+    private int headingY(boolean flightHud) {
+        return flightHud ? centerY - Math.min(65, height / 4) : 23;
+    }
+
+    private int flightReadoutOffset() {
+        return Math.min(84, width / 5);
+    }
+
+    private void flightBox(float x, float y) {
+        line(x - 13, y - 6, x + 13, y - 6, GREEN);
+        line(x + 13, y - 6, x + 13, y + 6, GREEN);
+        line(x + 13, y + 6, x - 13, y + 6, GREEN);
+        line(x - 13, y + 6, x - 13, y - 6, GREEN);
+    }
+
+    private void pitchLadder(MCH_EntityAircraft ac, float cx, float cy, boolean labels) {
+        float pitch = -ac.calcRotPitch(smoothCamPartialTicks);
+        float roll = ac.calcRotRoll(smoothCamPartialTicks) * (float) (Math.PI / 180);
+        float cos = MathHelper.cos(roll), sin = MathHelper.sin(roll);
+        int base = Math.round(pitch / 10.0F) * 10;
+        for (int angle = base - 10; angle <= base + 10; angle += 10) {
+            if (Math.abs(angle) > 90) continue;
+            float y = (pitch - angle) * 3.5F;
+            if (Math.abs(y) > 49.0F) continue;
+            for (int side = -1; side <= 1; side += 2) {
+                float inner = side * (angle == 0 ? 12 : 10);
+                float outer = side * (angle == 0 ? 59 : 38);
+                if (labels) {
+                    if (angle != 0) {
+                        float x = outer + side * 7;
+                        String label = (angle < 0 ? "-" : "") + PITCH_LABELS[Math.abs(angle) / 10];
+                        centered(label, Math.round(cx + x * cos - y * sin), Math.round(cy + x * sin + y * cos) - 4, GREEN);
+                    }
+                } else if (angle < 0) {
+                    for (int dash = 0; dash < 4; dash++) {
+                        float start = inner + side * dash * 8;
+                        pitchLine(cx, cy, cos, sin, start, y, start + side * 4, y);
+                    }
+                    pitchLine(cx, cy, cos, sin, outer, y, outer, y + 4);
+                } else {
+                    pitchLine(cx, cy, cos, sin, inner, y, outer, y);
+                    if (angle > 0) pitchLine(cx, cy, cos, sin, outer, y, outer, y - 4);
+                }
+            }
+        }
+    }
+
+    private void pitchLine(float cx, float cy, float cos, float sin, float x1, float y1, float x2, float y2) {
+        line(cx + x1 * cos - y1 * sin, cy + x1 * sin + y1 * cos,
+            cx + x2 * cos - y2 * sin, cy + x2 * sin + y2 * cos, GREEN);
+    }
+    private void drawLabels(MCH_EntityAircraft ac, float heading, int active, boolean thirdPerson, boolean missileView, boolean flightHud) {
+        centered(PERCENTAGES[percent], 27, 29, healthColor());
+        int headingY = headingY(flightHud);
+        centered(HEADINGS[Math.round(heading) % 360], centerX, headingY - 17, GREEN);
+        if (flightHud) {
+            for (int tick = MathHelper.floor_float(heading / 15.0F) * 15 - 30; tick <= heading + 40; tick += 15) {
+                if (Math.abs(tick - heading) < 10 || Math.abs(tick - heading) > 40) continue;
+                movingCompassLabel(HEADINGS[(tick + 360) % 360], centerX + (tick - heading) * 1.7F, headingY - 17);
+            }
+            centered(speedReadout, centerX - flightReadoutOffset(), centerY - 18, GREEN);
+            centered(altitudeReadout, centerX + flightReadoutOffset(), centerY - 18, GREEN);
+            pitchLadder(ac, mc.displayWidth / (2.0F * scaleFactor), mc.displayHeight / (2.0F * scaleFactor), true);
+        }
+        int cardinal = MathHelper.floor_float((heading + 45.0F) / 90.0F);
+        int bearing = cardinal * 90;
+        if (!flightHud && Math.abs(bearing - heading) >= 12 && Math.abs(bearing - heading) <= 39) {
+            movingCompassLabel(DIRECTIONS[cardinal % 4], centerX + (bearing - heading) * 1.2F, 7);
+        }
+        for (int i = 0; i < crewCount && 59 + i * ROW < height - 50; i++) {
+            text(mc.fontRenderer.trimStringToWidth(crew[i], Math.min(110, width / 4)), MARGIN, 58 + i * ROW,
+                crewFirst + i == seat ? GREEN : GREEN);
+        }
+        // Leave the minimap and the existing RWR/radar panel their screen space.
+        for (int i = 0; i < systemCount; i++) right(systems[i], width - MARGIN, height / 2 + i * ROW, systemColors[i]);
+        if (flying) {
+            gaugeLabels("THR", PERCENTAGES[throttle], MARGIN);
+            if (hasFuel) gaugeLabels("FUEL", PERCENTAGES[fuel], MARGIN + 29);
+            if (hasGear) {
+                float gear = gearExtension(ac);
+                gaugeLabels("GEAR", gear >= 0.99F ? "DOWN" : gear <= 0.01F ? "UP" : "MOV",
+                    MARGIN + (hasFuel ? 58 : 29));
+            }
+            if (!flightHud) text(instruments, MARGIN, gaugesTop() - 21, GREEN);
+        } else {
+            text(instruments, MARGIN + 4, instrumentTop() + 3, GREEN);
+            text(flightState, MARGIN + 4, instrumentTop() + 14, GREEN);
+        }
+        if (missileView) centered("MISSILE VIEW", centerX, 39, WARNING);
+
+        int x = barLeft();
+        for (int i = 0; i < slotCount; i++, x += slotWidth) {
+            boolean selected = weaponSlots[i] == active;
+            String binding = mc.gameSettings.keyBindsHotbar[i].getKeyCode() == i + 2
+                ? slotNumbers[i] : MCH_KeyName.getDescOrName(mc.gameSettings.keyBindsHotbar[i].getKeyCode());
+            text(mc.fontRenderer.trimStringToWidth(binding, slotWidth - 5), x + 3, height - 25, selected ? GREEN : GREEN);
+            centered(slotAmmo[i], x + (slotWidth - 2) / 2, height - 16, GREEN);
+        }
+        if (weaponName != null) centered(weaponName, centerX, height - 36, GREEN);
+        if (!MCH_Config.HideKeybind.prmBool) {
+            int y = centerX + slotCount * slotWidth / 2 > width - 138 ? height - 94 : height - 50;
+            right(exitHint, width - MARGIN, y, GREEN);
+            right(zoomHint + (thirdPerson ? " + Wheel  Camera distance" : "  Zoom"), width - MARGIN, y + ROW, GREEN);
+            if (contextHint != null) right(contextHint, width - MARGIN, y + 2 * ROW, GREEN);
+            right(reloadHint, width - MARGIN, y + 3 * ROW, GREEN);
+        }
+    }
+
+    private int gaugesTop() {
+        return height - (barLeft() < MARGIN + 91 ? 92 : 71);
+    }
+
+    private float gearExtension(MCH_EntityAircraft ac) {
+        float start = ac.getPrevLandingGearRotation();
+        float angle = start + (ac.getLandingGearRotation() - start) * smoothCamPartialTicks;
+        return 1.0F - MathHelper.clamp_float(angle / 90.0F, 0.0F, 1.0F);
+    }
+
+    private void gauge(int x, int y, int percent, boolean fuelGauge) {
+        quad(x + 3, y, x + 21, y + 43, 0xb05f6b6e);
+        quad(x + 4, y + 1, x + 20, y + 42, PANEL);
+        for (int i = 0; i < 8; i++) {
+            int bottom = y + 41 - i * 5;
+            int activeColor = fuelGauge && i < 3 ? (i == 0 ? UNREADY : WARNING) : GREEN;
+            quad(x + 8, bottom - 4, x + 17, bottom,
+                percent > i * 100 / 8 ? activeColor : 0xff364044);
+        }
+        float marker = y + 40 - percent * 0.38F;
+        quad(x + 4, marker, x + 16, marker + 1, 0xfff4f4f4);
+    }
+
+    private void gaugeLabels(String title, String value, int x) {
+        centered(title, x + 12, gaugesTop() - 10, GREEN);
+        centered(value, x + 12, gaugesTop() + 51, GREEN);
+    }
+
+    private int instrumentTop() {
+        return barLeft() < MARGIN + 130 ? height - 86 : height - 42;
+    }
+
+    private int barLeft() {
+        return centerX - slotCount * slotWidth / 2;
+    }
+
+    private void text(String label, int x, int y, int color) {
+        mc.fontRenderer.drawStringWithShadow(label, x, y, color);
+    }
+
+    private void movingCompassLabel(String label, float x, int y) {
+        GL11.glPushMatrix();
+        GL11.glTranslatef(x, 0.0F, 0.0F);
+        centered(label, 0, y, GREEN);
+        GL11.glPopMatrix();
+    }
+
+    private void centered(String label, int x, int y, int color) {
+        text(label, x - mc.fontRenderer.getStringWidth(label) / 2, y, color);
+    }
+
+    private void right(String label, int x, int y, int color) {
+        text(label, x - mc.fontRenderer.getStringWidth(label), y, color);
+    }
+
+    private void quad(float l, float t, float r, float b, int color) {
+        mesh.setColorRGBA_I(color & 0xffffff, color >>> 24);
+        mesh.addVertex(l, b, 0);
+        mesh.addVertex(r, b, 0);
+        mesh.addVertex(r, t, 0);
+        mesh.addVertex(l, t, 0);
+    }
+
+    private void line(float x1, float y1, float x2, float y2, int color) {
+        mesh.setColorRGBA_I(color & 0xffffff, color >>> 24);
+        mesh.addVertex(x1, y1, 0);
+        mesh.addVertex(x2, y2, 0);
+    }
+}

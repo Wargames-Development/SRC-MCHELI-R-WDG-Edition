@@ -39,7 +39,8 @@ public final class WGMapGpsClientBridge {
     private static long lastSelectionCheck = Long.MIN_VALUE;
     private WGMapGpsClientBridge() { }
 
-    public static void tickGunnerWaypoint(Minecraft mc, boolean enabled, boolean pressed) {
+    public static void tickGunnerWaypoint(Minecraft mc, boolean enabled, boolean pressed, boolean team) {
+        WGMapTeamGpsClient.tick(mc);
         if (!enabled) {
             pendingMark = null;
             return;
@@ -80,7 +81,7 @@ public final class WGMapGpsClientBridge {
                 WGMapLaserClientBridge.traceDetailed(mc.theWorld, start, end, null);
                 return;
             }
-            pendingMark = new GunnerMark(player, aircraft, start, end);
+            pendingMark = new GunnerMark(player, aircraft, start, end, team);
         }
 
         // Keep the keypress aim during retries, even as the aircraft moves.
@@ -91,7 +92,9 @@ public final class WGMapGpsClientBridge {
 
         pendingMark = null;
         if (terrain.known && terrain.hit != null) {
-            boolean saved = saveGunnerMark(player, terrain.hit.hitVec);
+            boolean saved = request.team
+                ? WGMapTeamGpsClient.create(player, terrain.hit.hitVec)
+                : saveGunnerMark(player, terrain.hit.hitVec);
             // WGMap can store the point and still report failure if arming it fails.
             nextGunnerMarkAt = System.nanoTime() + GUNNER_MARK_COOLDOWN_NANOS;
             if (saved) {
@@ -117,45 +120,51 @@ public final class WGMapGpsClientBridge {
         final Entity mount;
         final World world;
         final Vec3 start, end;
+        final boolean team;
         int ticksLeft = GUNNER_MARK_RETRY_TICKS;
 
-        GunnerMark(EntityPlayer player, MCH_EntityAircraft aircraft, Vec3 start, Vec3 end) {
+        GunnerMark(EntityPlayer player, MCH_EntityAircraft aircraft, Vec3 start, Vec3 end, boolean team) {
             this.player = player;
             this.aircraft = aircraft;
             this.mount = player.ridingEntity;
             this.world = player.worldObj;
             this.start = start;
             this.end = end;
+            this.team = team;
         }
     }
 
-    public static WGMapGpsTarget cycle(EntityPlayer player) {
+    public static WGMapGpsTarget cycle(EntityPlayer player, int steps) {
         if (player == null || player.worldObj == null) return null;
         checkContext(player);
         List<Waypoint> points = gpsPoints(player);
+        if (legacyArmedLookup) points.removeIf(point -> !isGpsEnabled(point));
         // UUID order stays stable as the aircraft moves and distances change.
         Collections.sort(points, (a, b) -> a.getId().compareTo(b.getId()));
         List<UUID> ids = new ArrayList<UUID>(points.size());
         for (Waypoint point : points) ids.add(point.getId());
-        int next = nextIndex(ids, selectedId);
+        int next = nextIndex(ids, selectedId, steps);
         cycled = true;
         selectedId = null;
         selectedTarget = null;
-        for (int checked = 0; checked < points.size(); checked++) {
-            Waypoint point = points.get((next + checked) % points.size());
-            if (!legacyArmedLookup || isGpsEnabled(point)) {
-                selectedId = point.getId();
-                selectedTarget = target(point);
-                break;
-            }
-        }
-        lastSelectionCheck = player.worldObj.getTotalWorldTime();
+        if (next >= 0) {
+            Waypoint point = points.get(next);
+            selectedId = point.getId();
+            selectedTarget = target(point);
+        }        lastSelectionCheck = player.worldObj.getTotalWorldTime();
         applySelection(player);
         return selectedTarget;
     }
 
     static int nextIndex(List<UUID> ids, UUID selected) {
-        return ids.isEmpty() ? -1 : (ids.indexOf(selected) + 1) % ids.size();
+        return nextIndex(ids, selected, 1);
+    }
+
+    static int nextIndex(List<UUID> ids, UUID selected, int steps) {
+        if (ids.isEmpty()) return -1;
+        int index = ids.indexOf(selected);
+        if (index < 0) index = steps > 0 ? -1 : 0;
+        return Math.floorMod(index + steps, ids.size());
     }
 
     /** Called from client ticks, never the marker render loop. */

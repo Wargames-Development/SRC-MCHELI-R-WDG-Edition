@@ -76,12 +76,6 @@ public class MCH_CommonProxy {
         return this.loadConfig(this.lastConfigFileName);
     }
 
-    public void loadHUD(String path) {
-    }
-
-    public void reloadHUD() {
-    }
-
     public Entity getClientPlayer() {
         return null;
     }
