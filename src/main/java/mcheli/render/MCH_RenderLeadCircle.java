@@ -96,7 +96,7 @@ public class MCH_RenderLeadCircle {
         } else if (player.ridingEntity instanceof MCH_EntityUavStation) {
             ac = ((MCH_EntityUavStation) player.ridingEntity).getControlAircract();
         }
-        if (ac == null) {
+        if (ac == null || ac.isAirToGroundGunnerMode(player)) {
             return;
         }
         MCH_WeaponSet currentWs = ac.getCurrentWeapon(player);

@@ -109,7 +109,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         this.KeyAirburstDistReset = new MCH_Key(MCH_Config.KeyAirburstDistReset.prmInt);
         this.KeyOpenGPSPanel = new MCH_Key(MCH_Config.KeyOpenGPSPanel.prmInt);
         this.KeyFireControlLock = new MCH_Key(MCH_Config.KeyFireControlLock.prmInt);
-        this.KeyRadarSwitch = new MCH_Key(MCH_Config.KeyRadarSwitch.prmInt);
+        this.KeyRadarSwitch = new MCH_Key((aircraft ? MCH_Config.KeyAircraftRadarSwitch : MCH_Config.KeyRadarSwitch).prmInt);
         this.nextSeat = new MCH_Key(MCH_Config.KeyVehicleNextSeat.prmInt);
         this.previousSeat = new MCH_Key(MCH_Config.KeyVehiclePreviousSeat.prmInt);
         this.acm = new MCH_Key(MCH_Config.KeyVehicleAcm.prmInt);
@@ -276,7 +276,8 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             }
         }
         if (!ac.isDestroyed() && !ac.isPilotReloading()) {
-            if (ac.getSeatIdByEntity(player) <= 1) {
+            boolean airToGround = ac.isAirToGroundGunnerMode(player);
+            if (!airToGround && ac.getSeatIdByEntity(player) <= 1) {
                 if (ac.getAcInfo() != null && ac.getAcInfo().enableRadar && this.KeyRadarSwitch.isKeyDown()) {
                     boolean newRadarEnabled = !ac.isRadarEnabledRuntime();
                     ac.setRadarEnabledRuntime(newRadarEnabled, true);
@@ -349,7 +350,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                     ac.currentWeaponUnlock(player);
                 }
             }
-            boolean radarEnabled = ac.getAcInfo() != null && ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime();
+            boolean radarEnabled = !airToGround && ac.getAcInfo() != null && ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime();
             if (radarEnabled) {
                 int acmToggle = MCH_RenderRWR.handleRadarAcmToggleKey(this.acm.isKeyPress() && !ac.getIsGunnerMode(player), player, ac);
                 if (acmToggle == 1 || acmToggle == -1) {
@@ -404,6 +405,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             } else if (this.KeyUseWeapon.isKeyPress()) {
                 MCH_WeaponSet weapon = ac.getCurrentWeapon(player);
                 MCH_WeaponInfo info = weapon != null ? weapon.getInfo() : null;
+                if (!ac.isWeaponAvailableInMode(player, info)) return send || player.ticksExisted % 100 == 0;
                 boolean gpsBomb = MCH_WeaponBomb.requiresSelectedGpsTarget(info);
                 MCH_GPSPosition previousGps = MCH_GPSPosition.currentClientGPSPosition;
                 double previousX = previousGps.x, previousY = previousGps.y, previousZ = previousGps.z;
@@ -421,7 +423,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                     }
                     return send || player.ticksExisted % 100 == 0;
                 }
-                int gpsRadarTargetId = waypointTarget == null ? prepareGpsRadarTarget(player, ac) : -1;
+                int gpsRadarTargetId = waypointTarget == null && !airToGround ? prepareGpsRadarTarget(player, ac) : -1;
                 boolean used;
                 try {
                     if (gpsBomb) {

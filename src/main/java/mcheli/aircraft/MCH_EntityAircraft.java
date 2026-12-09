@@ -5986,6 +5986,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         prm.isInfinity = this.isInfinityAmmo(prm.user);
         if (prm.user != null) {
             MCH_WeaponSet currentWs = this.getCurrentWeapon(prm.user);
+            if (!isWeaponAvailableInMode(prm.user, currentWs == null ? null : currentWs.getInfo())) return false;
             if (currentWs != null && !currentWs.canUse()) {
                 // The client predicts a legal shot before sending PacketUseWeapon. Network/tick phase
                 // can therefore deliver that intent while the authoritative server cooldown still has
@@ -6065,7 +6066,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canSelectWeapon(Entity entity, int id) {
-        return canSelectWeaponForSeat(getSeatIdByEntity(entity), id);
+        return canSelectWeaponForSeat(getSeatIdByEntity(entity), id)
+            && isWeaponAvailableInMode(entity, getWeaponInfoById(id));
     }
 
     private boolean canSelectWeaponForSeat(int seat, int id) {
@@ -6082,16 +6084,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     /** Slots follow definition order and page with the current selection. */
     public int getWeaponBarSlots(Entity entity, int[] slots) {
         if (slots.length == 0) return 0;
-        int seat = getSeatIdByEntity(entity);
         int selected = getCurrentWeaponID(entity);
         int preceding = 0;
         for (int id = 0; id < selected; id++) {
-            if (canSelectWeaponForSeat(seat, id)) preceding++;
+            if (canSelectWeapon(entity, id)) preceding++;
         }
         int skip = preceding / slots.length * slots.length;
         int count = 0;
         for (int id = 0; id < getWeaponNum() && count < slots.length; id++) {
-            if (canSelectWeaponForSeat(seat, id) && skip-- <= 0) slots[count++] = id;
+            if (canSelectWeapon(entity, id) && skip-- <= 0) slots[count++] = id;
         }
         return count;
     }
@@ -6112,7 +6113,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             } else {
                 id = (id > 0) ? (id - 1) : (getWeaponNum() - 1);
             }
-            if (canSelectWeaponForSeat(sid, id)) break;
+            if (canSelectWeapon(entity, id)) break;
         }
         if (i >= getWeaponNum()) {
             return -1;
@@ -6704,7 +6705,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 this.beforeHoverThrottle = this.getCurrentThrottle();
                 this.isGunnerMode = true;
                 this.camera.setCameraZoom(1.0F);
-                this.getCurrentWeapon(pilot).onSwitchWeapon();
+                MCH_WeaponSet current = this.getCurrentWeapon(pilot);
+                int next = isWeaponAvailableInMode(pilot, current.getInfo()) ? -1 : getNextWeaponID(pilot, 1);
+                if (next >= 0) this.switchWeapon(pilot, next);
+                else current.onSwitchWeapon();
             }
         }
 
@@ -6788,6 +6792,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public boolean isHovering() {
         return this.isGunnerMode || this.isHoveringMode();
+    }
+
+    /** Fixed-wing sensor mode selected by the pilot's gunner toggle. */
+    public boolean isAirToGroundGunnerMode(Entity entity) {
+        return this instanceof mcheli.plane.MCP_EntityPlane && entity instanceof EntityPlayer
+            && isPilot(entity) && getIsGunnerMode(entity);
+    }
+
+    public boolean isWeaponAvailableInMode(Entity entity, MCH_WeaponInfo weapon) {
+        return !isAirToGroundGunnerMode(entity) || (weapon != null && (weapon.isGPSMissile || weapon.laserGuidance));
     }
 
     public boolean getIsGunnerMode(Entity entity) {

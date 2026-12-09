@@ -266,7 +266,8 @@ public class MCH_RenderBVRLockBox {
         } else if (player.ridingEntity instanceof MCH_EntityUavStation) {
             ac = ((MCH_EntityUavStation) player.ridingEntity).getControlAircract();
         }
-        MCH_WeaponSet weaponSet = ac != null ? ac.getCurrentWeapon(player) : null;
+        if (ac == null || ac.isAirToGroundGunnerMode(player)) return;
+        MCH_WeaponSet weaponSet = ac.getCurrentWeapon(player);
         if (weaponSet == null || weaponSet.getCurrentWeapon() == null)
             return;
         MCH_WeaponInfo wi = weaponSet.getCurrentWeapon().getInfo();

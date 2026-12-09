@@ -80,6 +80,7 @@ public class MCH_Config {
     public static MCH_ConfigPrm KeyFireControlLock;
     public static MCH_ConfigPrm KeyCycleRadarTarget;
     public static MCH_ConfigPrm KeyRadarSwitch;
+    public static MCH_ConfigPrm KeyAircraftRadarSwitch;
     public static MCH_ConfigPrm KeyMarkGunnerGPS;
     public static List DamageVs;
     public static List IgnoreBulletHitList;
@@ -277,6 +278,7 @@ public class MCH_Config {
         KeyFireControlLock = new MCH_ConfigPrm("KeyVehicleHardLock", 33);
         KeyCycleRadarTarget = new MCH_ConfigPrm("KeyCycleRadarTarget", 58);
         KeyRadarSwitch = new MCH_ConfigPrm("KeyRadarSwitch", 41);
+        KeyAircraftRadarSwitch = new MCH_ConfigPrm("KeyAircraftRadarSwitch", org.lwjgl.input.Keyboard.KEY_W);
         KeyMarkGunnerGPS = new MCH_ConfigPrm("KeyVehicleDesignateGps", -98);
         KeyExtra = new MCH_ConfigPrm("KeyVehicleUtility", 25);
         KeyVehicleZoom = new MCH_ConfigPrm("KeyVehicleZoom", -99);
@@ -295,7 +297,7 @@ public class MCH_Config {
         KeyDownFromRack = new MCH_ConfigPrm("KeyDownFromRack", 22);
         KeyScoreboard = new MCH_ConfigPrm("KeyScoreboard", 184);
         KeyMultiplayManager = new MCH_ConfigPrm("KeyMultiplayManager", 50);
-        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleZoom, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyMarkGunnerGPS};
+        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleZoom, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS};
         DamageVs = new ArrayList();
         CommandPermission = new ArrayList();
         CommandPermissionList = new ArrayList();

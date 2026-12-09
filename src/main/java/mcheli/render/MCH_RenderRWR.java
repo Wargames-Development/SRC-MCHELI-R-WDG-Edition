@@ -155,7 +155,7 @@ public class MCH_RenderRWR {
         if (enableRadarPanel && !ac.isRadarEnabledRuntime()) {
             handleRadarPowerStateChanged(ac, false);
         }
-        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) {
+        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION || ac.isAirToGroundGunnerMode(player)) {
             return;
         }
         if (enableRadarPanel && ac.isRadarEnabledRuntime()) {

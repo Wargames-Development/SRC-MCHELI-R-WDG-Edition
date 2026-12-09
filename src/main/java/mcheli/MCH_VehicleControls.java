@@ -170,7 +170,8 @@ public final class MCH_VehicleControls {
             selectGpsWaypoint(mc.thePlayer, -steps);
         } else if (MCH_Config.CycleRadarWithMouseWheel.prmBool && current.getAcInfo() != null
                 && !current.isDestroyed() && !current.isPilotReloading() && current.getAcInfo().enableRadar
-                && current.isRadarEnabledRuntime() && !MCH_RenderRWR.isArmCurrentWeapon(current, mc.thePlayer)) {
+                && current.isRadarEnabledRuntime() && !current.isAirToGroundGunnerMode(mc.thePlayer)
+                && !MCH_RenderRWR.isArmCurrentWeapon(current, mc.thePlayer)) {
             int seat = current.getSeatIdByEntity(mc.thePlayer);
             if (seat >= 0 && seat <= 1) {
                 if (MCH_RenderRWR.cycleRadarSelection(mc.thePlayer, current, -steps, true) == 1) {
