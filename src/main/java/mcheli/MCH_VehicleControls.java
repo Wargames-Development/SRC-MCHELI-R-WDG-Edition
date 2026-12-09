@@ -26,6 +26,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.Arrays;
+import java.util.Locale;
 
 public final class MCH_VehicleControls {
     private static final double ZOOM_RESPONSE = 12.0D;
@@ -42,6 +43,9 @@ public final class MCH_VehicleControls {
     private static float chaseDistance;
     private static float targetChaseDistance;
     private static long lastCameraFrame;
+    private static float lastZoomPreset = Float.NaN;
+    private static long zoomReadoutUntil;
+    private static String zoomReadout;
     private static int requestedSlot = -1;
 
     private MCH_VehicleControls() {}
@@ -154,6 +158,9 @@ public final class MCH_VehicleControls {
             W_Reflection.setThirdPersonDistance(chaseDistance);
         }
         lastCameraFrame = 0L;
+        lastZoomPreset = Float.NaN;
+        zoomReadoutUntil = 0L;
+        zoomReadout = null;
         MCH_CountermeasureProgram.reset();
         aircraft = current;
         mount = currentMount;
@@ -177,14 +184,23 @@ public final class MCH_VehicleControls {
             if (focused && firstPerson && pressed) zoomEnabled = !zoomEnabled;
             return true;
         }
-        if (key != MCH_Config.KeyVehicleZoom.prmInt) return false;
+        if (key != getZoomPresetBinding()) return false;
         zoomPreset.update(pressed && focused, focused && firstPerson);
         return true;
     }
 
     private static boolean isZoomPresetHeld() {
-        int key = MCH_Config.KeyVehicleZoom.prmInt;
+        int key = getZoomPresetBinding();
         return key != MCH_Config.KeyVehicleZoomToggle.prmInt && MCH_Key.isKeyDown(key);
+    }
+
+    public static int getZoomPresetBinding() {
+        return resolveZoomPresetBinding(MCH_Config.KeyVehicleZoom.prmInt, MCH_Config.KeyVehicleZoomToggle.prmInt);
+    }
+
+    static int resolveZoomPresetBinding(int preset, int toggle) {
+        // WGQOL can reapply the old right-click zoom binding after the config has loaded.
+        return preset == -99 && toggle == -99 ? Keyboard.KEY_Z : preset;
     }
 
     static boolean handleMouse(Minecraft mc, MouseEvent event) {
@@ -267,8 +283,14 @@ public final class MCH_VehicleControls {
             chaseDistance = approach(chaseDistance, targetChaseDistance, seconds, CHASE_RESPONSE);
             W_Reflection.setThirdPersonDistance(chaseDistance);
         }
+        float selectedZoom = zoomAtStage(aircraft);
+        if (focused && !thirdPerson && !Float.isNaN(lastZoomPreset) && lastZoomPreset != selectedZoom) {
+            zoomReadout = String.format(Locale.ROOT, "ZOOM %.1fx", selectedZoom);
+            zoomReadoutUntil = now + 1_500_000_000L;
+        }
+        lastZoomPreset = selectedZoom;
         float targetZoom = focused && !thirdPerson && zoomEnabled && MCH_Config.KeyVehicleZoomToggle.prmInt != 0
-            ? zoomAtStage(aircraft) : 1.0F;
+            ? selectedZoom : 1.0F;
         float zoom = thirdPerson ? 1.0F : approach(lastOpticalZoom, targetZoom, seconds, ZOOM_RESPONSE);
         if (aircraft.camera.getCameraZoom() != zoom) aircraft.camera.setCameraZoom(zoom);
         if (zoom != 1.0F || lastOpticalZoom != zoom) W_Reflection.setCameraZoom(zoom);
@@ -305,6 +327,10 @@ public final class MCH_VehicleControls {
 
     public static int getSelectedZoomPreset() {
         return zoomPreset.stage + 1;
+    }
+
+    public static String getZoomReadout() {
+        return System.nanoTime() < zoomReadoutUntil ? zoomReadout : null;
     }
 
     private static void adjustZoom(MCH_EntityAircraft aircraft, int steps) {

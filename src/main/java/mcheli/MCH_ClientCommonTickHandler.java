@@ -122,6 +122,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     private static Entity cameraPlayer;
     private static Entity cameraMount;
     private static World cameraWorld;
+    private static MCH_EntityAircraft cockpitAircraft;
+    private static Entity cockpitMount;
+    private static EntityLivingBase cockpitView;
     private static final Map<Entity, RenderPositionSnapshot> riderRenderPositionSnapshots =
         new IdentityHashMap<Entity, RenderPositionSnapshot>();
     private static double prevMouseDeltaX;
@@ -573,25 +576,43 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         });
     }
 
-    private static void updateThirdPersonCamera(Minecraft minecraft) {
+    private static void updateThirdPersonCamera(Minecraft minecraft, float partialTicks) {
         EntityClientPlayerMP player = minecraft != null ? minecraft.thePlayer : null;
         WorldClient world = minecraft != null ? minecraft.theWorld : null;
         if (!enableNew3rdCamera || player == null || world == null || player.isDead
-            || player.worldObj != world || minecraft.gameSettings.thirdPersonView == 0
+            || player.worldObj != world
             || minecraft.gameSettings.debugCamEnable) {
+            clearCockpitView();
             teardownThirdPersonCamera("view_invalid");
             return;
         }
 
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
         if (aircraft == null || aircraft.isDead || aircraft.worldObj != world) {
+            clearCockpitView();
             teardownThirdPersonCamera("target_invalid");
+            return;
+        }
+
+        Entity mount = player.ridingEntity;
+        int perspective = minecraft.gameSettings.thirdPersonView;
+        if (perspective == 0) {
+            teardownThirdPersonCamera("first_person");
+            EntityLivingBase view = minecraft.renderViewEntity;
+            if (aircraft instanceof MCP_EntityPlane && (view == player || view instanceof MCH_ViewEntityDummy)) {
+                cockpitAircraft = aircraft;
+                cockpitMount = mount;
+                cockpitView = view;
+            } else {
+                clearCockpitView();
+            }
             return;
         }
 
         Entity resolved = world.getEntityByID(aircraft.getEntityId());
         if (resolved != aircraft) {
             if (!(resolved instanceof MCH_EntityAircraft) || resolved.isDead) {
+                clearCockpitView();
                 teardownThirdPersonCamera("target_not_in_world");
                 return;
             }
@@ -602,13 +623,14 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             aircraft = (MCH_EntityAircraft)resolved;
         }
 
-        Entity mount = player.ridingEntity;
         boolean replaced = !(camera instanceof MCH_3rdCamera) || camera.isDead
             || ((MCH_3rdCamera)camera).entity != aircraft || cameraWorld != world
             || cameraPlayer != player || cameraMount != mount;
         if (replaced) {
+            EntityLivingBase entryView = perspective == 1 && cockpitAircraft == aircraft && cockpitMount == mount
+                && cockpitView != null && !cockpitView.isDead && cockpitView.worldObj == world ? cockpitView : null;
             teardownThirdPersonCamera("target_or_mount_replaced");
-            camera = new MCH_3rdCamera(world, aircraft, player);
+            camera = new MCH_3rdCamera(world, aircraft, player, entryView, partialTicks);
             cameraWorld = world;
             cameraPlayer = player;
             cameraMount = mount;
@@ -618,12 +640,20 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 describeCameraEntity(aircraft));
         }
 
+        clearCockpitView();
         minecraft.renderViewEntity = camera;
+    }
+
+    private static void clearCockpitView() {
+        cockpitAircraft = null;
+        cockpitMount = null;
+        cockpitView = null;
     }
 
     public static void cleanupClientState(String reason) {
         restoreRenderMouse();
         restoreRiderRenderPositions(reason);
+        clearCockpitView();
         teardownThirdPersonCamera(reason);
     }
 
@@ -885,6 +915,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             applyLocalCameraMode(0);
             resetFreelookReturn();
             gunnerBlockLock.reset();
+            clearCockpitView();
             teardownThirdPersonCamera("render_view_invalid");
             return;
         }
@@ -1159,7 +1190,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         // Older FMUR clients install their MCHeli camera at client tick END.
         // Select the chase camera after tick handlers finish and before vanilla picks and draws the world.
         MCH_VehicleControls.updateOptics(this.mc);
-        updateThirdPersonCamera(this.mc);
+        updateThirdPersonCamera(this.mc, partialTicks);
         if (camera instanceof MCH_3rdCamera) {
             ((MCH_3rdCamera) camera).beginRenderFrame();
         }

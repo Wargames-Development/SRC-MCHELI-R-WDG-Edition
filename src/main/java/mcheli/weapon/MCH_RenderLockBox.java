@@ -23,7 +23,7 @@ import java.nio.FloatBuffer;
 import java.util.List;
 
 public class MCH_RenderLockBox extends W_Render {
-    private static final float BOX_HALF_SIZE = 24.0F;
+    private static final float BOX_HALF_SIZE = 12.0F;
     private static final FloatBuffer modelview = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer projection = BufferUtils.createFloatBuffer(16);
     private static final double[] eye = new double[3];
@@ -118,7 +118,10 @@ public class MCH_RenderLockBox extends W_Render {
 
             GL11.glEnable(GL11.GL_TEXTURE_2D);
             FontRenderer font = mc.fontRenderer;
-            font.drawString(label, -font.getStringWidth(label) / 2, (int) BOX_HALF_SIZE + 4, color, thermal);
+            int textWidth = font.getStringWidth(label);
+            int gap = (int) BOX_HALF_SIZE + 4;
+            int labelX = screenX + gap + textWidth + 2 <= halfWidth ? gap : -gap - textWidth;
+            font.drawString(label, labelX, -font.FONT_HEIGHT / 2, color, thermal);
         } finally {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glPopMatrix();

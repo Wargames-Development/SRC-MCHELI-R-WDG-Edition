@@ -218,6 +218,10 @@ public class MCH_RenderRWR {
             double bottom = height - (flightGauges ? 130.0D : tank ? 111.0D : 24.0D);
             int sizeLimit = (int) (Math.min(bottom - 8.0D, width - 16.0D) * SCREEN_HEIGHT_ADAPT_CONSTANT / height);
             RWR_SIZE = Math.min(RWR_SIZE * 6 / 5, sizeLimit);
+            if (ac instanceof MCP_EntityPlane && !ac.getAcInfo().isFloat
+                && (ac.getAcInfo().hudProfile == VehicleHudProfile.MODERN_FIGHTER || !((MCP_EntityPlane) ac).getPlaneInfo().haveRotor())) {
+                RWR_SIZE = RWR_SIZE * 3 / 4;
+            }
             if (RWR_SIZE <= 0) {
                 GL11.glPopMatrix();
                 return;

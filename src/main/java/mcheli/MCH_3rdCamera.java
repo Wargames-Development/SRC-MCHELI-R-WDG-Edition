@@ -21,6 +21,7 @@ public class MCH_3rdCamera extends EntityLivingBase {
 
     private static final float VANILLA_EYE_OFFSET = 1.62F;
     private static final double ROTATION_HALF_LIFE = 0.025D;
+    private static final long COCKPIT_EXIT_NANOS = 380_000_000L;
     private static final double HARD_SNAP_DISTANCE_SQ = 64.0D * 64.0D;
     public final MCH_EntityAircraft entity;
 
@@ -29,10 +30,15 @@ public class MCH_3rdCamera extends EntityLivingBase {
     private final Quaternion vehicleRotation = new Quaternion();
     private final double pivotHeight;
     private final double pivotLength;
+    private double aircraftX;
+    private double aircraftY;
+    private double aircraftZ;
     private double pivotX;
     private double pivotY;
     private double pivotZ;
     private long lastFrameNanos;
+    private long cockpitExitStart;
+    private Vec3 cockpitOffset;
     private boolean framePending;
     private boolean frontView;
     private EntityRenderer frameRenderer;
@@ -41,6 +47,10 @@ public class MCH_3rdCamera extends EntityLivingBase {
     private float originalRoll;
 
     public MCH_3rdCamera(World world, MCH_EntityAircraft aircraft, EntityPlayer player) {
+        this(world, aircraft, player, null, 1.0F);
+    }
+
+    MCH_3rdCamera(World world, MCH_EntityAircraft aircraft, EntityPlayer player, EntityLivingBase entryView, float partialTicks) {
         super(world);
         entity = aircraft;
         Bounds bounds = new Bounds(aircraft);
@@ -49,10 +59,19 @@ public class MCH_3rdCamera extends EntityLivingBase {
         setSize(0.0F, 0.0F);
         // With this offset, vanilla places the eye at the entity origin.
         yOffset = VANILLA_EYE_OFFSET;
-        updatePivot(1.0F);
-        publishPosition(pivotX, pivotY + VANILLA_EYE_OFFSET, pivotZ);
+        updatePivot(partialTicks);
+        if (entryView == null) {
+            publishPosition(pivotX, pivotY + VANILLA_EYE_OFFSET, pivotZ);
+        } else {
+            double viewX = entryView.prevPosX + (entryView.posX - entryView.prevPosX) * partialTicks;
+            double viewY = entryView.prevPosY + (entryView.posY - entryView.prevPosY) * partialTicks - entryView.yOffset;
+            double viewZ = entryView.prevPosZ + (entryView.posZ - entryView.prevPosZ) * partialTicks;
+            // Retain the first-person eye relative to the moving aircraft.
+            cockpitOffset = Vec3.createVectorHelper(viewX - aircraftX, viewY - aircraftY, viewZ - aircraftZ);
+            publishPosition(viewX, viewY + VANILLA_EYE_OFFSET, viewZ);
+        }
         prevRotationYaw = rotationYaw = player.rotationYaw;
-        prevRotationPitch = rotationPitch = cameraPitch(player);
+        prevRotationPitch = rotationPitch = cameraPitch(player, cockpitOffset == null ? 1.0F : 0.0F);
         setOrientation(orientation, rotationYaw, rotationPitch, 0.0F);
     }
 
@@ -93,10 +112,12 @@ public class MCH_3rdCamera extends EntityLivingBase {
     private void updateRenderPose(Minecraft mc, float partialTicks) {
         updatePivot(partialTicks);
         frontView = mc.gameSettings.thirdPersonView == 2;
+        if (frontView) cockpitOffset = null;
         originalRoll = W_Reflection.getPrevCameraRoll();
-        setOrientation(target, mc.thePlayer.rotationYaw, cameraPitch(mc.thePlayer), originalRoll);
 
         long now = System.nanoTime();
+        float pullback = cockpitExitProgress(now);
+        setOrientation(target, mc.thePlayer.rotationYaw, cameraPitch(mc.thePlayer, pullback), originalRoll);
         double seconds = lastFrameNanos == 0L ? 0.0D : (now - lastFrameNanos) * 1.0e-9D;
         float blend = lastFrameNanos == 0L || seconds > 0.25D
             ? 1.0F : (float) (1.0D - Math.pow(0.5D, seconds / ROTATION_HALF_LIFE));
@@ -117,7 +138,17 @@ public class MCH_3rdCamera extends EntityLivingBase {
         previousDistance = W_Reflection.getPreviousThirdPersonDistance(renderer);
         currentDistance = W_Reflection.getThirdPersonDistance();
         double distance = previousDistance + (currentDistance - previousDistance) * partialTicks;
-        Vec3 eye = clipEye(forward(orientation, !frontView), distance);
+        Vec3 backward = forward(orientation, !frontView);
+        Vec3 eye;
+        if (cockpitOffset == null) {
+            eye = clipEye(backward, distance, pivotX, pivotY, pivotZ);
+        } else {
+            double remaining = 1.0D - pullback;
+            eye = clipEye(backward, distance * pullback,
+                pivotX * pullback + (aircraftX + cockpitOffset.xCoord) * remaining,
+                pivotY * pullback + (aircraftY + cockpitOffset.yCoord) * remaining,
+                pivotZ * pullback + (aircraftZ + cockpitOffset.zCoord) * remaining);
+        }
         publishPosition(eye.xCoord, eye.yCoord, eye.zCoord);
 
         // DH and waypoint renderers get the same eye through the usual vanilla render origin.
@@ -137,18 +168,35 @@ public class MCH_3rdCamera extends EntityLivingBase {
         double dz = entity.posZ - entity.lastTickPosZ;
         float positionFraction = dx * dx + dy * dy + dz * dz > HARD_SNAP_DISTANCE_SQ ? 1.0F : partialTicks;
         double x = vehicleRotation.x, y = vehicleRotation.y, z = vehicleRotation.z, w = vehicleRotation.w;
-        pivotX = entity.lastTickPosX + dx * positionFraction + 2.0D * (x * y - z * w) * pivotHeight + 2.0D * (x * z + y * w) * pivotLength;
-        pivotY = entity.lastTickPosY + dy * positionFraction + (1.0D - 2.0D * (x * x + z * z)) * pivotHeight + 2.0D * (y * z - x * w) * pivotLength;
-        pivotZ = entity.lastTickPosZ + dz * positionFraction + 2.0D * (y * z + x * w) * pivotHeight + (1.0D - 2.0D * (x * x + y * y)) * pivotLength;
+        aircraftX = entity.lastTickPosX + dx * positionFraction;
+        aircraftY = entity.lastTickPosY + dy * positionFraction;
+        aircraftZ = entity.lastTickPosZ + dz * positionFraction;
+        pivotX = aircraftX + 2.0D * (x * y - z * w) * pivotHeight + 2.0D * (x * z + y * w) * pivotLength;
+        pivotY = aircraftY + (1.0D - 2.0D * (x * x + z * z)) * pivotHeight + 2.0D * (y * z - x * w) * pivotLength;
+        pivotZ = aircraftZ + 2.0D * (y * z + x * w) * pivotHeight + (1.0D - 2.0D * (x * x + y * y)) * pivotLength;
     }
 
-    private Vec3 clipEye(Vec3 backward, double distance) {
-        double eyeY = pivotY + VANILLA_EYE_OFFSET;
+    private float cockpitExitProgress(long now) {
+        if (cockpitOffset == null) return 1.0F;
+        if (cockpitExitStart == 0L) cockpitExitStart = now;
+        float blend = cockpitExitBlend(now - cockpitExitStart);
+        if (blend == 1.0F) cockpitOffset = null;
+        return blend;
+    }
+
+    static float cockpitExitBlend(long elapsedNanos) {
+        float fraction = MathHelper.clamp_float((float) elapsedNanos / COCKPIT_EXIT_NANOS, 0.0F, 1.0F);
+        return fraction * fraction * (3.0F - 2.0F * fraction);
+    }
+
+    private Vec3 clipEye(Vec3 backward, double distance, double anchorX, double anchorY, double anchorZ) {
+        double eyeY = anchorY + VANILLA_EYE_OFFSET;
+        if (distance <= 0.0D) return Vec3.createVectorHelper(anchorX, eyeY, anchorZ);
         double clippedDistance = distance;
         for (int corner = 0; corner < 8; ++corner) {
-            double x = pivotX + ((corner & 1) == 0 ? -0.1D : 0.1D);
+            double x = anchorX + ((corner & 1) == 0 ? -0.1D : 0.1D);
             double y = eyeY + ((corner & 2) == 0 ? -0.1D : 0.1D);
-            double z = pivotZ + ((corner & 4) == 0 ? -0.1D : 0.1D);
+            double z = anchorZ + ((corner & 4) == 0 ? -0.1D : 0.1D);
             MovingObjectPosition hit = worldObj.rayTraceBlocks(Vec3.createVectorHelper(x, y, z),
                 Vec3.createVectorHelper(x + backward.xCoord * distance, y + backward.yCoord * distance,
                     z + backward.zCoord * distance));
@@ -158,8 +206,8 @@ public class MCH_3rdCamera extends EntityLivingBase {
                 clippedDistance = Math.min(clippedDistance, Math.max(0.0D, hitDistance - 0.05D));
             }
         }
-        return Vec3.createVectorHelper(pivotX + backward.xCoord * clippedDistance,
-            eyeY + backward.yCoord * clippedDistance, pivotZ + backward.zCoord * clippedDistance);
+        return Vec3.createVectorHelper(anchorX + backward.xCoord * clippedDistance,
+            eyeY + backward.yCoord * clippedDistance, anchorZ + backward.zCoord * clippedDistance);
     }
 
     private void publishPosition(double x, double y, double z) {
@@ -196,8 +244,8 @@ public class MCH_3rdCamera extends EntityLivingBase {
             sign * (1.0D - 2.0D * (x * x + y * y)));
     }
 
-    private static float cameraPitch(EntityPlayer player) {
-        return MathHelper.clamp_float(player.rotationPitch + 2.0F, -89.9F, 89.9F);
+    private static float cameraPitch(EntityPlayer player, float pullback) {
+        return MathHelper.clamp_float(player.rotationPitch + 2.0F * pullback, -89.9F, 89.9F);
     }
 
     static float defaultDistance(MCH_EntityAircraft aircraft) {
