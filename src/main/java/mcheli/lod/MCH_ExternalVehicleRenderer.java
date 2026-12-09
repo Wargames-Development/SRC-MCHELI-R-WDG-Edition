@@ -67,14 +67,15 @@ public final class MCH_ExternalVehicleRenderer {
             if(radar==null || !pose.uuid.equals(radar.aircraftUuid) || radar.destroyed || System.currentTimeMillis()-radar.lastUpdateTime>500L
                 || (radar.countermeasureFlags&mcheli.MCH_EntityInfo.CM_FLAG_JAMMING)!=0) continue;
             MCH_AircraftInfo info=context.definition;
-            double radius=Math.max(.5,Math.max(info.bodyWidth/2,Math.max(Math.abs(info.bbZmin),Math.abs(info.bbZmax)))),height=Math.max(.5,info.bodyHeight);
+            double halfWidth = Math.max(0.5D, info.bodyWidth / 2.0D);
+            double halfLength = Math.max(0.5D, Math.max(Math.abs(info.bbZmin), Math.abs(info.bbZmax)));
+            double height = Math.max(0.5D, info.bodyHeight);
             net.minecraft.util.Vec3 centre=net.minecraft.util.Vec3.createVectorHelper(context.renderX,context.renderY+height/2,context.renderZ);
             if(start.squareDistanceTo(centre)>(double)context.range*context.range) continue;
-            net.minecraft.util.AxisAlignedBB box=net.minecraft.util.AxisAlignedBB.getBoundingBox(context.renderX-radius,context.renderY,context.renderZ-radius,
-                context.renderX+radius,context.renderY+height,context.renderZ+radius);
-            net.minecraft.util.MovingObjectPosition hit=box.calculateIntercept(start,end);
             boolean retained=pose.uuid.equals(preferred);
-            double distance=retained?start.squareDistanceTo(centre):box.isVecInside(start)?0:hit==null?Double.NaN:start.squareDistanceTo(hit.hitVec);
+            double distance = retained ? start.squareDistanceTo(centre)
+                : mcheli.render.MCH_RenderFarVehicle.laserHullDistance(start, end, context.renderX, context.renderY,
+                    context.renderZ, context.renderYaw, halfWidth, halfLength, height);
             if(!Double.isFinite(distance) || (!retained && distance>=closest)) continue;
             best=new mcheli.render.MCH_RenderFarVehicle.LaserTarget(pose.uuid,centre,distance);if(retained) return best;closest=distance;
         }
@@ -107,6 +108,7 @@ public final class MCH_ExternalVehicleRenderer {
         private long renderedNanos;
         private boolean renderValid,nativeSinceRender;
         private double renderX,renderY,renderZ;
+        private float renderYaw;
         private int range;
         private MCH_VehicleVisualSnapshot renderedPose;
         private Context(World world) { this.world=world; }
@@ -252,6 +254,7 @@ public final class MCH_ExternalVehicleRenderer {
                 renderX=tracked==null?sample.x:tracked.lastTickPosX+(tracked.posX-tracked.lastTickPosX)*partial;
                 renderY=tracked==null?sample.y:tracked.lastTickPosY+(tracked.posY-tracked.lastTickPosY)*partial;
                 renderZ=tracked==null?sample.z:tracked.lastTickPosZ+(tracked.posZ-tracked.lastTickPosZ)*partial;
+                renderYaw=yaw;
             } finally { try { draw.restoreCommonRenderParam();GL11.glPopMatrix(); } finally { visualSource=previousVisual; } }
         }
         private float mix(float a,float b) { return a+(b-a)*sample.fraction; }

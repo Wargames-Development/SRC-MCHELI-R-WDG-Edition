@@ -2,12 +2,14 @@ package mcheli.integration.wgmap.client;
 
 import mcheli.integration.wgmap.WGMapGpsTarget;
 import org.junit.Test;
+import net.minecraft.util.Vec3;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class WGMapGpsCycleTest {
     private final UUID first = new UUID(0, 1);
@@ -54,5 +56,13 @@ public class WGMapGpsCycleTest {
         pins.remove(first);
         WGMapGpsClientBridge.advancePinnedTarget(pins, alpha);
         assertEquals(Collections.singletonList(second), Arrays.asList(pins.keySet().toArray()));
+    }
+    @Test public void waypointDeletionUsesAForwardAimToleranceThatNarrowsWithZoom() {
+        Vec3 eye = Vec3.createVectorHelper(0, 10, 0);
+        Vec3 look = Vec3.createVectorHelper(0, 0, 1);
+        assertEquals(0.0D, WGMapGpsClientBridge.waypointAimScore(eye, look, 0, 10, 100, 1), 0.0D);
+        assertTrue(Double.isFinite(WGMapGpsClientBridge.waypointAimScore(eye, look, 2, 10, 100, 1)));
+        assertTrue(Double.isInfinite(WGMapGpsClientBridge.waypointAimScore(eye, look, 2, 10, 100, 4)));
+        assertTrue(Double.isInfinite(WGMapGpsClientBridge.waypointAimScore(eye, look, 0, 10, -100, 1)));
     }
 }

@@ -1,8 +1,10 @@
 package mcheli.integration.wgmap.client;
 
 import com.wdg.wgmap.integration.mchr.WaypointGpsAccess;
+import com.wdg.wgmap.waypoint.client.WaypointClientController;
 import com.wdg.wgmap.waypoint.model.Waypoint;
 import com.wdg.wgmap.waypoint.model.WaypointAuthority;
+import com.wdg.wgmap.waypoint.model.WaypointType;
 import mcheli.MCH_ClientTickHandlerBase;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.integration.dh.DhLaserTerrainBridge;
@@ -43,16 +45,18 @@ public final class WGMapGpsClientBridge {
     private static long lastSelectionCheck = Long.MIN_VALUE;
     private WGMapGpsClientBridge() { }
 
-    public static void tickGunnerWaypoint(Minecraft mc, boolean enabled, boolean pressed, boolean team) {
+    public static void tickGunnerWaypoint(Minecraft mc, boolean enabled, boolean pressed, boolean control, boolean shift) {
         WGMapTeamGpsClient.tick(mc);
         if (!enabled) {
             pendingMark = null;
             return;
         }
         long now = System.nanoTime();
+        boolean delete = control && !shift;
+        boolean team = control && shift;
         boolean acceptPress = pressed && now - nextGunnerMarkAt >= 0L;
         boolean warmAim = now - nextGunnerWarmupAt >= 0L;
-        if (pendingMark == null && !acceptPress && !warmAim) return;
+        if (pendingMark == null && !acceptPress && !warmAim && !(pressed && delete)) return;
 
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
@@ -60,6 +64,13 @@ public final class WGMapGpsClientBridge {
                 || !mc.inGameHasFocus || aircraft == null || aircraft.isDead || aircraft.isDestroyed()
                 || !aircraft.getIsGunnerMode(player)) {
             pendingMark = null;
+            return;
+        }
+
+        if (pressed && delete) {
+            pendingMark = null;
+            if (deleteAimedWaypoint(player, aircraft)) MCH_ClientTickHandlerBase.playSoundOK();
+            else MCH_ClientTickHandlerBase.playSoundNG();
             return;
         }
 
@@ -109,6 +120,48 @@ public final class WGMapGpsClientBridge {
             }
         }
         MCH_ClientTickHandlerBase.playSoundNG();
+    }
+
+    private static boolean deleteAimedWaypoint(EntityPlayer player, MCH_EntityAircraft aircraft) {
+        Vec3[] aim = MCH_RenderGPSPosition.getRenderedGunnerAim(player);
+        if (aim == null) return false;
+        try {
+            WaypointClientController controller = WGMapTeamGpsClient.controller();
+            if (controller == null || !controller.getSettings().isEnabled()) return false;
+            Waypoint best = null;
+            double bestScore = Double.POSITIVE_INFINITY;
+            for (Waypoint waypoint : controller.getSnapshot().getWaypoints()) {
+                if (!waypoint.isGps() || waypoint.getType() == WaypointType.DEATH || waypoint.getDimensionId() != player.dimension
+                    || controller.isWaypointHidden(waypoint.getId()) || waypoint.isReadOnly()) continue;
+                double score = waypointAimScore(aim[0], aim[1], waypoint.getX(), waypoint.getY(), waypoint.getZ(),
+                    aircraft.camera.getCameraZoom());
+                if (score < bestScore || (best != null && score == bestScore
+                        && waypoint.getId().compareTo(best.getId()) < 0)) {
+                    best = waypoint;
+                    bestScore = score;
+                }
+            }
+            if (best == null || !controller.delete(best.getId())) return false;
+            checkContext(player);
+            pinnedTargets.remove(best.getId());
+            if (best.getId().equals(selectedId)) {
+                selectedId = null;
+                selectedTarget = null;
+                applySelection(player);
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
+    static double waypointAimScore(Vec3 eye, Vec3 look, double x, double y, double z, float zoom) {
+        double dx = x - eye.xCoord, dy = y - eye.yCoord, dz = z - eye.zCoord;
+        double depth = dx * look.xCoord + dy * look.yCoord + dz * look.zCoord;
+        if (depth <= 0.0D || depth > GUNNER_MARK_RANGE) return Double.POSITIVE_INFINITY;
+        double missSq = Math.max(0.0D, dx * dx + dy * dy + dz * dz - depth * depth);
+        double tolerance = Math.min(8.0D, 0.75D + depth * 0.018D / Math.max(1.0F, zoom));
+        return missSq <= tolerance * tolerance ? missSq / (depth * depth) : Double.POSITIVE_INFINITY;
     }
 
     private static boolean saveGunnerMark(EntityPlayer player, Vec3 hit) {

@@ -845,14 +845,14 @@ public class MCH_RenderFarVehicle {
             RenderDefinition definition = renderer.resolveDefinition(pose.entityClassName, pose.entityName);
             if (definition == null) continue;
             MCH_AircraftInfo info = definition.info;
-            double radius = Math.max(0.5D, Math.max(info.bodyWidth / 2D,
-                    Math.max(Math.abs(info.bbZmin), Math.abs(info.bbZmax))));
+            double halfWidth = Math.max(0.5D, info.bodyWidth / 2.0D);
+            double halfLength = Math.max(0.5D, Math.max(Math.abs(info.bbZmin), Math.abs(info.bbZmax)));
             double height = Math.max(0.5D, info.bodyHeight);
             Vec3 centre = Vec3.createVectorHelper(pose.x, pose.y + height / 2D, pose.z);
             if (start.squareDistanceTo(centre) > getVehicleRenderDistance() * getVehicleRenderDistance()) continue;
             boolean retained = pose.aircraftUuid.equals(preferred);
             double distance = retained ? start.squareDistanceTo(centre)
-                    : laserBoxDistance(start, end, pose.x, pose.y, pose.z, radius, height);
+                    : laserHullDistance(start, end, pose.x, pose.y, pose.z, pose.yaw, halfWidth, halfLength, height);
             if (!Double.isFinite(distance) || (!retained && distance >= bestDistance)) continue;
             best = new LaserTarget(pose.aircraftUuid, centre, distance);
             if (retained) return best;
@@ -861,13 +861,15 @@ public class MCH_RenderFarVehicle {
         return best;
     }
 
-    static double laserBoxDistance(Vec3 start, Vec3 end, double x, double y, double z,
-            double radius, double height) {
-        AxisAlignedBB box = AxisAlignedBB.getBoundingBox(x - radius, y, z - radius,
-                x + radius, y + height, z + radius);
-        if (box.isVecInside(start)) return 0D;
-        net.minecraft.util.MovingObjectPosition intercept = box.calculateIntercept(start, end);
-        return intercept == null ? Double.NaN : start.squareDistanceTo(intercept.hitVec);
+    public static double laserHullDistance(Vec3 start, Vec3 end, double x, double y, double z, float yaw,
+                                           double halfWidth, double halfLength, double height) {
+        // Use the drawn hull's width and length in its own coordinates.
+        Vec3 localStart = MCH_Lib.RotVec3(start.xCoord - x, start.yCoord - y, start.zCoord - z, yaw, 0.0F);
+        Vec3 localEnd = MCH_Lib.RotVec3(end.xCoord - x, end.yCoord - y, end.zCoord - z, yaw, 0.0F);
+        AxisAlignedBB box = AxisAlignedBB.getBoundingBox(-halfWidth, 0, -halfLength, halfWidth, height, halfLength);
+        if (box.isVecInside(localStart)) return 0D;
+        net.minecraft.util.MovingObjectPosition hit = box.calculateIntercept(localStart, localEnd);
+        return hit == null ? Double.NaN : localStart.squareDistanceTo(hit.hitVec);
     }
 
     public static final class LaserTarget {

@@ -142,10 +142,11 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
             }
             WGMapLaserClientBridge.Trace terrain = WGMapLaserClientBridge.traceDetailed(worldObj, src, end, hitResult);
             hitResult = terrain.hit;
+            java.util.UUID retained = ac == null && cameraFollowLockEntity ? followedVehicle : null;
             mcheli.render.MCH_RenderFarVehicle.LaserTarget lod = lockEntity
                     ? mcheli.render.MCH_RenderFarVehicle.findLaserTarget(worldObj, src, end,
-                            cameraFollowLockEntity ? followedVehicle : null, ac == null ? -1 : ac.getEntityId()) : null;
-            if (lod != null && (lod.uuid.equals(followedVehicle) || hitResult == null
+                            retained, ac == null ? -1 : ac.getEntityId()) : null;
+            if (lod != null && (lod.uuid.equals(retained) || hitResult == null
                     || lod.hitDistanceSq < src.squareDistanceTo(hitResult.hitVec))) {
                 MovingObjectPosition liveCover = MCH_RayTracer.rayTrace(worldObj, src, lod.centre);
                 WGMapLaserClientBridge.Trace cover = WGMapLaserClientBridge.traceDetailed(worldObj, src, lod.centre, liveCover);
@@ -245,9 +246,10 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
             dist = result.hitVec.distanceTo(start);
         }
         Vec3 hitVec = null;
-        float f1 = 1.0F;
-        List list = user.worldObj.getEntitiesWithinAABBExcludingEntity(user,
-            user.boundingBox.addCoord(lookVec.xCoord * distance, lookVec.yCoord * distance, lookVec.zCoord * distance).expand(f1, f1, f1));
+        AxisAlignedBB rayBounds = AxisAlignedBB.getBoundingBox(
+            Math.min(start.xCoord, end.xCoord), Math.min(start.yCoord, end.yCoord), Math.min(start.zCoord, end.zCoord),
+            Math.max(start.xCoord, end.xCoord), Math.max(start.yCoord, end.yCoord), Math.max(start.zCoord, end.zCoord));
+        List list = user.worldObj.getEntitiesWithinAABBExcludingEntity(user, rayBounds.expand(1.0D, 1.0D, 1.0D));
         double d2 = dist;
 
         for (Object o : list) {

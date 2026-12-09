@@ -217,7 +217,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         exitHint = MCH_VehicleControls.dismountHint();
         reloadHint = MCH_KeyName.getDescOrName(MCH_Config.KeyGUI.prmInt) + " Reload";
         contextHint = MCH_Config.CycleRadarWithMouseWheel.prmBool && selectedInfo != null && selectedInfo.isGPSMissile
-            ? "Wheel GPS / " + key(MCH_Config.KeyFireControlLock) + " Pin" : gunner ? MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " GPS / Ctrl + " + MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " Team GPS"
+            ? "Wheel GPS / " + key(MCH_Config.KeyFireControlLock) + " Pin" : gunner ? MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " GPS / Ctrl + Shift + " + MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " Team GPS"
             : ac.getAcInfo().enableRadar ? (MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel Tracks / " : "") + MCH_KeyName.getDescOrName(MCH_Config.KeyFireControlLock.prmInt) + " Lock"
             : null;
     }
@@ -417,7 +417,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         for (int i = 0; i < systemCount; i++) {
             String binding = (showHints || !MCH_Config.HideKeybind.prmBool) && systemBindings[i] != 0
                 ? "[" + MCH_KeyName.getDescOrName(systemBindings[i]) + "] " : "";
-            right(binding + systems[i], width - MARGIN, height / 2 + i * ROW, systemColors[i]);
+            right(binding + systems[i], width - MARGIN, height / 2 + i * ROW, showHints ? 0xffffffff : systemColors[i]);
         }
         if (flying) {
             gaugeLabels("THR", PERCENTAGES[throttle], MARGIN);
@@ -481,6 +481,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         if (gunnerCompass && !thirdPerson && mc.renderViewEntity instanceof MCH_ViewEntityDummy) {
             centered("Stop moving the mouse to hold aim. Move to release.", centerX, centerY + 24, TEXT_HINT);
+            centered("Ctrl + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
+                centerX, centerY + 24 + ROW, TEXT_HINT);
         }
         if (flightHud) {
             centered("Speed (m/s)", centerX - flightReadoutOffset(), centerY - 37, TEXT_HINT);

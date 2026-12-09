@@ -1,5 +1,6 @@
 package mcheli.weapon;
 
+import mcheli.MCH_Camera;
 import mcheli.MCH_I18n;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
@@ -22,6 +23,10 @@ public class MCH_RenderLockBox extends W_Render {
     private static final double[] eye=new double[3];
 
     public static void renderGuidanceHUD() {
+        renderGuidanceHUD(RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ);
+    }
+
+    public static void renderGuidanceHUD(double originX, double originY, double originZ) {
         EntityClientPlayerMP player = Minecraft.getMinecraft().thePlayer;
         if (player == null) return;
         MCH_EntityAircraft ac = null;
@@ -44,21 +49,20 @@ public class MCH_RenderLockBox extends W_Render {
             MCH_LaserGuidanceSystem laser = (MCH_LaserGuidanceSystem) guidanceSystem;
             if (!laser.shouldDrawMarker(player)) return;
             boolean pending = !laser.targetConfirmed;
+            boolean thermal = MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
 
             double lockPosX = guidanceSystem.getLockPosX();
             double lockPosY = guidanceSystem.getLockPosY();
             double lockPosZ = guidanceSystem.getLockPosZ();
 
-            double posX = RenderManager.renderPosX;
-            double posY = RenderManager.renderPosY;
-            double posZ = RenderManager.renderPosZ;
-
-            RenderManager rm = RenderManager.instance;
-            double distance = Math.sqrt(Math.pow(lockPosX - posX, 2) + Math.pow(lockPosY - posY, 2) + Math.pow(lockPosZ - posZ, 2));
-
-            double x = lockPosX - posX;
-            double y = lockPosY - posY;
-            double z = lockPosZ - posZ;
+            double x = lockPosX - originX;
+            double y = lockPosY - originY;
+            double z = lockPosZ - originZ;
+            modelview.clear();
+            GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, modelview);
+            if (!mcheli.render.MCH_MarkerProjection.eye(modelview, eye)) return;
+            double dx = x - eye[0], dy = y - eye[1], dz = z - eye[2];
+            double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
             // Keep the laser HUD inside vanilla's far plane while retaining the real range label.
             double scale = Math.min(1.0D, Math.max(16.0D,
@@ -79,20 +83,19 @@ public class MCH_RenderLockBox extends W_Render {
                 }
             }
 
-            modelview.clear();GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX,modelview);
-            if(!mcheli.render.MCH_MarkerProjection.eye(modelview,eye)) return;
+            // Place the billboard in camera space from the same frame and origin as its projection.
+            double viewX = (modelview.get(0) * dx + modelview.get(4) * dy + modelview.get(8) * dz) * scale;
+            double viewY = (modelview.get(1) * dx + modelview.get(5) * dy + modelview.get(9) * dz) * scale;
+            double viewZ = (modelview.get(2) * dx + modelview.get(6) * dy + modelview.get(10) * dz) * scale;
+            if (viewZ >= 0.0D) return;
 
             GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT
                     | GL11.GL_CURRENT_BIT | GL11.GL_LINE_BIT | GL11.GL_TEXTURE_BIT);
             GL11.glPushMatrix();
-            GL11.glTranslated(mcheli.render.MCH_MarkerProjection.scaled(x,eye[0],scale),
-                    mcheli.render.MCH_MarkerProjection.scaled(y,eye[1],scale),
-                    mcheli.render.MCH_MarkerProjection.scaled(z,eye[2],scale));
+            GL11.glLoadIdentity();
+            GL11.glTranslated(viewX, viewY, viewZ);
             GL11.glScaled(scale, scale, scale);
-            GL11.glNormal3f(0.0F, 1.0F, 0.0F);
-            GL11.glRotatef(-rm.playerViewY, 0.0F, 1.0F, 0.0F);
-            GL11.glRotatef(rm.playerViewX, 1.0F, 0.0F, 0.0F);
-            GL11.glScalef(-0.02666667F, -0.02666667F, 0.02666667F);
+            GL11.glScalef(0.02666667F, -0.02666667F, 0.02666667F);
             GL11.glDisable(2896);
             GL11.glDepthMask(false);
             GL11.glEnable(3042);
@@ -113,8 +116,11 @@ public class MCH_RenderLockBox extends W_Render {
             tessellator.startDrawing(2);
             tessellator.setBrightness(240);
 
+            // The captured world projection magnifies the box with the camera lens.
             GL11.glLineWidth((float) MCH_Gui.scaleFactor * 1.5F);
-            if (pending) {
+            if (thermal) {
+                tessellator.setColorRGBA_F(1.0F, 1.0F, 1.0F, pending ? 0.55F : 1.0F);
+            } else if (pending) {
                 tessellator.setColorRGBA_F(1.0F, 0.8F, 0.4F, 0.55F);
             } else if (jammed) {
                 tessellator.setColorRGBA_F(1.0F, 0.0F, 0.0F, 1.0F);
@@ -137,7 +143,10 @@ public class MCH_RenderLockBox extends W_Render {
                     fontSize = Math.max(5.0F, Math.min(40.0F, fontSize));
                     String text;
                     int color;
-                    if (pending) {
+                    if (thermal) {
+                        text = String.format("%.1fm", distance);
+                        color = 0xffffff;
+                    } else if (pending) {
                         text = "...";
                         color = 0xffcc66;
                     } else if (jammed) {
@@ -149,7 +158,7 @@ public class MCH_RenderLockBox extends W_Render {
                     }
                     GL11.glScalef(fontSize, fontSize, fontSize);
                     GL11.glEnable(GL11.GL_TEXTURE_2D);
-                    fontRenderer.drawString(text, -fontRenderer.getStringWidth(text) / 2, 0, color);
+                    fontRenderer.drawString(text, -fontRenderer.getStringWidth(text) / 2, 0, color, thermal);
                     GL11.glPopMatrix();
                 }
             }

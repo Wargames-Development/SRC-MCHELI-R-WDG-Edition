@@ -84,6 +84,15 @@ public final class MCH_LaserLodTargetTest {
         }
     }
 
+    @Test public void longHullOnlyIntersectsAcrossItsActualWidth() {
+        Vec3 start = Vec3.createVectorHelper(3, 1, 0);
+        Vec3 end = Vec3.createVectorHelper(3, 1, 50);
+        assertTrue(Double.isNaN(MCH_RenderFarVehicle.laserHullDistance(start, end,
+            0, 0, 20, 0, 2, 6, 3)));
+        assertEquals(18.0D * 18.0D, MCH_RenderFarVehicle.laserHullDistance(start, end,
+            0, 0, 20, 90, 2, 6, 3), 0.001D);
+    }
+
     private static Object get(Class<?> type, Object owner, String name) throws Exception {
         Field field = type.getDeclaredField(name); field.setAccessible(true); return field.get(owner);
     }

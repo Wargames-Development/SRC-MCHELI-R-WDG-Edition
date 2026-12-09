@@ -718,7 +718,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             WGMapGpsClientBridge.tickGunnerWaypoint(this.mc, markKey != 0,
                     !bindingChanged && this.keyMarkGunnerGps.isKeyDown(),
                     org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_LCONTROL)
-                        || org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_RCONTROL));
+                        || org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_RCONTROL),
+                    org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_LSHIFT)
+                        || org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_RSHIFT));
         }
         World world = super.mc.theWorld;
         if (world != null) {

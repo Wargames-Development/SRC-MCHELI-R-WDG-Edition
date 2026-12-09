@@ -94,6 +94,10 @@ final class WGMapTeamGpsClient {
         previousSnapshot = null;
     }
 
+    static WaypointClientController controller() throws IllegalAccessException {
+        return Binding.controller();
+    }
+
     private static final class Binding {
         static final Field CONTROLLER;
         static final Method AUDIENCE;
