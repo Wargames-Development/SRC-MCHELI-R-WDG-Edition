@@ -1,6 +1,9 @@
 package mcheli;
 
+import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.aircraft.MCH_SeatInfo;
+import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.integration.dh.DhLaserTerrainBridge;
 import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
 import net.minecraft.entity.Entity;
@@ -16,6 +19,7 @@ final class MCH_GunnerBlockLock {
     private static final long DH_RETRY_NANOS = 50_000_000L;
     private static final long DH_WAIT_NANOS = 1_500_000_000L;
     private static final double VEHICLE_FOLLOW_RESPONSE = 20.0D;
+    private static final double TERRAIN_YAW_RATE = 360.0D;
 
     private MCH_EntityAircraft aircraft;
     private EntityPlayer player;
@@ -28,7 +32,8 @@ final class MCH_GunnerBlockLock {
     private AimRay lastSteeredAim;
     private boolean awaitingAim = true;
     private boolean followingVehicle;
-    private long lastVehicleFrame;
+    private boolean hasAim;
+    private long lastAimFrame;
     private float yaw;
     private float pitch;
 
@@ -43,7 +48,7 @@ final class MCH_GunnerBlockLock {
     }
 
     void resumeManualAim(MCH_EntityAircraft currentAircraft, EntityPlayer currentPlayer) {
-        if (matches(currentAircraft, currentPlayer) && (point != null || followingVehicle)) {
+        if (matches(currentAircraft, currentPlayer) && hasAim) {
             currentPlayer.rotationYaw = currentPlayer.prevRotationYaw = yaw;
             currentPlayer.rotationPitch = currentPlayer.prevRotationPitch = pitch;
         }
@@ -61,60 +66,82 @@ final class MCH_GunnerBlockLock {
         }
 
         Vec3 eye = view.getPosition(partialTicks).addVector(0, 1.62F - view.yOffset, 0);
-        if (!mouseMoving && vehicleTarget != null) {
-            followVehicle(view, eye, vehicleTarget);
-            return;
-        }
-        followingVehicle = false;
         World world = currentPlayer.worldObj;
-        if (point == null) {
+        MCH_AircraftInfo.Weapon gun = currentAircraft.getGunnerAimGunMount(currentPlayer);
+        if (gun != null) {
+            view.rotationPitch = limitGunPitch(currentAircraft, currentPlayer, gun, view.rotationPitch);
+            view.prevRotationPitch = limitGunPitch(currentAircraft, currentPlayer, gun, view.prevRotationPitch);
+        }
+        boolean follow = !mouseMoving && vehicleTarget != null;
+        if (follow) {
+            if (!followingVehicle) {
+                clearTarget();
+                lastSteeredAim = null;
+                awaitingAim = false;
+            }
+            // Retain the last observed position if the laser briefly loses the vehicle.
+            point = vehicleTarget;
+        } else if (point == null) {
             AimRay aim = aimToTrace(eye, view.getLook(partialTicks), mouseMoving);
             if (aim != null) acquire(world, aim);
             if (pendingAim != null) updateDhAim(world, System.nanoTime());
         }
+        followingVehicle = follow;
         if (point == null) return;
-        if (eye.squareDistanceTo(point) > TRACE_RANGE * TRACE_RANGE || lostLiveBlock(world)) {
+        if (!follow && (eye.squareDistanceTo(point) > TRACE_RANGE * TRACE_RANGE || lostLiveBlock(world))) {
             clearTarget();
             return;
         }
+
+        long now = System.nanoTime();
+        double dt = Math.min((now - lastAimFrame) * 1.0e-9D, 0.05D);
+        lastAimFrame = now;
+        float previousYaw = hasAim ? yaw : view.rotationYaw;
+        float previousPitch = hasAim ? pitch : view.rotationPitch;
         double dx = point.xCoord - eye.xCoord;
         double dy = point.yCoord - eye.yCoord;
         double dz = point.zCoord - eye.zCoord;
-        yaw = yawTo(dx, dz, view.rotationYaw);
-        pitch = pitchTo(dx, dy, dz);
+        yaw = follow || hasAim && currentAircraft instanceof MCH_EntityHeli
+            ? stabilizedYaw(dx, dy, dz, previousYaw, hasAim ? dt : 0.0D, follow)
+            : yawTo(dx, dz, previousYaw);
+        float targetPitch = pitchTo(dx, dy, dz);
+        pitch = follow ? smoothAngle(previousPitch, targetPitch, hasAim ? dt : 0.0D) : targetPitch;
+        if (gun != null) pitch = limitGunPitch(currentAircraft, currentPlayer, gun, pitch);
+        hasAim = true;
         // The camera position already uses the aircraft's interpolated render position.
         view.rotationYaw = view.prevRotationYaw = yaw;
         view.rotationPitch = view.prevRotationPitch = pitch;
     }
 
-    private void followVehicle(MCH_ViewEntityDummy view, Vec3 eye, Vec3 target) {
-        long now = System.nanoTime();
-        if (!followingVehicle) {
-            clearTarget();
-            lastSteeredAim = null;
-            awaitingAim = false;
-            yaw = view.rotationYaw;
-            pitch = view.rotationPitch;
-            lastVehicleFrame = now;
-            followingVehicle = true;
-        }
-        double dt = Math.min((now - lastVehicleFrame) * 1.0e-9D, 0.05D);
-        lastVehicleFrame = now;
-        double dx = target.xCoord - eye.xCoord;
-        double dy = target.yCoord - eye.yCoord;
-        double dz = target.zCoord - eye.zCoord;
-        yaw = smoothAngle(yaw, yawTo(dx, dz, yaw), dt);
-        pitch = smoothAngle(pitch, pitchTo(dx, dy, dz), dt);
-        view.rotationYaw = view.prevRotationYaw = yaw;
-        view.rotationPitch = view.prevRotationPitch = pitch;
+    private static float limitGunPitch(MCH_EntityAircraft aircraft, EntityPlayer player,
+                                       MCH_AircraftInfo.Weapon gun, float pitch) {
+        MCH_SeatInfo seat = aircraft.getSeatInfo(player);
+        return limitPitch(pitch, aircraft.getRotPitch(), gun.minPitch, gun.maxPitch,
+            seat == null ? -90.0F : seat.minPitch, seat == null ? 90.0F : seat.maxPitch);
     }
 
-    void applyVehicleAim(EntityPlayer rider) {
-        // Send the stabilized aim through the normal rider rotation after the render snapshot restores it.
-        if (followingVehicle && rider == player && rider.ridingEntity == mount) {
+    static float limitPitch(float pitch, float hullPitch, float gunMin, float gunMax, float seatMin, float seatMax) {
+        float min = Math.max(seatMin, hullPitch + gunMin);
+        float max = Math.min(seatMax, hullPitch + gunMax);
+        return min <= max ? MathHelper.clamp_float(pitch, min, max)
+            : MathHelper.clamp_float(pitch, seatMin, seatMax);
+    }
+
+    void applyRiderAim(EntityPlayer rider) {
+        // The normal rider look update carries the stabilized angles to the server.
+        if (hasAim && (followingVehicle || aircraft instanceof MCH_EntityHeli) && rider == player && rider.ridingEntity == mount) {
             rider.rotationYaw = rider.prevRotationYaw = yaw;
             rider.rotationPitch = rider.prevRotationPitch = pitch;
         }
+    }
+
+    static float stabilizedYaw(double dx, double dy, double dz, float reference, double seconds, boolean movingTarget) {
+        // Yaw is ambiguous nearly straight down. Keep the heading through small drifts across that point.
+        if (Math.hypot(dx, dz) <= Math.abs(dy) * 0.035D) return reference;
+        float desired = yawTo(dx, dz, reference);
+        if (movingTarget) return smoothAngle(reference, desired, seconds);
+        float step = (float) (TERRAIN_YAW_RATE * seconds);
+        return reference + MathHelper.clamp_float(desired - reference, -step, step);
     }
 
     static float smoothAngle(float current, float target, double seconds) {
@@ -160,6 +187,7 @@ final class MCH_GunnerBlockLock {
         point = null;
         liveBlock = null;
         pendingAim = null;
+        hasAim = false;
     }
 
     private boolean lostLiveBlock(World world) {

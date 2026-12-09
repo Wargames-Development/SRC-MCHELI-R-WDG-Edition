@@ -983,7 +983,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
                     isRideAircraft = true;
                     this.updateMouseDelta(var20, flightControl ? controlTickDelta : partialTicks);
-                    gunnerSlew = resumeGunnerSlew(var19, var17);
+                    gunnerSlew = resumeGunnerSlew(var19, var17, mouseDeltaX + prevMouseDeltaX, mouseDeltaY + prevMouseDeltaY);
                     boolean var22 = false;
                     float var23 = 0.0F;
                     float var25 = 0.0F;
@@ -1062,7 +1062,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     if (var21 != null && var21.getParent() != null) {
                         this.updateMouseDelta(var20, partialTicks);
                         var19 = var21.getParent();
-                        gunnerSlew = resumeGunnerSlew(var19, var17);
+                        gunnerSlew = resumeGunnerSlew(var19, var17, mouseDeltaX, mouseDeltaY);
                         boolean wi = false;
                         MCH_SeatInfo seatInfo = var19.getSeatInfo(var17);
                         if (seatInfo != null && seatInfo.fixRot && var19.getIsGunnerMode(var17) && !var19.isGunnerLookMode(var17)) {
@@ -1136,18 +1136,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     }
                 }
 
-                if (var19 != null) {
-                    if (var19.getSeatIdByEntity(var17) == 0 && !var19.isDestroyed()) {
-                        var19.lastRiderYaw = var17.rotationYaw;
-                        //System.out.println("yaw12");
-                        var19.prevLastRiderYaw = var17.prevRotationYaw;
-                        //System.out.println("yaw13");
-                        var19.lastRiderPitch = var17.rotationPitch;
-                        var19.prevLastRiderPitch = var17.prevRotationPitch;
-                    }
-
-                    var19.updateWeaponsRotationForRender(partialTicks);
-                }
+                MCH_ViewEntityDummy var24 = MCH_ViewEntityDummy.getInstance(var17.worldObj);
+                boolean gunnerCamera = var24 == mc.renderViewEntity && isGunnerCameraView(var19, var17);
+                boolean heliGunner = gunnerCamera && var19 instanceof MCH_EntityHeli;
+                if (var19 != null && !heliGunner) updateWeaponRenderAim(var19, var17, partialTicks);
 
                 // Apply the transition after saving the actual rider orientation for controls and weapons.
                 if (blendFreelookReturn) {
@@ -1156,7 +1148,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     resetFreelookReturn();
                 }
 
-                MCH_ViewEntityDummy var24 = MCH_ViewEntityDummy.getInstance(var17.worldObj);
                 if (var24 != null) {
                     var24.rotationYaw = var17.rotationYaw;
                     //System.out.println("yaw14");
@@ -1172,10 +1163,14 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     }
                 }
 
-                if (isGunnerCameraView(var19, var17) && var24 == mc.renderViewEntity) {
+                if (gunnerCamera) {
                     mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(var19, var17);
                     Vec3 vehiclePoint = laser == null ? null : laser.getGunnerTrackedPoint(var17, partialTicks);
                     gunnerBlockLock.update(var19, var17, var24, gunnerSlew, partialTicks, vehiclePoint);
+                    if (heliGunner) {
+                        gunnerBlockLock.applyRiderAim(var17);
+                        updateWeaponRenderAim(var19, var17, partialTicks);
+                    }
                 } else {
                     gunnerBlockLock.reset();
                 }
@@ -1202,8 +1197,18 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             && !aircraft.isMissileCameraMode(player);
     }
 
-    private boolean resumeGunnerSlew(MCH_EntityAircraft aircraft, EntityPlayer player) {
-        if ((mouseDeltaX == 0.0D && mouseDeltaY == 0.0D) || !isGunnerCameraView(aircraft, player)) {
+    private static void updateWeaponRenderAim(MCH_EntityAircraft aircraft, EntityPlayer player, float partialTicks) {
+        if (aircraft.getSeatIdByEntity(player) == 0 && !aircraft.isDestroyed()) {
+            aircraft.lastRiderYaw = player.rotationYaw;
+            aircraft.prevLastRiderYaw = player.prevRotationYaw;
+            aircraft.lastRiderPitch = player.rotationPitch;
+            aircraft.prevLastRiderPitch = player.prevRotationPitch;
+        }
+        aircraft.updateWeaponsRotationForRender(partialTicks);
+    }
+
+    private boolean resumeGunnerSlew(MCH_EntityAircraft aircraft, EntityPlayer player, double yawInput, double pitchInput) {
+        if ((yawInput == 0.0D && pitchInput == 0.0D) || !isGunnerCameraView(aircraft, player)) {
             return false;
         }
         mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(aircraft, player);
@@ -1616,7 +1621,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
         restoreRiderRenderPositions("render_end");
         if (this.mc.thePlayer != null) {
-            gunnerBlockLock.applyVehicleAim(this.mc.thePlayer);
+            gunnerBlockLock.applyRiderAim(this.mc.thePlayer);
             MCH_ClientTickHandlerBase.applyRotLimit(this.mc.thePlayer);
             MCH_ViewEntityDummy mCH_ViewEntityDummy = MCH_ViewEntityDummy.getInstance(this.mc.thePlayer.worldObj);
             if (mCH_ViewEntityDummy != null) {

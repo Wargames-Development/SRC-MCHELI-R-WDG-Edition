@@ -10,6 +10,7 @@ import mcheli.command.MCH_Command;
 import mcheli.event.AircraftDamageEvent;
 import mcheli.event.AircraftDestoryEvent;
 import mcheli.flare.*;
+import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.multiplay.MCH_Multiplay;
 import mcheli.mob.MCH_EntityGunner;
 import mcheli.tank.MCH_EntityTank;
@@ -6038,6 +6039,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 }
 
                 int lastUsedIndex = currentWs.getCurrentWeaponIndex();
+                MCH_AircraftInfo.Weapon aimGun = getGunnerAimGunMount(prm.user);
+                if (aimGun != null && Float.isFinite(prm.user.rotationYaw) && Float.isFinite(prm.user.rotationPitch)) {
+                    // The fire packet can arrive between aircraft ticks. Use the latest rider look
+                    // angles for guns with unrestricted azimuth, keeping the mount's elevation limits.
+                    currentWs.rotationYaw = MathHelper.wrapAngleTo180_float(prm.user.rotationYaw - getRotYaw() - aimGun.defaultYaw);
+                    currentWs.rotationPitch = MathHelper.clamp_float(
+                        MathHelper.wrapAngleTo180_float(prm.user.rotationPitch - getRotPitch()), aimGun.minPitch, aimGun.maxPitch);
+                }
                 if (currentWs.use(prm)) {
                     MCH_WeaponSet[] shift = this.weapons;
                     int arr$ = shift.length;
@@ -6113,6 +6122,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (seat != 0 || !weapon.canUsePilot || assigned < 0 || assigned > getSeatNum()) return false;
         Entity occupant = getEntityBySeatId(assigned);
         return !(occupant instanceof EntityPlayer) && !(occupant instanceof MCH_EntityGunner);
+    }
+
+    public MCH_AircraftInfo.Weapon getGunnerAimGunMount(Entity operator) {
+        if (!(this instanceof MCH_EntityHeli) || !(operator instanceof EntityPlayer)
+            || !getIsGunnerMode(operator)) return null;
+        int id = getCurrentWeaponID(operator);
+        MCH_WeaponInfo weapon = getWeaponInfoById(id);
+        if (weapon == null || !weapon.isGun() || !canSelectWeaponForSeat(getSeatIdByEntity(operator), id)) return null;
+        MCH_AircraftInfo.Weapon mount = getAcInfo().getWeaponById(id);
+        return mount.minYaw <= -360.0F && mount.maxYaw >= 360.0F && mount.minPitch < mount.maxPitch ? mount : null;
     }
 
     /** Slots follow definition order and page with the current selection. */

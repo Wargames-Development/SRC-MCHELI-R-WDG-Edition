@@ -47,4 +47,18 @@ public class MCH_GunnerBlockLockTest {
         assertEquals(slowFrame, fastFrame, 0.001F);
         org.junit.Assert.assertTrue(slowFrame > 179.0F && slowFrame < 181.0F);
     }
+
+    @Test
+    public void terrainAimKeepsItsHeadingThroughSmallDriftsAcrossThePointBelow() {
+        assertEquals(35.0F, MCH_GunnerBlockLock.stabilizedYaw(1, -50, 0, 35, 0.02D, false), 0.001F);
+        assertEquals(35.0F, MCH_GunnerBlockLock.stabilizedYaw(-1, -50, 0, 35, 0.02D, false), 0.001F);
+        assertEquals(42.2F, MCH_GunnerBlockLock.stabilizedYaw(-3, -50, 0, 35, 0.02D, false), 0.001F);
+    }
+
+    @Test
+    public void sightPitchRespectsGunElevationAndSeatLimitsAsHullPitchChanges() {
+        assertEquals(45.0F, MCH_GunnerBlockLock.limitPitch(45, 0, -10, 70, -10, 70), 0.001F);
+        assertEquals(70.0F, MCH_GunnerBlockLock.limitPitch(85, 5, -10, 70, -10, 70), 0.001F);
+        assertEquals(60.0F, MCH_GunnerBlockLock.limitPitch(85, -10, -10, 70, -10, 70), 0.001F);
+    }
 }

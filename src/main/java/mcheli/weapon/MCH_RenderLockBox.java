@@ -23,7 +23,7 @@ import java.nio.FloatBuffer;
 import java.util.List;
 
 public class MCH_RenderLockBox extends W_Render {
-    private static final float BOX_HALF_SIZE = 12.0F;
+    private static final float BOX_HALF_SIZE = 6.0F;
     private static final FloatBuffer modelview = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer projection = BufferUtils.createFloatBuffer(16);
     private static final double[] eye = new double[3];
