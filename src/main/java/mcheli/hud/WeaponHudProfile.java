@@ -13,7 +13,10 @@ public enum WeaponHudProfile {
     GPS,
     TANK_CANNON,
     TANK_MACHINE_GUN,
-    TANK_ATGM;
+    TANK_ATGM,
+    HELICOPTER_GUN,
+    HELICOPTER_LASER,
+    HELICOPTER_GUIDED;
 
     public static WeaponHudProfile fighterReticleFor(MCH_WeaponInfo weapon) {
         if (weapon == null) return AUTO;
@@ -44,6 +47,7 @@ public enum WeaponHudProfile {
     }
 
     public static WeaponHudProfile reticleFor(MCH_WeaponInfo weapon, boolean fighter, VehicleHudProfile vehicle) {
+        if (vehicle == VehicleHudProfile.HELICOPTER) return helicopterReticleFor(weapon);
         WeaponHudProfile profile = reticleFor(weapon, fighter);
         if (weapon == null || profile != AUTO) return profile;
         String name = weapon.name;
@@ -58,6 +62,22 @@ public enum WeaponHudProfile {
             return TANK_ATGM;
         }
         return AUTO;
+    }
+
+    private static WeaponHudProfile helicopterReticleFor(MCH_WeaponInfo weapon) {
+        if (weapon == null) return AUTO;
+        if (weapon.hudProfile != AUTO) return weapon.hudProfile;
+        if (weapon.isGun()) return HELICOPTER_GUN;
+        WeaponHudProfile shared = reticleFor(weapon, false);
+        if (shared != AUTO) return shared;
+        if (weapon.laserGuidance) return HELICOPTER_LASER;
+        if ("aamissile".equalsIgnoreCase(weapon.type) && weapon.isHeatSeekerMissile && !weapon.antiRadiationMissile) return INFRARED;
+        if ("atmissile".equalsIgnoreCase(weapon.type) || "tvmissile".equalsIgnoreCase(weapon.type)) return HELICOPTER_GUIDED;
+        return AUTO;
+    }
+
+    public boolean isHelicopterSight() {
+        return this == HELICOPTER_GUN || this == HELICOPTER_LASER || this == HELICOPTER_GUIDED;
     }
 
     public boolean isTankSight() {

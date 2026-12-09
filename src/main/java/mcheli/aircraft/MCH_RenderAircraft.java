@@ -699,7 +699,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     }
 
-    private static float getTurretRenderYaw(MCH_EntityAircraft ac, float tickTime) {
+    public static float getTurretRenderYaw(MCH_EntityAircraft ac, float tickTime) {
         if (ac instanceof MCH_EntityTank) {
             float aim = W_Lib.isClientPlayer(ac.getRiddenByEntity()) ? ac.getLastRiderYaw()
                     : MCH_Lib.smoothRot(ac.getLastRiderYaw(), ac.prevLastRiderYaw, tickTime);

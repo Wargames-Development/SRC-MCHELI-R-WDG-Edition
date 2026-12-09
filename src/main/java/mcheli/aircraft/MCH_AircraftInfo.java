@@ -449,7 +449,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         this.weaponSetList = new ArrayList();
         this.seatList = new ArrayList();
         this.exclusionSeatList = new ArrayList();
-        this.hudProfile = VehicleHudProfile.forVehicle(this.name);
+        this.hudProfile = getDefaultHudProfile();
         this.bodyHeight = 0.7F;
         this.bodyWidth = 2.0F;
         this.isFloat = false;
@@ -1229,7 +1229,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
                                                 this.exclusionSeatList.add(var27);
                                             }
                                         } else if (item.equalsIgnoreCase("HudProfile")) {
-                                            this.hudProfile = VehicleHudProfile.parse(data, this.name);
+                                            this.hudProfile = VehicleHudProfile.parse(data, getDefaultHudProfile());
                                         } else if (item.compareTo("enablenightvision") == 0) {
                                             this.isEnableNightVision = this.toBool(data);
                                         } else if (item.compareTo("enableentityradar") == 0) {
@@ -1923,6 +1923,10 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         return base;
     }
 
+    protected VehicleHudProfile getDefaultHudProfile() {
+        return VehicleHudProfile.forVehicle(this.name);
+    }
+
     public void preReload() {
         this.thermalProfiles.clear();
         this.survivalPickup = null;
@@ -1934,7 +1938,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         this.canopyList.clear();
         this.flare = new MCH_AircraftInfo.Flare();
         this.hatchList.clear();
-        this.hudProfile = VehicleHudProfile.forVehicle(this.name);
+        this.hudProfile = getDefaultHudProfile();
         this.landingGear.clear();
         this.particleSplashs.clear();
         this.searchLights.clear();

@@ -3,6 +3,7 @@ package mcheli.helicopter;
 import mcheli.MCH_Config;
 import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.hud.VehicleHudProfile;
 import net.minecraft.item.Item;
 
 import java.util.ArrayList;
@@ -41,6 +42,11 @@ public class MCH_HeliInfo extends MCH_AircraftInfo {
 
     public int getDefaultMaxZoom() {
         return 8;
+    }
+
+    @Override
+    protected VehicleHudProfile getDefaultHudProfile() {
+        return VehicleHudProfile.HELICOPTER;
     }
 
     public Item getItem() {

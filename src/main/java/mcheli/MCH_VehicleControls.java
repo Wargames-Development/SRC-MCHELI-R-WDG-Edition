@@ -35,10 +35,8 @@ public final class MCH_VehicleControls {
     private static final float MIN_ZOOM = 1.5F;
     private static final int ZOOM_PRESETS = 3;
     private static final float[] adjustedZoom = new float[ZOOM_PRESETS];
-    private static int zoomStage;
+    private static final ZoomPresetInput zoomPreset = new ZoomPresetInput();
     private static boolean zoomEnabled;
-    private static boolean zoomKeyPressed;
-    private static boolean zoomKeyScrolled;
     private static float lastOpticalZoom = 1.0F;
     private static float vanillaDistance;
     private static float chaseDistance;
@@ -160,10 +158,8 @@ public final class MCH_VehicleControls {
         aircraft = current;
         mount = currentMount;
         Arrays.fill(adjustedZoom, 0.0F);
-        zoomStage = 0;
+        zoomPreset.reset();
         zoomEnabled = false;
-        zoomKeyPressed = false;
-        zoomKeyScrolled = false;
         requestedSlot = -1;
     }
 
@@ -182,16 +178,13 @@ public final class MCH_VehicleControls {
             return true;
         }
         if (key != MCH_Config.KeyVehicleZoom.prmInt) return false;
-        if (pressed) {
-            zoomKeyPressed = focused;
-        } else {
-            if (focused && firstPerson && zoomKeyPressed && !zoomKeyScrolled) {
-                zoomStage = (zoomStage + 1) % ZOOM_PRESETS;
-            }
-            zoomKeyPressed = false;
-            zoomKeyScrolled = false;
-        }
+        zoomPreset.update(pressed && focused, focused && firstPerson);
         return true;
+    }
+
+    private static boolean isZoomPresetHeld() {
+        int key = MCH_Config.KeyVehicleZoom.prmInt;
+        return key != MCH_Config.KeyVehicleZoomToggle.prmInt && MCH_Key.isKeyDown(key);
     }
 
     static boolean handleMouse(Minecraft mc, MouseEvent event) {
@@ -206,9 +199,7 @@ public final class MCH_VehicleControls {
         }
         int steps = event.dwheel / 120;
         if (steps == 0) steps = Integer.signum(event.dwheel);
-        int presetBinding = MCH_Config.KeyVehicleZoom.prmInt;
-        if (mc.inGameHasFocus && presetBinding != MCH_Config.KeyVehicleZoomToggle.prmInt && MCH_Key.isKeyDown(presetBinding)) {
-            zoomKeyScrolled = true;
+        if (zoomPreset.consumeWheel(mc.inGameHasFocus && isZoomPresetHeld())) {
             if (mc.gameSettings.thirdPersonView == 0) {
                 adjustZoom(current, steps);
             } else if (MCH_ServerSettings.enableCamDistChange) {
@@ -271,10 +262,7 @@ public final class MCH_VehicleControls {
         lastCameraFrame = now;
         boolean thirdPerson = mc.gameSettings.thirdPersonView != 0;
         boolean focused = mc.currentScreen == null && mc.inGameHasFocus;
-        if (!focused) {
-            zoomKeyPressed = false;
-            zoomKeyScrolled = false;
-        }
+        zoomPreset.update(focused && isZoomPresetHeld(), focused && !thirdPerson);
         if (thirdPerson && MCH_ServerSettings.enableCamDistChange && chaseDistance != targetChaseDistance) {
             chaseDistance = approach(chaseDistance, targetChaseDistance, seconds, CHASE_RESPONSE);
             W_Reflection.setThirdPersonDistance(chaseDistance);
@@ -310,20 +298,49 @@ public final class MCH_VehicleControls {
     }
 
     private static float zoomAtStage(MCH_EntityAircraft aircraft) {
-        float adjusted = adjustedZoom[zoomStage];
-        return adjusted > 0.0F ? adjusted : firstPreset(aircraft) + zoomStage * zoomSpacing(aircraft);
+        int stage = zoomPreset.stage;
+        float adjusted = adjustedZoom[stage];
+        return adjusted > 0.0F ? adjusted : firstPreset(aircraft) + stage * zoomSpacing(aircraft);
     }
 
     public static int getSelectedZoomPreset() {
-        return zoomStage + 1;
+        return zoomPreset.stage + 1;
     }
 
     private static void adjustZoom(MCH_EntityAircraft aircraft, int steps) {
         float spacing = zoomSpacing(aircraft);
-        float preset = firstPreset(aircraft) + zoomStage * spacing;
+        int stage = zoomPreset.stage;
+        float preset = firstPreset(aircraft) + stage * spacing;
         // Keep each preset's fine adjustment inside its own range.
-        adjustedZoom[zoomStage] = MathHelper.clamp_float(zoomAtStage(aircraft) + steps * spacing * 0.04F,
+        adjustedZoom[stage] = MathHelper.clamp_float(zoomAtStage(aircraft) + steps * spacing * 0.04F,
             Math.max(MIN_ZOOM, preset - spacing * 0.45F), Math.min(maxZoom(aircraft), preset + spacing * 0.45F));
+    }
+
+    static final class ZoomPresetInput {
+        int stage;
+        private boolean pressed;
+        private boolean scrolled;
+
+        void update(boolean held, boolean cyclingAllowed) {
+            if (!held) {
+                if (pressed && !scrolled && cyclingAllowed) stage = (stage + 1) % ZOOM_PRESETS;
+                scrolled = false;
+            }
+            pressed = held;
+        }
+
+        boolean consumeWheel(boolean held) {
+            if (!held) return false;
+            // Forge can deliver the wheel event before the keyboard press event.
+            pressed = true;
+            scrolled = true;
+            return true;
+        }
+
+        void reset() {
+            stage = 0;
+            update(false, false);
+        }
     }
 
     private static final class AngelicaZoom {

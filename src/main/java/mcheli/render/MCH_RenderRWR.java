@@ -19,6 +19,7 @@ import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.tank.MCH_EntityTank;
+import mcheli.hud.VehicleHudProfile;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.vehicle.MCH_VehicleInfoManager;
 import mcheli.vehicle.MCH_EntityVehicle;
@@ -151,9 +152,10 @@ public class MCH_RenderRWR {
         if (ac == null || ac.getAcInfo() == null) {
             return;
         }
+        boolean tank = ac instanceof MCH_EntityTank;
         boolean hasLegacyRwr = ac.getAcInfo().hasRWR;
         boolean enableRadarPanel = ac.getAcInfo().enableRadar;
-        if (ac instanceof MCH_EntityTank && enableRadarPanel && hasLegacyRwr) {
+        if (tank && enableRadarPanel && hasLegacyRwr) {
             hasLegacyRwr = false;
         }
         if (enableRadarPanel && !ac.isRadarEnabledRuntime()) {
@@ -164,7 +166,7 @@ public class MCH_RenderRWR {
         }
         if (enableRadarPanel && ac.isRadarEnabledRuntime()) {
             renderRadarScanPanel(mc, sc, player, ac, event.partialTicks);
-            if (ac instanceof MCH_EntityTank) {
+            if (tank) {
                 return;
             }
         }
@@ -197,11 +199,10 @@ public class MCH_RenderRWR {
                 }
             } else if (ac instanceof MCH_EntityHeli) {
                 rwr = RWR_HELI;
-            } else if (ac instanceof MCH_EntityTank) {
+            } else if (tank) {
                 rwr = RWR_TANK;
-                RWR_SIZE = 160;
-                RWR_CENTER_X = 220;
-                RWR_CENTER_Y = 370;
+                RWR_SIZE = 100;
+                RWR_CENTER_Y = 340;
                 MIN_DISTANCE = 15;
                 MAX_DISTANCE = 800;
                 MIN_RADIUS = 30;
@@ -214,7 +215,7 @@ public class MCH_RenderRWR {
             double sx = height * (RWR_CENTER_X / SCREEN_HEIGHT_ADAPT_CONSTANT);
             double sy = height * (RWR_CENTER_Y / SCREEN_HEIGHT_ADAPT_CONSTANT);
             boolean flightGauges = (ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli) && !ac.getAcInfo().isFloat;
-            double bottom = height - (flightGauges ? 130.0D : 24.0D);
+            double bottom = height - (flightGauges ? 130.0D : tank ? 111.0D : 24.0D);
             int sizeLimit = (int) (Math.min(bottom - 8.0D, width - 16.0D) * SCREEN_HEIGHT_ADAPT_CONSTANT / height);
             RWR_SIZE = Math.min(RWR_SIZE * 6 / 5, sizeLimit);
             if (RWR_SIZE <= 0) {
@@ -222,7 +223,7 @@ public class MCH_RenderRWR {
                 return;
             }
             double radius = height * (RWR_SIZE / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
-            sx = Math.max(radius + 8.0D, Math.min(sx, width - radius - 8.0D));
+            sx = tank ? radius + 8.0D : Math.max(radius + 8.0D, Math.min(sx, width - radius - 8.0D));
             sy = flightGauges ? Math.min(height * 0.66D, bottom - radius) : Math.min(sy, bottom - radius);
             drawRWRCircle(sx, sy, sc, rwr, RWR_SIZE);
             if(ac.jammingTick > 0) {
@@ -231,8 +232,12 @@ public class MCH_RenderRWR {
             long nowTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
             RwrHudState hudState = updateRwrHudState(ac, nowTick);
             renderRwrThreatRing(mc, sc, ac, player, sx, sy, RWR_SIZE, event.partialTicks, hudState, nowTick);
-            drawLockIndicators(mc, sx, sy + radius, radius, hasOutgoingLock(ac, player),
-                hudState.ownMissileTracking, hudState.lockUntilTick >= nowTick, hudState.missileUntilTick >= nowTick, nowTick);
+            boolean mainBattleTank = tank && (ac.getAcInfo().hudProfile == VehicleHudProfile.ABRAMS
+                || "MBT".equalsIgnoreCase(ac.getAcInfo().nameOnAdvancedAARadar));
+            if (!mainBattleTank) {
+                drawLockIndicators(mc, sx, sy + radius, radius, hasOutgoingLock(ac, player),
+                    hudState.ownMissileTracking, hudState.lockUntilTick >= nowTick, hudState.missileUntilTick >= nowTick, nowTick);
+            }
         }
         GL11.glPopMatrix();
     }

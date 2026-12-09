@@ -2,6 +2,7 @@ package mcheli;
 
 import mcheli.hud.VehicleHudProfile;
 import mcheli.hud.WeaponHudProfile;
+import mcheli.helicopter.MCH_HeliInfo;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.tank.MCH_TankInfo;
 import mcheli.weapon.MCH_WeaponInfo;
@@ -105,5 +106,48 @@ public class MCH_VehicleHudProfileTest {
 
         tow.hudProfile = WeaponHudProfile.OPTIC;
         assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(tow, false, bradley.hudProfile));
+    }
+
+    @Test
+    public void helicoptersDefaultToSharedHudAndRespectOverrides() {
+        for (String name : new String[] {"ah6j", "ah64e", "transport"}) {
+            MCH_HeliInfo heli = new MCH_HeliInfo(name);
+            assertEquals(VehicleHudProfile.HELICOPTER, heli.hudProfile);
+            heli.loadItemData("hudprofile", "standard");
+            assertEquals(VehicleHudProfile.STANDARD, heli.hudProfile);
+            heli.loadItemData("hudprofile", "unknown");
+            assertEquals(VehicleHudProfile.HELICOPTER, heli.hudProfile);
+            heli.loadItemData("hudprofile", "standard");
+            heli.preReload();
+            assertEquals(VehicleHudProfile.HELICOPTER, heli.hudProfile);
+        }
+    }
+
+    @Test
+    public void helicopterSightsUseWeaponMechanismInEverySeat() {
+        VehicleHudProfile heli = VehicleHudProfile.HELICOPTER;
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("test");
+        weapon.type = "MachineGun2";
+        weapon.laserGuidance = true;
+        assertEquals(WeaponHudProfile.HELICOPTER_GUN, WeaponHudProfile.reticleFor(weapon, false, heli));
+
+        weapon.type = "TVMissile";
+        assertEquals(WeaponHudProfile.HELICOPTER_LASER, WeaponHudProfile.reticleFor(weapon, false, heli));
+        weapon.laserGuidance = false;
+        assertEquals(WeaponHudProfile.HELICOPTER_GUIDED, WeaponHudProfile.reticleFor(weapon, false, heli));
+
+        weapon.type = "ATMissile";
+        weapon.activeRadar = true;
+        assertEquals(WeaponHudProfile.RADAR, WeaponHudProfile.reticleFor(weapon, false, heli));
+        weapon.activeRadar = false;
+        weapon.type = "AAMissile";
+        assertEquals(WeaponHudProfile.INFRARED, WeaponHudProfile.reticleFor(weapon, false, heli));
+
+        weapon.type = "Rocket";
+        assertEquals(WeaponHudProfile.ROCKET, WeaponHudProfile.reticleFor(weapon, false, heli));
+        weapon.isGPSMissile = true;
+        assertEquals(WeaponHudProfile.GPS, WeaponHudProfile.reticleFor(weapon, false, heli));
+        weapon.hudProfile = WeaponHudProfile.OPTIC;
+        assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(weapon, false, heli));
     }
 }

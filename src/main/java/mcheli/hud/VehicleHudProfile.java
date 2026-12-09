@@ -4,7 +4,8 @@ public enum VehicleHudProfile {
     STANDARD,
     MODERN_FIGHTER,
     ABRAMS,
-    BRADLEY;
+    BRADLEY,
+    HELICOPTER;
 
     public static VehicleHudProfile forVehicle(String name) {
         if ("f15ex".equalsIgnoreCase(name) || "f35a".equalsIgnoreCase(name) || "a10".equalsIgnoreCase(name)
@@ -17,9 +18,13 @@ public enum VehicleHudProfile {
     }
 
     public static VehicleHudProfile parse(String value, String vehicle) {
+        return parse(value, forVehicle(vehicle));
+    }
+
+    public static VehicleHudProfile parse(String value, VehicleHudProfile fallback) {
         for (VehicleHudProfile profile : values()) {
             if (profile.name().equalsIgnoreCase(value.trim())) return profile;
         }
-        return forVehicle(vehicle);
+        return fallback;
     }
 }
