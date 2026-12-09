@@ -156,7 +156,6 @@ public final class MCH_VehicleControls {
         lens = MIN_ZOOM;
         zoomEnabled = false;
         requestedSlot = -1;
-        MCH_ClientTickHandlerBase.setMouseWheel(0);
     }
 
     static void handleZoomKey(Minecraft mc) {
@@ -203,11 +202,7 @@ public final class MCH_VehicleControls {
                 if (MCH_RenderRWR.cycleRadarSelection(mc.thePlayer, current, -steps, true) == 1) {
                     MCH_ClientTickHandlerBase.playSoundOK();
                 }
-                return true;
             }
-            MCH_ClientTickHandlerBase.updateMouseWheel(event.dwheel);
-        } else {
-            MCH_ClientTickHandlerBase.updateMouseWheel(event.dwheel);
         }
         return true;
     }

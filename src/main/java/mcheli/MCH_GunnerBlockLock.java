@@ -10,11 +10,12 @@ import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
-/** Client camera stabilization against a fixed terrain point. */
+/** Client camera stabilization on terrain or a laser-tracked vehicle. */
 final class MCH_GunnerBlockLock {
     private static final int TRACE_RANGE = 800;
     private static final long DH_RETRY_NANOS = 50_000_000L;
     private static final long DH_WAIT_NANOS = 1_500_000_000L;
+    private static final double VEHICLE_FOLLOW_RESPONSE = 20.0D;
 
     private MCH_EntityAircraft aircraft;
     private EntityPlayer player;
@@ -26,6 +27,8 @@ final class MCH_GunnerBlockLock {
     private long nextDhQuery;
     private AimRay lastSteeredAim;
     private boolean awaitingAim = true;
+    private boolean followingVehicle;
+    private long lastVehicleFrame;
     private float yaw;
     private float pitch;
 
@@ -36,18 +39,20 @@ final class MCH_GunnerBlockLock {
         clearTarget();
         lastSteeredAim = null;
         awaitingAim = true;
+        followingVehicle = false;
     }
 
     void resumeManualAim(MCH_EntityAircraft currentAircraft, EntityPlayer currentPlayer) {
-        if (matches(currentAircraft, currentPlayer) && point != null) {
+        if (matches(currentAircraft, currentPlayer) && (point != null || followingVehicle)) {
             currentPlayer.rotationYaw = currentPlayer.prevRotationYaw = yaw;
             currentPlayer.rotationPitch = currentPlayer.prevRotationPitch = pitch;
         }
         clearTarget();
+        followingVehicle = false;
     }
 
     void update(MCH_EntityAircraft currentAircraft, EntityPlayer currentPlayer, MCH_ViewEntityDummy view,
-                boolean mouseMoving, float partialTicks) {
+                boolean mouseMoving, float partialTicks, Vec3 vehicleTarget) {
         if (!matches(currentAircraft, currentPlayer)) {
             reset();
             aircraft = currentAircraft;
@@ -56,6 +61,11 @@ final class MCH_GunnerBlockLock {
         }
 
         Vec3 eye = view.getPosition(partialTicks).addVector(0, 1.62F - view.yOffset, 0);
+        if (!mouseMoving && vehicleTarget != null) {
+            followVehicle(view, eye, vehicleTarget);
+            return;
+        }
+        followingVehicle = false;
         World world = currentPlayer.worldObj;
         if (point == null) {
             AimRay aim = aimToTrace(eye, view.getLook(partialTicks), mouseMoving);
@@ -75,6 +85,41 @@ final class MCH_GunnerBlockLock {
         // The camera position already uses the aircraft's interpolated render position.
         view.rotationYaw = view.prevRotationYaw = yaw;
         view.rotationPitch = view.prevRotationPitch = pitch;
+    }
+
+    private void followVehicle(MCH_ViewEntityDummy view, Vec3 eye, Vec3 target) {
+        long now = System.nanoTime();
+        if (!followingVehicle) {
+            clearTarget();
+            lastSteeredAim = null;
+            awaitingAim = false;
+            yaw = view.rotationYaw;
+            pitch = view.rotationPitch;
+            lastVehicleFrame = now;
+            followingVehicle = true;
+        }
+        double dt = Math.min((now - lastVehicleFrame) * 1.0e-9D, 0.05D);
+        lastVehicleFrame = now;
+        double dx = target.xCoord - eye.xCoord;
+        double dy = target.yCoord - eye.yCoord;
+        double dz = target.zCoord - eye.zCoord;
+        yaw = smoothAngle(yaw, yawTo(dx, dz, yaw), dt);
+        pitch = smoothAngle(pitch, pitchTo(dx, dy, dz), dt);
+        view.rotationYaw = view.prevRotationYaw = yaw;
+        view.rotationPitch = view.prevRotationPitch = pitch;
+    }
+
+    void applyVehicleAim(EntityPlayer rider) {
+        // Send the stabilized aim through the normal rider rotation after the render snapshot restores it.
+        if (followingVehicle && rider == player && rider.ridingEntity == mount) {
+            rider.rotationYaw = rider.prevRotationYaw = yaw;
+            rider.rotationPitch = rider.prevRotationPitch = pitch;
+        }
+    }
+
+    static float smoothAngle(float current, float target, double seconds) {
+        return current + MathHelper.wrapAngleTo180_float(target - current)
+            * (float) -Math.expm1(-VEHICLE_FOLLOW_RESPONSE * seconds);
     }
 
     AimRay aimToTrace(Vec3 eye, Vec3 direction, boolean mouseMoving) {

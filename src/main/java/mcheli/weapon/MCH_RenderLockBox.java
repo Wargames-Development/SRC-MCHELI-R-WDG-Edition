@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.Vec3;
 import org.lwjgl.opengl.GL11;
 
 import java.util.List;
@@ -23,10 +24,10 @@ public class MCH_RenderLockBox extends W_Render {
     private static final double[] eye=new double[3];
 
     public static void renderGuidanceHUD() {
-        renderGuidanceHUD(RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ);
+        renderGuidanceHUD(RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ, 1.0F);
     }
 
-    public static void renderGuidanceHUD(double originX, double originY, double originZ) {
+    public static void renderGuidanceHUD(double originX, double originY, double originZ, float partialTicks) {
         EntityClientPlayerMP player = Minecraft.getMinecraft().thePlayer;
         if (player == null) return;
         MCH_EntityAircraft ac = null;
@@ -51,9 +52,10 @@ public class MCH_RenderLockBox extends W_Render {
             boolean pending = !laser.targetConfirmed;
             boolean thermal = MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
 
-            double lockPosX = guidanceSystem.getLockPosX();
-            double lockPosY = guidanceSystem.getLockPosY();
-            double lockPosZ = guidanceSystem.getLockPosZ();
+            Vec3 vehiclePoint = laser.getGunnerTrackedPoint(player, partialTicks);
+            double lockPosX = vehiclePoint == null ? laser.getLockPosX() : vehiclePoint.xCoord;
+            double lockPosY = vehiclePoint == null ? laser.getLockPosY() : vehiclePoint.yCoord;
+            double lockPosZ = vehiclePoint == null ? laser.getLockPosZ() : vehiclePoint.zCoord;
 
             double x = lockPosX - originX;
             double y = lockPosY - originY;

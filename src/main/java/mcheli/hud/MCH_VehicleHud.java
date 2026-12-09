@@ -417,7 +417,13 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         for (int i = 0; i < systemCount; i++) {
             String binding = (showHints || !MCH_Config.HideKeybind.prmBool) && systemBindings[i] != 0
                 ? "[" + MCH_KeyName.getDescOrName(systemBindings[i]) + "] " : "";
-            right(binding + systems[i], width - MARGIN, height / 2 + i * ROW, showHints ? 0xffffffff : systemColors[i]);
+            int x = width - MARGIN;
+            int y = height / 2 + i * ROW;
+            right(systems[i], x, y, systemColors[i]);
+            if (!binding.isEmpty()) {
+                right(binding, x - mc.fontRenderer.getStringWidth(systems[i]), y,
+                    showHints ? 0xffffffff : systemColors[i]);
+            }
         }
         if (flying) {
             gaugeLabels("THR", PERCENTAGES[throttle], MARGIN);

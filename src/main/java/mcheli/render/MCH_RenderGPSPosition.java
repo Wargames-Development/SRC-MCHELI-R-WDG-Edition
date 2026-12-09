@@ -110,7 +110,7 @@ public class MCH_RenderGPSPosition {
         GL11.glPushMatrix();
         GL11.glLoadMatrix(this.worldModelView);
         try {
-            mcheli.weapon.MCH_RenderLockBox.renderGuidanceHUD(originX, originY, originZ);
+            mcheli.weapon.MCH_RenderLockBox.renderGuidanceHUD(originX, originY, originZ, event.partialTicks);
             if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
                 && MCH_EntityAircraft.getAircraft_RiddenOrControl(mc.thePlayer) != null) {
                 this.renderPositionMarker(event.partialTicks, false);

@@ -13,12 +13,16 @@ import mcheli.chain.MCH_EntityChain;
 import mcheli.flare.MCH_EntityChaff;
 import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
 import mcheli.network.packets.PacketLaserGuidanceTargeting;
+import mcheli.render.MCH_RenderFarVehicle;
+import mcheli.render.MCH_RenderGPSPosition;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.wrapper.W_Entity;
 import mcheli.wrapper.W_WorldFunc;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
@@ -40,6 +44,8 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
     public boolean targeting = false;
     public boolean targetConfirmed;
     private java.util.UUID followedVehicle;
+    private MCH_EntityAircraft liveFollowTarget;
+    private boolean gunnerFollow;
     private World markerWorld;
     private Entity markerUser;
     private long markerConfirmedAt = Long.MIN_VALUE;
@@ -79,7 +85,8 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
             targetConfirmed = false;
             terrainMarkerPending = false;
             if (!targeting || user == null || user.worldObj != worldObj) {
-                followedVehicle = null;
+                clearTrackedVehicle();
+                gunnerFollow = false;
                 markerWorld = null;
                 markerUser = null;
                 markerConfirmedAt = Long.MIN_VALUE;
@@ -97,6 +104,9 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
                 ac = ((MCH_EntityUavStation) user.ridingEntity).getControlAircract();
             }
 
+            Minecraft mc = Minecraft.getMinecraft();
+            gunnerFollow = hasLaserGuidancePod && ac != null && user == mc.thePlayer
+                && mc.gameSettings.thirdPersonView == 0 && ac.getIsGunnerMode(user) && !ac.isMissileCameraMode(user);
             if (hasLaserGuidancePod) {
                 yaw = user.rotationYaw;  // 获取玩家的偏航角度
                 pitch = user.rotationPitch;  // 获取玩家的俯仰角度
@@ -116,21 +126,35 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
 
             // Logic ticks must not use RenderManager's previous rendered frame origin.
             // FOV/zoom changes projection, not the world-space designation ray.
-            Entity camera=net.minecraft.client.Minecraft.getMinecraft().renderViewEntity;
+            Entity camera=mc.renderViewEntity;
             if(camera==null || camera.worldObj!=worldObj) camera=user;
             double posX=camera.posX,posY=camera.posY,posZ=camera.posZ;
 
             // 计算发射源
             Vec3 src = W_WorldFunc.getWorldVec3(this.worldObj, posX, posY, posZ);
             Vec3 look = Vec3.createVectorHelper(targetX, targetY, targetZ);
-            if (hasLaserGuidancePod && ac != null && user instanceof net.minecraft.entity.player.EntityPlayer) {
-                Vec3[] aim = mcheli.render.MCH_RenderGPSPosition.getRenderedGunnerAim((net.minecraft.entity.player.EntityPlayer) user);
+            if (hasLaserGuidancePod && ac != null && user instanceof EntityPlayer) {
+                Vec3[] aim = MCH_RenderGPSPosition.getRenderedGunnerAim((EntityPlayer) user);
                 if (aim != null) {
                     src = aim[0];
                     look = aim[1];
                 }
             }
             Vec3 end = src.addVector(look.xCoord * maxDist, look.yCoord * maxDist, look.zCoord * maxDist);
+
+            if (gunnerFollow && lockEntity && followedVehicle != null) {
+                Vec3 retainedPoint = retainedGunnerTarget(ac, src, end);
+                if (retainedPoint != null && src.squareDistanceTo(retainedPoint) <= maxDist * maxDist
+                        && clearTerrainTo(src, retainedPoint)) {
+                    targetPosX = retainedPoint.xCoord;
+                    targetPosY = retainedPoint.yCoord;
+                    targetPosZ = retainedPoint.zCoord;
+                    targetConfirmed = true;
+                    publishClientTarget();
+                    return;
+                }
+                clearTrackedVehicle();
+            }
 
             // 射线检测
             MovingObjectPosition hitResult;
@@ -143,18 +167,16 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
             WGMapLaserClientBridge.Trace terrain = WGMapLaserClientBridge.traceDetailed(worldObj, src, end, hitResult);
             hitResult = terrain.hit;
             java.util.UUID retained = ac == null && cameraFollowLockEntity ? followedVehicle : null;
-            mcheli.render.MCH_RenderFarVehicle.LaserTarget lod = lockEntity
-                    ? mcheli.render.MCH_RenderFarVehicle.findLaserTarget(worldObj, src, end,
+            MCH_RenderFarVehicle.LaserTarget lod = lockEntity
+                    ? MCH_RenderFarVehicle.findLaserTarget(worldObj, src, end,
                             retained, ac == null ? -1 : ac.getEntityId()) : null;
             if (lod != null && (lod.uuid.equals(retained) || hitResult == null
                     || lod.hitDistanceSq < src.squareDistanceTo(hitResult.hitVec))) {
-                MovingObjectPosition liveCover = MCH_RayTracer.rayTrace(worldObj, src, lod.centre);
-                WGMapLaserClientBridge.Trace cover = WGMapLaserClientBridge.traceDetailed(worldObj, src, lod.centre, liveCover);
-                if (!cover.known || cover.hit != null
-                        && src.distanceTo(cover.hit.hitVec) + 0.1D < src.distanceTo(lod.centre)) lod = null;
+                if (!clearTerrainTo(src, lod.centre)) lod = null;
             } else lod = null;
             targetConfirmed = lod != null || terrain.known;
             if (!targetConfirmed) {
+                clearTrackedVehicle();
                 // Only the HUD can retain the previous point while DH reads the new aim path.
                 terrainMarkerPending = terrain.dhPending;
                 if (sendToServer) MCH_MOD.getPacketHandler().sendToServer(new PacketLaserGuidanceTargeting(false, 0, 0, 0));
@@ -169,13 +191,14 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
             if (lod != null) {
                 targetPosX = lod.centre.xCoord; targetPosY = lod.centre.yCoord; targetPosZ = lod.centre.zCoord;
                 followedVehicle = lod.uuid;
-                if (cameraFollowLockEntity)
+                liveFollowTarget = null;
+                if (cameraFollowLockEntity && !gunnerFollow)
                     MCH_PlayerViewHandler.updatePlayerViewDirection(user, targetPosX, targetPosY, targetPosZ, cameraFollowStrength);
             } else if(hitResult.entityHit != null) {
                 boolean jamming = false;
                 //无法锁定释放烟雾弹的地面载具
                 if(hitResult.entityHit instanceof MCH_EntityTank && ((MCH_EntityTank) hitResult.entityHit).isUsingFlareType(10)) {
-                    followedVehicle = null;
+                    clearTrackedVehicle();
                     targetPosX = hitResult.hitVec.xCoord;
                     targetPosY = hitResult.hitVec.yCoord;
                     targetPosZ = hitResult.hitVec.zCoord;
@@ -183,36 +206,90 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
                 }
 
                 if(!jamming) {
-                    followedVehicle = hitResult.entityHit.getUniqueID();
+                    liveFollowTarget = hitResult.entityHit instanceof MCH_EntityAircraft ? (MCH_EntityAircraft) hitResult.entityHit : null;
+                    followedVehicle = liveFollowTarget == null ? null : liveFollowTarget.getUniqueID();
                     targetPosX = hitResult.entityHit.posX;
                     targetPosY = hitResult.entityHit.posY + hitResult.entityHit.height / 2;
                     targetPosZ = hitResult.entityHit.posZ;
                     //让玩家的视角跟随锁定的实体
-                    if (cameraFollowLockEntity) {
+                    if (cameraFollowLockEntity && !gunnerFollow) {
                         MCH_PlayerViewHandler.updatePlayerViewDirection(user, targetPosX, targetPosY, targetPosZ, cameraFollowStrength);
                     }
                 }
 
             } else {
-                followedVehicle = null;
+                clearTrackedVehicle();
                 targetPosX = hitResult.hitVec.xCoord;
                 targetPosY = hitResult.hitVec.yCoord;
                 targetPosZ = hitResult.hitVec.zCoord;
             }
 
-            markerWorld = worldObj;
-            markerUser = user;
-            markerConfirmedAt = worldObj.getTotalWorldTime();
-            if(sendToServer) {
-                MCH_MOD.getPacketHandler().sendToServer(new PacketLaserGuidanceTargeting(true, targetPosX, targetPosY, targetPosZ));
-            }
+            publishClientTarget();
+    }
 
-            if (lockBox != null) {
-                lockBox.setPosition(targetPosX, targetPosY, targetPosZ);
-            } else {
-                lockBox = new MCH_EntityLockBox(worldObj);
-                worldObj.spawnEntityInWorld(lockBox);
-            }
+    @SideOnly(Side.CLIENT)
+    public void clearTrackedVehicle() {
+        followedVehicle = null;
+        liveFollowTarget = null;
+    }
+
+    @SideOnly(Side.CLIENT)
+    private Vec3 retainedGunnerTarget(MCH_EntityAircraft ac, Vec3 from, Vec3 end) {
+        if (liveFollowTarget != null) {
+            return liveTrackedCenter(1.0F);
+        }
+        MCH_RenderFarVehicle.LaserTarget lod =
+            MCH_RenderFarVehicle.findLaserTarget(worldObj, from, end, followedVehicle, ac.getEntityId());
+        return lod != null && followedVehicle.equals(lod.uuid) ? lod.centre : null;
+    }
+
+    @SideOnly(Side.CLIENT)
+    private Vec3 liveTrackedCenter(float partialTicks) {
+        MCH_EntityAircraft target = liveFollowTarget;
+        if (target == null || target.isDead || target.worldObj != worldObj
+            || target.isDestroyed()
+            || (target instanceof MCH_EntityTank && ((MCH_EntityTank) target).isUsingFlareType(10))) return null;
+        if (partialTicks >= 1.0F) {
+            return Vec3.createVectorHelper(target.posX, target.posY + target.height / 2.0D, target.posZ);
+        }
+        return Vec3.createVectorHelper(
+            target.lastTickPosX + (target.posX - target.lastTickPosX) * partialTicks,
+            target.lastTickPosY + (target.posY - target.lastTickPosY) * partialTicks + target.height / 2.0D,
+            target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * partialTicks);
+    }
+
+    @SideOnly(Side.CLIENT)
+    public Vec3 getGunnerTrackedPoint(EntityPlayer viewer, float partialTicks) {
+        if (!gunnerFollow || !targeting || !targetConfirmed || followedVehicle == null || viewer != markerUser
+            || viewer.worldObj != markerWorld || worldObj.getTotalWorldTime() - markerConfirmedAt > 2L) {
+            return null;
+        }
+        return liveFollowTarget == null ? Vec3.createVectorHelper(targetPosX, targetPosY, targetPosZ)
+            : liveTrackedCenter(partialTicks);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void publishClientTarget() {
+        markerWorld = worldObj;
+        markerUser = user;
+        markerConfirmedAt = worldObj.getTotalWorldTime();
+        if(sendToServer) {
+            MCH_MOD.getPacketHandler().sendToServer(new PacketLaserGuidanceTargeting(true, targetPosX, targetPosY, targetPosZ));
+        }
+
+        if (lockBox != null) {
+            lockBox.setPosition(targetPosX, targetPosY, targetPosZ);
+        } else {
+            lockBox = new MCH_EntityLockBox(worldObj);
+            worldObj.spawnEntityInWorld(lockBox);
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private boolean clearTerrainTo(Vec3 start, Vec3 target) {
+        MovingObjectPosition liveCover = MCH_RayTracer.rayTrace(worldObj, start, target);
+        WGMapLaserClientBridge.Trace cover = WGMapLaserClientBridge.traceDetailed(worldObj, start, target, liveCover);
+        return cover.known && (cover.hit == null || start.distanceTo(cover.hit.hitVec) + 0.1D >= start.distanceTo(target));
     }
 
     @SideOnly(Side.CLIENT)

@@ -388,14 +388,12 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             updateAheadPreSolve(player, ac);
 
             int direct = mcheli.MCH_VehicleControls.takeWeaponSlot();
-            int wheel = getMouseWheel();
-            setMouseWheel(0);
             int next = -1;
             if (direct >= 0) {
                 int count = ac.getWeaponBarSlots(player, weaponSlots);
                 if (direct < count) next = weaponSlots[direct];
-            } else if (this.KeySwitchWeapon1.isKeyDown() || this.KeySwitchWeapon2.isKeyDown() || wheel != 0) {
-                next = ac.getNextWeaponID(player, wheel > 0 || this.KeySwitchWeapon1.isKeyDown() ? -1 : 1);
+            } else if (this.KeySwitchWeapon1.isKeyDown() || this.KeySwitchWeapon2.isKeyDown()) {
+                next = ac.getNextWeaponID(player, this.KeySwitchWeapon1.isKeyDown() ? -1 : 1);
             }
             if (next >= 0 && next <= Byte.MAX_VALUE && next != ac.getCurrentWeaponID(player)) {
                 pc.switchWeapon = (byte) next;

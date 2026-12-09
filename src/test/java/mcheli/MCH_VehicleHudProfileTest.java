@@ -18,6 +18,7 @@ public class MCH_VehicleHudProfileTest {
         assertEquals(VehicleHudProfile.MODERN_FIGHTER, f15.hudProfile);
         assertEquals(VehicleHudProfile.MODERN_FIGHTER, f35.hudProfile);
         assertEquals(VehicleHudProfile.MODERN_FIGHTER, a10.hudProfile);
+        assertEquals(VehicleHudProfile.MODERN_FIGHTER, new MCP_PlaneInfo("f16").hudProfile);
         assertEquals(VehicleHudProfile.STANDARD, other.hudProfile);
 
         f15.loadItemData("hudprofile", "standard");

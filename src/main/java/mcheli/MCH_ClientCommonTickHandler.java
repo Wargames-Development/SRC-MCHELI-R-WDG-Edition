@@ -1142,7 +1142,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 }
 
                 if (isGunnerCameraView(var19, var17) && var24 == mc.renderViewEntity) {
-                    gunnerBlockLock.update(var19, var17, var24, gunnerSlew, partialTicks);
+                    mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(var19, var17);
+                    Vec3 vehiclePoint = laser == null ? null : laser.getGunnerTrackedPoint(var17, partialTicks);
+                    gunnerBlockLock.update(var19, var17, var24, gunnerSlew, partialTicks, vehiclePoint);
                 } else {
                     gunnerBlockLock.reset();
                 }
@@ -1173,8 +1175,18 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if ((mouseDeltaX == 0.0D && mouseDeltaY == 0.0D) || !isGunnerCameraView(aircraft, player)) {
             return false;
         }
+        mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(aircraft, player);
+        if (laser != null) laser.clearTrackedVehicle();
         gunnerBlockLock.resumeManualAim(aircraft, player);
         return true;
+    }
+
+    private static mcheli.weapon.MCH_LaserGuidanceSystem currentGunnerLaser(MCH_EntityAircraft aircraft, EntityPlayer player) {
+        MCH_WeaponSet set = aircraft.getCurrentWeapon(player);
+        if (set == null || set.getCurrentWeapon() == null) return null;
+        mcheli.weapon.MCH_IGuidanceSystem guidance = set.getCurrentWeapon().getGuidanceSystem();
+        return guidance instanceof mcheli.weapon.MCH_LaserGuidanceSystem
+            ? (mcheli.weapon.MCH_LaserGuidanceSystem) guidance : null;
     }
 
     public boolean isReturningFromFreelook(MCH_EntityAircraft aircraft, EntityPlayer player) {
@@ -1573,6 +1585,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
         restoreRiderRenderPositions("render_end");
         if (this.mc.thePlayer != null) {
+            gunnerBlockLock.applyVehicleAim(this.mc.thePlayer);
             MCH_ClientTickHandlerBase.applyRotLimit(this.mc.thePlayer);
             MCH_ViewEntityDummy mCH_ViewEntityDummy = MCH_ViewEntityDummy.getInstance(this.mc.thePlayer.worldObj);
             if (mCH_ViewEntityDummy != null) {

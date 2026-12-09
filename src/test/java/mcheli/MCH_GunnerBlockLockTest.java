@@ -37,4 +37,14 @@ public class MCH_GunnerBlockLockTest {
         assertEquals(181.0F, MCH_GunnerBlockLock.yawTo(0.0174524, -0.9998477, 179), 0.001F);
         assertEquals(61.0F, MCH_GunnerBlockLock.yawTo(0, 0, 61), 0.001F);
     }
+
+    @Test
+    public void vehicleFollowUsesTheShortArcAndTheSameResponseAcrossFrameRates() {
+        float slowFrame = MCH_GunnerBlockLock.smoothAngle(179.0F, -179.0F, 0.04D);
+        float fastFrame = MCH_GunnerBlockLock.smoothAngle(179.0F, -179.0F, 0.02D);
+        fastFrame = MCH_GunnerBlockLock.smoothAngle(fastFrame, -179.0F, 0.02D);
+
+        assertEquals(slowFrame, fastFrame, 0.001F);
+        org.junit.Assert.assertTrue(slowFrame > 179.0F && slowFrame < 181.0F);
+    }
 }
