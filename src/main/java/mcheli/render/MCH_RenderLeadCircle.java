@@ -7,8 +7,8 @@ import mcheli.MCH_EntityInfoClientTracker;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
-import mcheli.hud.VehicleHudProfile;
 import mcheli.hud.WeaponHudProfile;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.weapon.MCH_WeaponBase;
 import mcheli.weapon.MCH_WeaponInfo;
@@ -122,7 +122,7 @@ public class MCH_RenderLeadCircle {
         if (solution == null) {
             return;
         }
-        boolean fighterGun = acInfo.hudProfile == VehicleHudProfile.MODERN_FIGHTER
+        boolean fighterGun = ac instanceof MCP_EntityPlane && ac.isPilot(player) && !ac.getIsGunnerMode(player)
             && WeaponHudProfile.fighterReticleFor(info) == WeaponHudProfile.GUN;
         drawLeadCircle(solution.leadPos, fighterGun, ac.camera.getCameraZoom());
         drawDashedLine(solution.lockBoxPos, solution.leadPos, fighterGun);

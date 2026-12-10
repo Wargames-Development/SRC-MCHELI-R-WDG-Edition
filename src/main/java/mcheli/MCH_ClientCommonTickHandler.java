@@ -1319,6 +1319,11 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onRenderGameOverlayEvent(RenderGameOverlayEvent event) {
         if (event.isCancelable()) {
+            if (event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS && gui_GLTD.isDrawGui(mc.thePlayer)
+                && canDrawHud() && (mc.gameSettings.thirdPersonView == 0 || MCH_Config.DisplayHUDThirdPerson.prmBool)) {
+                event.setCanceled(true);
+                return;
+            }
             if ((event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS
                 || event.type == RenderGameOverlayEvent.ElementType.HOTBAR
                 || (event.type == RenderGameOverlayEvent.ElementType.PLAYER_LIST && MCH_Key.isKeyDown(MCH_Config.KeyVehicleHints.prmInt)))
@@ -1337,15 +1342,17 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL || mc.thePlayer == null
             || mc.gameSettings.hideGUI
             || MCH_Camera.currentCameraMode != MCH_Camera.MODE_THERMALVISION
-            || !canDrawHud() || !vehicleHud.isDrawGui(mc.thePlayer)) {
+            || !canDrawHud()) {
             return;
         }
+        MCH_Gui thermalHud = vehicleHud.isDrawGui(mc.thePlayer) ? vehicleHud : gui_GLTD;
+        if (!thermalHud.isDrawGui(mc.thePlayer)) return;
         // Keep the vehicle symbology above the thermal scene, including older FMUR clients.
         mc.entityRenderer.setupOverlayRendering();
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
         try {
             GL11.glDisable(GL11.GL_LIGHTING);
-            vehicleHud.drawOverlay(event.partialTicks, event.resolution.getScaleFactor());
+            thermalHud.drawOverlay(event.partialTicks, event.resolution.getScaleFactor());
         } finally {
             GL11.glPopAttrib();
         }
@@ -1405,8 +1412,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 if (canDrawHud()) {
                     int scaleFactor = scaledresolution.getScaleFactor();
                     for (MCH_Gui gui : this.guis) {
-                        if (gui == vehicleHud && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
-                            && vehicleHud.isDrawGui(player)) {
+                        if ((gui == vehicleHud || gui == gui_GLTD) && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
+                            && gui.isDrawGui(player)) {
                             break;
                         }
                         if (drawGui(gui, partialTicks, scaleFactor))

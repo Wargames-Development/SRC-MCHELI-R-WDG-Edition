@@ -96,16 +96,46 @@ public class MCH_VehicleHudProfileTest {
             weapon.type = "MachineGun1";
             WeaponHudProfile expected = name.startsWith("c_") ? WeaponHudProfile.TANK_CANNON : WeaponHudProfile.TANK_MACHINE_GUN;
             assertEquals(expected, WeaponHudProfile.reticleFor(weapon, false, abrams.hudProfile));
-            assertEquals(WeaponHudProfile.AUTO, WeaponHudProfile.reticleFor(weapon, false, bradley.hudProfile));
+            assertEquals(expected, WeaponHudProfile.reticleFor(weapon, false, bradley.hudProfile));
         }
 
         MCH_WeaponInfo tow = new MCH_WeaponInfo("tvagm_m2a3_tow2n");
         tow.type = "TVMissile";
         assertEquals(WeaponHudProfile.TANK_ATGM, WeaponHudProfile.reticleFor(tow, false, bradley.hudProfile));
-        assertEquals(WeaponHudProfile.AUTO, WeaponHudProfile.reticleFor(tow, false, abrams.hudProfile));
+        assertEquals(WeaponHudProfile.TANK_ATGM, WeaponHudProfile.reticleFor(tow, false, abrams.hudProfile));
 
         tow.hudProfile = WeaponHudProfile.OPTIC;
         assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(tow, false, bradley.hudProfile));
+    }
+
+    @Test
+    public void genericGroundMountsUseTheExistingCannonAndGuidanceSights() {
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("ac_2k22_30mm");
+        weapon.type = "machinegun2";
+        assertEquals(WeaponHudProfile.TANK_CANNON, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.STANDARD, true));
+
+        weapon.type = "aamissile";
+        assertEquals(WeaponHudProfile.INFRARED, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.STANDARD, true));
+        weapon.semiActiveRadar = true;
+        assertEquals(WeaponHudProfile.RADAR, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.STANDARD, true));
+
+        weapon.antiRadiationMissile = true;
+        assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.STANDARD, true));
+    }
+
+    @Test
+    public void alternateEquipmentNeverFallsBackToAWeaponTypeFromUnrelatedFlags() {
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("utility");
+        for (String type : new String[] {"targetingpod", "dispenser", "mkrocket", "smoke", "cas"}) {
+            weapon.type = type;
+            assertEquals(WeaponHudProfile.UTILITY, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.STANDARD, true));
+        }
+        weapon.type = "bomb";
+        assertEquals(WeaponHudProfile.BOMB, WeaponHudProfile.reticleFor(weapon, true, VehicleHudProfile.STANDARD, false));
+        weapon.isGPSMissile = true;
+        assertEquals(WeaponHudProfile.GPS, WeaponHudProfile.reticleFor(weapon, true, VehicleHudProfile.STANDARD, false));
+        weapon.hudProfile = WeaponHudProfile.OPTIC;
+        assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(weapon, true, VehicleHudProfile.STANDARD, false));
     }
 
     @Test

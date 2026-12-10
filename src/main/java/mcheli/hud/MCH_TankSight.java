@@ -10,9 +10,9 @@ final class MCH_TankSight {
 
     static String ammoLabel(WeaponHudProfile profile, int loaded) {
         switch (profile) {
-            case TANK_CANNON: return "MAIN GUN " + loaded;
-            case TANK_MACHINE_GUN: return "MG " + loaded;
-            case TANK_ATGM: return "TOW " + loaded;
+            case TANK_CANNON: return "CANNON " + loaded;
+            case TANK_MACHINE_GUN: return "GUN " + loaded;
+            case TANK_ATGM: return "ATGM " + loaded;
             default: return "";
         }
     }
