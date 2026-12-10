@@ -54,8 +54,6 @@ public class MCH_Config {
     public static MCH_ConfigPrm KeyUnmount;
     public static MCH_ConfigPrm KeyFlare;
     public static MCH_ConfigPrm KeyExtra;
-    public static MCH_ConfigPrm KeyVehicleZoom;
-    public static MCH_ConfigPrm KeyVehicleZoomToggle;
     public static MCH_ConfigPrm KeyVehicleHints;
     public static MCH_ConfigPrm KeyVehicleDismount;
     public static MCH_ConfigPrm KeyVehicleModifier;
@@ -285,12 +283,10 @@ public class MCH_Config {
         KeyAircraftRadarSwitch = new MCH_ConfigPrm("KeyAircraftRadarSwitch", 18);
         KeyMarkGunnerGPS = new MCH_ConfigPrm("KeyVehicleDesignateGps", -98);
         KeyExtra = new MCH_ConfigPrm("KeyVehicleUtility", 25);
-        KeyVehicleZoom = new MCH_ConfigPrm("KeyVehicleZoom", org.lwjgl.input.Keyboard.KEY_Z);
-        KeyVehicleZoomToggle = new MCH_ConfigPrm("KeyVehicleZoomToggle", -99);
         KeyVehicleHints = new MCH_ConfigPrm("KeyVehicleHints", 15);
         KeyVehicleDismount = new MCH_ConfigPrm("KeyVehicleDismount", 57);
         KeyVehicleModifier = new MCH_ConfigPrm("KeyVehicleModifier", 56);
-        KeyVehicleBrake = new MCH_ConfigPrm("KeyVehicleBrake", 57);
+        KeyVehicleBrake = new MCH_ConfigPrm("KeyVehicleBrake", org.lwjgl.input.Keyboard.KEY_LSHIFT);
         KeyAircraftThrottleUp = new MCH_ConfigPrm("KeyAircraftThrottleUp", 42);
         KeyAircraftThrottleDown = new MCH_ConfigPrm("KeyAircraftThrottleDown", 29);
         KeyVehicleAcm = new MCH_ConfigPrm("KeyAircraftAcmToggle", 16);
@@ -305,7 +301,7 @@ public class MCH_Config {
         KeyDownFromRack = new MCH_ConfigPrm("KeyDownFromRack", 22);
         KeyScoreboard = new MCH_ConfigPrm("KeyScoreboard", 184);
         KeyMultiplayManager = new MCH_ConfigPrm("KeyMultiplayManager", 50);
-        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleZoom, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyLaserDesignation, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS, KeyVehicleZoomToggle, KeyVehicleModifier, KeyVehicleBrake, KeyEjectHeli};
+        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyLaserDesignation, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS, KeyVehicleModifier, KeyVehicleBrake, KeyEjectHeli};
         DamageVs = new ArrayList();
         CommandPermission = new ArrayList();
         CommandPermissionList = new ArrayList();
@@ -723,14 +719,12 @@ public class MCH_Config {
     public void load() {
         MCH_InputFile file = new MCH_InputFile();
         boolean hasLaserBinding = false;
-        boolean hasZoomToggleBinding = false;
         if (file.open(configFilePath)) {
             for (String str = file.readLine(); str != null; str = file.readLine()) {
                 int delimiter = str.indexOf('=');
                 if (delimiter >= 0) {
                     String key = str.substring(0, delimiter).trim();
                     if (key.equalsIgnoreCase(KeyLaserDesignation.name)) hasLaserBinding = true;
-                    if (key.equalsIgnoreCase(KeyVehicleZoomToggle.name)) hasZoomToggleBinding = true;
                 }
                 if (str.trim().equalsIgnoreCase("McHeliOutputDebugLog")) {
                     DebugLog = true;
@@ -748,9 +742,6 @@ public class MCH_Config {
         if (!hasLaserBinding && KeyGearUpDown.prmInt == 34 && KeyCurrentWeaponLock.prmInt == 38) {
             KeyGearUpDown.prmInt = 38;
             KeyCurrentWeaponLock.prmInt = 40;
-        }
-        if (!hasZoomToggleBinding && KeyVehicleZoom.prmInt == KeyVehicleZoomToggle.prmIntDefault) {
-            KeyVehicleZoom.prmInt = KeyVehicleZoom.prmIntDefault;
         }
         this.correctionParameter();
     }

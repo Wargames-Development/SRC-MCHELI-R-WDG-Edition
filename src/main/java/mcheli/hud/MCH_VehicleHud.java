@@ -94,7 +94,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private int throttle, tankThrottle, fuel;
     private boolean flying, hasFuel, hasGear;
     private boolean thermalPalette;
-    private String zoomHint, contextHint, exitHint, reloadHint;
+    private String contextHint, exitHint, reloadHint;
     private final String[] systems = new String[7];
     private final int[] systemBindings = new int[7];
     private final int[] systemColors = new int[7];
@@ -284,7 +284,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             String rounds = ac.getAPSShotCapacity() > 0 ? count(ac.aps.remainingShots, ac.getAPSShotCapacity()) : null;
             system("APS", MCH_Config.KeyAPS.prmInt, ac.canUseAPS(), rounds);
         }
-        zoomHint = key(MCH_Config.KeyVehicleZoomToggle);
         exitHint = MCH_VehicleControls.dismountHint();
         reloadHint = MCH_KeyName.getDescOrName(MCH_Config.KeyGUI.prmInt) + " Reload";
         contextHint = MCH_Config.CycleRadarWithMouseWheel.prmBool && selectedInfo != null && selectedInfo.isGPSMissile
@@ -754,8 +753,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             right(seatSwitchHint(ac), width - MARGIN, hintY - ROW, TEXT_HINT);
         }
         if (!MCH_Config.HideKeybind.prmBool) {
-            String cameraControl = thirdPerson ? MCH_KeyName.getDescOrName(MCH_VehicleControls.getZoomPresetBinding())
-                + " + Wheel  Camera distance" : zoomHint + "  Toggle zoom";
+            String cameraControl = thirdPerson ? "RMB + Wheel  Camera distance" : "RMB  Toggle zoom";
             right(cameraControl, width - MARGIN, hintY + ROW, GREEN);
             if (contextHint != null) right(contextHint, width - MARGIN, hintY + 2 * ROW, GREEN);
             right(reloadHint, width - MARGIN, hintY + 3 * ROW, GREEN);
@@ -791,7 +789,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         } else if (pilot && !gunnerCompass) {
             centered(key(MCH_Config.KeyFreeLook) + "  Freelook", centerX, 36, TEXT_HINT);
         }
-        String zoomKey = MCH_KeyName.getDescOrName(MCH_VehicleControls.getZoomPresetBinding());
         int controlsY = centerY - 5 * ROW;
         if (aircraft.getAcInfo().enableRadar && !aircraft.isAirToGroundGunnerMode(player)
             && aircraft.getSeatIdByEntity(player) <= 1) {
@@ -808,11 +805,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             right(key(MCH_Config.KeySwitchMode) + "  Gunner mode", width - MARGIN, controlsY, TEXT_HINT);
         }
         if (!thirdPerson) {
-            right(zoomHint + "  Toggle zoom", width - MARGIN, height / 2 - 3 * ROW, TEXT_HINT);
-            right(zoomKey + "  Cycle zoom (" + MCH_VehicleControls.getSelectedZoomPreset() + "/3)",
-                width - MARGIN, height / 2 - 2 * ROW, TEXT_HINT);
+            right("RMB  Toggle zoom", width - MARGIN, height / 2 - 2 * ROW, TEXT_HINT);
         }
-        right(zoomKey + (thirdPerson ? " + Wheel  Camera distance" : " + Wheel  Fine zoom"),
+        right(thirdPerson ? "RMB + Wheel  Camera distance" : "RMB + Wheel  Adjust zoom",
             width - MARGIN, height / 2 - ROW, TEXT_HINT);
         if (gunnerCompass && !thirdPerson && mc.renderViewEntity instanceof MCH_ViewEntityDummy) {
             int hintY = centerY + 24;

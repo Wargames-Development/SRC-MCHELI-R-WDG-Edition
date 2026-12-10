@@ -204,7 +204,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onVehicleKeyInput(InputEvent.KeyInputEvent event) {
         MCH_VehicleControls.updateMount(mc);
-        MCH_VehicleControls.handleZoomKey(mc);
         MCH_VehicleControls.suppressVanilla(mc);
     }
 
@@ -470,6 +469,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
 
         boolean var12 = super.mc.currentScreen != null;
+        MCH_EntityAircraft chaseAircraft = !var12 && mc.gameSettings.thirdPersonView != 0
+            ? MCH_VehicleControls.occupied(mc) : null;
+        boolean canEnterGunnerView = MCH_VehicleControls.isFlyingVehicle(chaseAircraft)
+            && !chaseAircraft.getIsGunnerMode(var7);
         MCH_ClientTickHandlerBase[] var8 = this.ticks;
         int var10 = var8.length;
 
@@ -477,6 +480,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         for (i$ = 0; i$ < var10; ++i$) {
             MCH_ClientTickHandlerBase g = var8[i$];
             g.onTick(var12);
+        }
+        if (canEnterGunnerView && chaseAircraft.getIsGunnerMode(var7)) {
+            mc.gameSettings.thirdPersonView = 0;
         }
 
         MCH_Gui[] var9 = this.guiTicks;
@@ -1334,7 +1340,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             || !canDrawHud() || !vehicleHud.isDrawGui(mc.thePlayer)) {
             return;
         }
-        // FMUR composites the thermal scene during HELMET Post, over earlier HUD draws.
+        // Keep the vehicle symbology above the thermal scene, including older FMUR clients.
         mc.entityRenderer.setupOverlayRendering();
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
         try {

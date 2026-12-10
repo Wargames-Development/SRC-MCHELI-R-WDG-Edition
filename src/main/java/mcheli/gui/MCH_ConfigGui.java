@@ -186,7 +186,6 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[11] = new MCH_GuiListItemKeyBind(211, 311, x1, MCH_I18n.format("gui.mcheli.key.unmount_mobs"), MCH_Config.KeyUnmount);
         listKeyBindItems[12] = new MCH_GuiListItemKeyBind(212, 312, x1, MCH_I18n.format("gui.mcheli.key.flare"), MCH_Config.KeyFlare);
         listKeyBindItems[13] = new MCH_GuiListItemKeyBind(213, 313, x1, MCH_I18n.format("gui.mcheli.key.vtol_drop_fold_blade"), MCH_Config.KeyExtra);
-        listKeyBindItems[14] = new MCH_GuiListItemKeyBind(214, 314, x1, "Cycle vehicle zoom", MCH_Config.KeyVehicleZoom);
         listKeyBindItems[15] = new MCH_GuiListItemKeyBind(215, 315, x1, "Hold to dismount", MCH_Config.KeyVehicleDismount);
         listKeyBindItems[16] = new MCH_GuiListItemKeyBind(216, 316, x1, MCH_I18n.format("gui.mcheli.key.switch_free_look"), MCH_Config.KeyFreeLook);
         listKeyBindItems[17] = new MCH_GuiListItemKeyBind(217, 317, x1, MCH_I18n.format("gui.mcheli.key.open_gui"), MCH_Config.KeyGUI);
@@ -218,12 +217,10 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[43] = new MCH_GuiListItemKeyBind(243, 343, x1, "Hold for vehicle hints", MCH_Config.KeyVehicleHints);
         listKeyBindItems[44] = new MCH_GuiListItemKeyBind(244, 344, x1, "Aircraft radar", MCH_Config.KeyAircraftRadarSwitch);
         listKeyBindItems[45] = new MCH_GuiListItemKeyBind(245, 345, x1, "Toggle laser designation", MCH_Config.KeyLaserDesignation);
-        listKeyBindItems[46] = new MCH_GuiListItemKeyBind(246, 346, x1, "Toggle vehicle zoom", MCH_Config.KeyVehicleZoomToggle);
         listKeyBindItems[47] = new MCH_GuiListItemKeyBind(247, 347, x1, "Vehicle modifier (hover and seats)", MCH_Config.KeyVehicleModifier);
         listKeyBindItems[48] = new MCH_GuiListItemKeyBind(248, 348, x1, "Vehicle brake", MCH_Config.KeyVehicleBrake);
-        for (int i$1 = 0; i$1 < listKeyBindItems.length; ++i$1) {
-            MCH_GuiListItemKeyBind item = listKeyBindItems[i$1];
-            this.keyBindingList.addItem(item);
+        for (MCH_GuiListItemKeyBind item : listKeyBindItems) {
+            if (item != null) this.keyBindingList.addItem(item);
         }
 
         Iterator var15 = this.listKeyBindingButtons.iterator();
