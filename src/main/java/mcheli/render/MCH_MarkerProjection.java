@@ -32,6 +32,17 @@ public final class MCH_MarkerProjection {
         return Double.isFinite(screenX) && Double.isFinite(screenY) ? Vec3.createVectorHelper(screenX, screenY, 0.0D) : null;
     }
 
+    /** Projects a camera-centered angular radius in half-viewport units. */
+    static Vec3 coneRadii(FloatBuffer projection, double halfAngleDegrees) {
+        double perspective = Math.abs(projection.get(11));
+        if (!(halfAngleDegrees > 0.0D) || !Double.isFinite(halfAngleDegrees) || !(perspective > 0.0D)) return null;
+        // At 90 degrees the boundary reaches the camera plane and has no finite screen position.
+        double slope = Math.tan(Math.toRadians(Math.min(89.99D, halfAngleDegrees))) / perspective;
+        double x = Math.abs(projection.get(0)) * slope;
+        double y = Math.abs(projection.get(5)) * slope;
+        return x > 0 && y > 0 && Double.isFinite(x) && Double.isFinite(y) ? Vec3.createVectorHelper(x, y, 0.0D) : null;
+    }
+
     private static double transformRow(FloatBuffer matrix, int row, double x, double y, double z) {
         return matrix.get(row) * x + matrix.get(row + 4) * y + matrix.get(row + 8) * z + matrix.get(row + 12);
     }

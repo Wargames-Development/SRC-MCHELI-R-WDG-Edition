@@ -67,6 +67,12 @@ public class MCH_RenderGPSPosition {
             point.xCoord - frame.originX, point.yCoord - frame.originY, point.zCoord - frame.originZ);
     }
 
+    public static Vec3 projectHudCone(World world, double halfAngleDegrees) {
+        MCH_RenderGPSPosition frame = activeProjection;
+        return frame == null || world != frame.projectionWorld.get() ? null
+            : MCH_MarkerProjection.coneRadii(frame.worldProjection, halfAngleDegrees);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (MCH_FMURThermal.isHeatPass() || MCH_FMURThermal.isParticlePass()) return;

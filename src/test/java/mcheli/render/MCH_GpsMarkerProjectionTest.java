@@ -27,6 +27,38 @@ public class MCH_GpsMarkerProjectionTest {
         assertNull(MCH_MarkerProjection.screenOffset(model, projection, 0, 0, 100));
     }
 
+    @Test public void seekerBoundaryTracksHorizontalAndVerticalCameraScale() {
+        FloatBuffer projection = FloatBuffer.allocate(16);
+        projection.put(0, 0.5625F);
+        projection.put(5, 1.0F);
+        projection.put(11, -1.0F);
+
+        Vec3 boundary = MCH_MarkerProjection.coneRadii(projection, 30.0D);
+        assertNotNull(boundary);
+        assertEquals(Math.tan(Math.toRadians(30.0D)), boundary.yCoord, 1.0E-9D);
+        assertEquals(boundary.yCoord * 0.5625D, boundary.xCoord, 1.0E-9D);
+
+        projection.put(0, 1.125F);
+        projection.put(5, 2.0F);
+        Vec3 zoomed = MCH_MarkerProjection.coneRadii(projection, 30.0D);
+        assertEquals(2.0D * boundary.xCoord, zoomed.xCoord, 1.0E-9D);
+        assertEquals(2.0D * boundary.yCoord, zoomed.yCoord, 1.0E-9D);
+    }
+
+    @Test public void wideSeekerBoundaryCanExtendPastAllFourCorners() {
+        FloatBuffer projection = FloatBuffer.allocate(16);
+        projection.put(0, 0.5625F);
+        projection.put(5, 1.0F);
+        projection.put(11, -1.0F);
+
+        Vec3 boundary = MCH_MarkerProjection.coneRadii(projection, 70.0D);
+        assertTrue(Math.hypot(1.0D / boundary.xCoord, 1.0D / boundary.yCoord) < 1.0D);
+        Vec3 cameraPlane = MCH_MarkerProjection.coneRadii(projection, 90.0D);
+        assertTrue(Double.isFinite(cameraPlane.xCoord) && cameraPlane.xCoord > boundary.xCoord);
+        assertNull(MCH_MarkerProjection.coneRadii(projection, 0.0D));
+        assertNull(MCH_MarkerProjection.coneRadii(projection, Double.NaN));
+    }
+
     @Test public void nearbyMarkerKeepsItsPhysicalPosition() {
         assertEquals(1.0D, MCH_RenderGPSPosition.markerProjectionScale(50, 8), 0.0D);
         assertEquals(1.0D, MCH_RenderGPSPosition.markerProjectionScale(112, 8), 0.0D);
