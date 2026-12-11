@@ -35,6 +35,8 @@ import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.wrapper.W_Reflection;
 import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -103,6 +105,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private final int[] systemBindings = new int[systems.length];
     private final int[] systemColors = new int[systems.length];
     private int systemCount, countermeasureCount;
+    private int playerListLeft, playerListRight, playerListBottom, nextDisplacedTipY;
     private final Tessellator mesh = Tessellator.instance;
 
     public MCH_VehicleHud(Minecraft mc) {
@@ -147,6 +150,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             boolean gunnerCompass = gunner && !missileView;
             boolean fighterCompass = flightHud || gunnerCompass;
             thermalPalette = !thirdPerson && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
+            updatePlayerListBounds();
             boolean thermalGunner = thermalPalette && gunner && !missileView;
             MCH_WeaponInfo weapon = activeId >= 0 ? aircraft.getWeaponInfoById(activeId) : null;
             if (!aircraft.isWeaponAvailableInMode(player, weapon)) weapon = null;
@@ -833,16 +837,26 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             int y = centerY + i * ROW;
             right(systems[i], x, y, systemColors[i]);
             if (!binding.isEmpty()) {
-                right(binding, x - mc.fontRenderer.getStringWidth(systems[i]), y,
-                    showHints ? 0xffffffff : systemColors[i]);
+                int bindingX = x - mc.fontRenderer.getStringWidth(systems[i]) - mc.fontRenderer.getStringWidth(binding);
+                if (!intersectsPlayerList(bindingX, y, mc.fontRenderer.getStringWidth(binding))) {
+                    text(binding, bindingX, y, showHints ? 0xffffffff : systemColors[i]);
+                }
             }
+        }
+        int statusX = MARGIN;
+        if (countermeasureCount < systemCount && ac.getAcInfo().hasRWR) {
+            ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+            int rwrRight = MCH_RenderRWR.legacyRwrRightEdge(ac, mc.thePlayer, resolution,
+                Math.max(55, statusTop), statusBottom);
+            statusX = Math.max(statusX, rwrRight + MARGIN);
         }
         for (int i = countermeasureCount; i < systemCount; i++) {
             int y = statusTop + (i - countermeasureCount) * ROW;
             if (y < 55) continue;
             String label = systemBindings[i] != 0 && (showHints || !MCH_Config.HideKeybind.prmBool)
                 ? "[" + MCH_KeyName.getDescOrName(systemBindings[i]) + "] " + systems[i] : systems[i];
-            text(label, MARGIN, y, systemColors[i]);
+            if (label == systems[i]) text(label, statusX, y, systemColors[i]);
+            else tip(label, statusX, y, systemColors[i]);
         }
         String zoomReadout = thirdPerson ? null : MCH_VehicleControls.getZoomReadout();
         if (zoomReadout != null) right(zoomReadout, width - MARGIN, centerY - 4 * ROW, GREEN);
@@ -875,16 +889,16 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (weaponStatus != null) centered(weaponStatus, centerX, height - 36, GREEN);
         int hintY = centerX + slotCount * slotWidth / 2 > width - 138 ? height - 94 : height - 50;
         if (showHints || !MCH_Config.HideKeybind.prmBool) {
-            right(exitHint, width - MARGIN, hintY, showHints ? TEXT_HINT : GREEN);
+            rightTip(exitHint, width - MARGIN, hintY, showHints ? TEXT_HINT : GREEN);
         }
         if (showHints && ac.getAcInfo().getNumSeat() > 1 && MCH_Config.KeyVehicleModifier.prmInt != 0) {
-            right(seatSwitchHint(ac), width - MARGIN, hintY - ROW, TEXT_HINT);
+            rightTip(seatSwitchHint(ac), width - MARGIN, hintY - ROW, TEXT_HINT);
         }
         if (!MCH_Config.HideKeybind.prmBool) {
             String cameraControl = thirdPerson ? "RMB + Wheel  Camera distance" : "RMB  Toggle zoom";
-            right(cameraControl, width - MARGIN, hintY + ROW, GREEN);
-            if (contextHint != null) right(contextHint, width - MARGIN, hintY + 2 * ROW, GREEN);
-            if (reloadHint != null) right(reloadHint, width - MARGIN, hintY + 3 * ROW, GREEN);
+            rightTip(cameraControl, width - MARGIN, hintY + ROW, GREEN);
+            if (contextHint != null) rightTip(contextHint, width - MARGIN, hintY + 2 * ROW, GREEN);
+            if (reloadHint != null) rightTip(reloadHint, width - MARGIN, hintY + 3 * ROW, GREEN);
         }
     }
 
@@ -906,62 +920,115 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         return thirdPerson ? "RMB + Wheel  Camera distance" : "RMB + Wheel  Adjust zoom";
     }
 
+    private void updatePlayerListBounds() {
+        playerListBottom = 0;
+        NetHandlerPlayClient connection = mc.thePlayer.sendQueue;
+        if (!mc.gameSettings.keyBindPlayerList.getIsKeyPressed() || connection == null
+            || (mc.isIntegratedServerRunning() && connection.playerInfoList.size() <= 1
+                && mc.theWorld.getScoreboard().func_96539_a(0) == null)) return;
+
+        // Match Forge 1.7.10's roster, which sizes its rows from the server capacity.
+        int maxPlayers = connection.currentServerMaxPlayers;
+        int columns = Math.max(1, (maxPlayers + 19) / 20);
+        int rows = (maxPlayers + columns - 1) / columns;
+        int listWidth = Math.min(150, 300 / columns) * columns;
+        ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+        playerListLeft = (resolution.getScaledWidth() - listWidth) / 2 - 1;
+        playerListRight = playerListLeft + listWidth + 1;
+        playerListBottom = 10 + 9 * rows;
+        nextDisplacedTipY = playerListBottom + 4;
+    }
+
+    private boolean intersectsPlayerList(int x, int y, int textWidth) {
+        return playerListBottom > 0 && y < playerListBottom && y + mc.fontRenderer.FONT_HEIGHT + 1 > 9
+            && x < playerListRight && x + textWidth + 1 > playerListLeft;
+    }
+
+    private void tip(String label, int x, int y, int color) {
+        int textWidth = mc.fontRenderer.getStringWidth(hudLabel(label));
+        if (intersectsPlayerList(x, y, textWidth)) {
+            int left = playerListLeft - 4 - textWidth;
+            int right = playerListRight + 4;
+            boolean preferLeft = x + textWidth / 2 < centerX;
+            if (preferLeft && left >= MARGIN) {
+                x = left;
+            } else if (!preferLeft && right + textWidth <= width - MARGIN) {
+                x = right;
+            } else if (nextDisplacedTipY + ROW <= height - 85) {
+                x = (width - textWidth) / 2;
+                y = nextDisplacedTipY;
+                nextDisplacedTipY += ROW;
+            } else {
+                return;
+            }
+        }
+        text(label, x, y, color);
+    }
+
+    private void rightTip(String label, int x, int y, int color) {
+        tip(label, x - mc.fontRenderer.getStringWidth(hudLabel(label)), y, color);
+    }
+
+    private void centeredTip(String label, int x, int y, int color) {
+        tip(label, x - mc.fontRenderer.getStringWidth(hudLabel(label)) / 2, y, color);
+    }
+
     private void drawControlHints(MCH_EntityAircraft aircraft, EntityPlayer player, MCH_WeaponBase activeWeapon,
                                   WeaponHudProfile profile, boolean thirdPerson, boolean gunnerCompass, boolean flightHud) {
         boolean pilot = aircraft.getSeatIdByEntity(player) == 0;
         if (flying && pilot) {
             int y = gaugesTop() - 32;
-            text(key(MCH_Config.KeyAircraftThrottleUp) + "  Throttle up", MARGIN, y, TEXT_HINT);
-            text(key(MCH_Config.KeyAircraftThrottleDown) + "  Throttle down", MARGIN, y + ROW, TEXT_HINT);
-            if (hasGear) text(key(MCH_Config.KeyGearUpDown) + "  Gear", MARGIN + (hasFuel ? 58 : 29), gaugesTop() + 62, TEXT_HINT);
+            tip(key(MCH_Config.KeyAircraftThrottleUp) + "  Throttle up", MARGIN, y, TEXT_HINT);
+            tip(key(MCH_Config.KeyAircraftThrottleDown) + "  Throttle down", MARGIN, y + ROW, TEXT_HINT);
+            if (hasGear) tip(key(MCH_Config.KeyGearUpDown) + "  Gear", MARGIN + (hasFuel ? 58 : 29), gaugesTop() + 62, TEXT_HINT);
         }
         if (gunnerCompass && !thirdPerson && !aircraft.haveSearchLight()
             && aircraft.canSwitchCameraMode(aircraft.getSeatIdByEntity(player))) {
-            centered(key(MCH_Config.KeyCameraMode) + "  Thermals", centerX, headingY(true, true) + 11, TEXT_HINT);
+            centeredTip(key(MCH_Config.KeyCameraMode) + "  Thermals", centerX, headingY(true, true) + 11, TEXT_HINT);
         } else if (pilot && !gunnerCompass) {
-            centered(key(MCH_Config.KeyFreeLook) + "  Freelook", centerX, 36, TEXT_HINT);
+            centeredTip(key(MCH_Config.KeyFreeLook) + "  Freelook", centerX, 36, TEXT_HINT);
         }
         int controlsY = centerY - 5 * ROW;
         if (aircraft.getAcInfo().enableRadar && !aircraft.isAirToGroundGunnerMode(player)
             && aircraft.getSeatIdByEntity(player) <= 1) {
-            right(key(flying ? MCH_Config.KeyAircraftRadarSwitch : MCH_Config.KeyRadarSwitch) + "  Toggle radar",
+            rightTip(key(flying ? MCH_Config.KeyAircraftRadarSwitch : MCH_Config.KeyRadarSwitch) + "  Toggle radar",
                 width - MARGIN, controlsY, TEXT_HINT);
             controlsY -= ROW;
         }
         if (pilot && aircraft instanceof MCH_EntityHeli && MCH_Config.KeyVehicleModifier.prmInt != 0) {
-            right(MCH_VehicleControls.vehicleModifierName() + " + " + key(MCH_Config.KeySwitchHovering) + "  Hover",
+            rightTip(MCH_VehicleControls.vehicleModifierName() + " + " + key(MCH_Config.KeySwitchHovering) + "  Hover",
                 width - MARGIN, controlsY, TEXT_HINT);
             controlsY -= ROW;
         }
         if ((pilot && aircraft.getAcInfo().isEnableGunnerMode) || aircraft.canSwitchGunnerModeOtherSeat(player)) {
-            right(key(MCH_Config.KeySwitchMode) + "  Gunner mode", width - MARGIN, controlsY, TEXT_HINT);
+            rightTip(key(MCH_Config.KeySwitchMode) + "  Gunner mode", width - MARGIN, controlsY, TEXT_HINT);
             controlsY -= ROW;
         } else if (pilot && aircraft instanceof MCP_EntityPlane && aircraft.canSwitchCameraPos()) {
-            right(key(MCH_Config.KeySwitchMode) + "  Next camera", width - MARGIN, controlsY, TEXT_HINT);
+            rightTip(key(MCH_Config.KeySwitchMode) + "  Next camera", width - MARGIN, controlsY, TEXT_HINT);
             controlsY -= ROW;
         }
         if (pilot && aircraft.hasBrake() && MCH_Config.KeyVehicleBrake.prmInt != 0) {
-            right(key(MCH_Config.KeyVehicleBrake) + "  Brake", width - MARGIN, controlsY, TEXT_HINT);
+            rightTip(key(MCH_Config.KeyVehicleBrake) + "  Brake", width - MARGIN, controlsY, TEXT_HINT);
         } else if (flying && aircraft.canEjectSeat(player) && MCH_Config.KeyEjectHeli.prmInt != 0) {
-            right(key(MCH_Config.KeyEjectHeli) + "  Eject", width - MARGIN, controlsY, TEXT_HINT);
+            rightTip(key(MCH_Config.KeyEjectHeli) + "  Eject", width - MARGIN, controlsY, TEXT_HINT);
         }
         if (!thirdPerson) {
-            right("RMB  Toggle zoom", width - MARGIN, height / 2 - 2 * ROW, TEXT_HINT);
+            rightTip("RMB  Toggle zoom", width - MARGIN, height / 2 - 2 * ROW, TEXT_HINT);
         }
-        right(zoomWheelHint(thirdPerson),
+        rightTip(zoomWheelHint(thirdPerson),
             width - MARGIN, height / 2 - ROW, TEXT_HINT);
         if (gunnerCompass && !thirdPerson && mc.renderViewEntity instanceof MCH_ViewEntityDummy) {
             int hintY = centerY + 24;
             if (flying) {
-                centered("Stop moving the mouse to hold aim. Move to release.", centerX, hintY, TEXT_HINT);
+                centeredTip("Stop moving the mouse to hold aim. Move to release.", centerX, hintY, TEXT_HINT);
                 hintY += ROW;
             }
-            centered("Ctrl + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
+            centeredTip("Ctrl + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
                 centerX, hintY, TEXT_HINT);
         }
         if (flightHud) {
-            centered("Speed (m/s)", centerX - flightReadoutOffset(), centerY - 37, TEXT_HINT);
-            centered("Altitude (m)", centerX + flightReadoutOffset(), centerY - 37, TEXT_HINT);
+            centeredTip("Speed (m/s)", centerX - flightReadoutOffset(), centerY - 37, TEXT_HINT);
+            centeredTip("Altitude (m)", centerX + flightReadoutOffset(), centerY - 37, TEXT_HINT);
         }
         if (activeWeapon != null) {
             MCH_WeaponInfo weapon = activeWeapon.getInfo();
@@ -975,7 +1042,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             List<String> lines = mc.fontRenderer.listFormattedStringToWidth(instructions, Math.max(80, width - 24));
             int y = height - 52 - lines.size() * ROW;
             for (String line : lines) {
-                centered(line, centerX, y, TEXT_HINT);
+                centeredTip(line, centerX, y, TEXT_HINT);
                 y += ROW;
             }
         }

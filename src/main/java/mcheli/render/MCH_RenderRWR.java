@@ -174,76 +174,77 @@ public class MCH_RenderRWR {
             return;
         }
 
-        int RWR_SIZE = _RWR_SIZE;
-        int RWR_CENTER_X = _RWR_CENTER_X;
-        int RWR_CENTER_Y = _RWR_CENTER_Y;
-        double MIN_DISTANCE = _MIN_DISTANCE;
-        double MAX_DISTANCE = _MAX_DISTANCE;
-        int MIN_RADIUS = _MIN_RADIUS;
-
-        //开始渲染
+        LegacyRwrLayout layout = legacyRwrLayout(ac, sc.getScaledWidth(), sc.getScaledHeight());
+        if (layout == null) return;
+        ResourceLocation rwr = tank ? RWR_TANK : ac instanceof MCH_EntityHeli ? RWR_HELI
+            : ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat ? RWR_FAC : RWR;
         GL11.glPushMatrix();
-        {
-
-            ResourceLocation rwr;
-            if (ac instanceof MCP_EntityPlane) {
-                rwr = RWR;
-                if (ac.getAcInfo().isFloat) {
-                    rwr = RWR_FAC;
-                    RWR_SIZE = 160;
-                    RWR_CENTER_X = 220;
-                    RWR_CENTER_Y = 370;
-                    MIN_DISTANCE = 15;
-                    MAX_DISTANCE = 800;
-                    MIN_RADIUS = 30;
-                }
-            } else if (ac instanceof MCH_EntityHeli) {
-                rwr = RWR_HELI;
-            } else if (tank) {
-                rwr = RWR_TANK;
-                RWR_SIZE = 100;
-                RWR_CENTER_Y = 340;
-                MIN_DISTANCE = 15;
-                MAX_DISTANCE = 800;
-                MIN_RADIUS = 30;
-            } else {
-                rwr = RWR;
-            }
-
-            int height = sc.getScaledHeight();
-            int width = sc.getScaledWidth();
-            double sx = height * (RWR_CENTER_X / SCREEN_HEIGHT_ADAPT_CONSTANT);
-            double sy = height * (RWR_CENTER_Y / SCREEN_HEIGHT_ADAPT_CONSTANT);
-            boolean flightGauges = (ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli) && !ac.getAcInfo().isFloat;
-            double bottom = height - (flightGauges ? 130.0D : tank ? 111.0D : 24.0D);
-            int sizeLimit = (int) (Math.min(bottom - 8.0D, width - 16.0D) * SCREEN_HEIGHT_ADAPT_CONSTANT / height);
-            RWR_SIZE = Math.min(RWR_SIZE * 6 / 5, sizeLimit);
-            if (ac instanceof MCP_EntityPlane && !ac.getAcInfo().isFloat
-                && (ac.getAcInfo().hudProfile == VehicleHudProfile.MODERN_FIGHTER || !((MCP_EntityPlane) ac).getPlaneInfo().haveRotor())) {
-                RWR_SIZE = RWR_SIZE * 3 / 4;
-            }
-            if (RWR_SIZE <= 0) {
-                GL11.glPopMatrix();
-                return;
-            }
-            double radius = height * (RWR_SIZE / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
-            sx = tank ? radius + 8.0D : Math.max(radius + 8.0D, Math.min(sx, width - radius - 8.0D));
-            sy = flightGauges ? Math.min(height * 0.66D, bottom - radius) : Math.min(sy, bottom - radius);
-            drawRWRCircle(sx, sy, sc, rwr, RWR_SIZE);
-            if(ac.jammingTick > 0) {
-                drawRWRCircle(sx, sy, sc, RWR_jammed, RWR_SIZE);
+        try {
+            drawRWRCircle(layout.x, layout.y, sc, rwr, layout.size);
+            if (ac.jammingTick > 0) {
+                drawRWRCircle(layout.x, layout.y, sc, RWR_jammed, layout.size);
             }
             long nowTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
             RwrHudState hudState = updateRwrHudState(ac, nowTick);
-            renderRwrThreatRing(mc, sc, ac, player, sx, sy, RWR_SIZE, event.partialTicks, hudState, nowTick);
-            boolean mainBattleTank = tank && (ac.getAcInfo().hudProfile == VehicleHudProfile.ABRAMS
-                || "MBT".equalsIgnoreCase(ac.getAcInfo().nameOnAdvancedAARadar));
-            if (!mainBattleTank) {
-                drawLockIndicators(mc, sx, sy + radius, radius, hasOutgoingLock(ac, player),
+            renderRwrThreatRing(mc, sc, ac, player, layout.x, layout.y, layout.size, event.partialTicks, hudState, nowTick);
+            if (layout.hasIndicators) {
+                drawLockIndicators(mc, layout.x, layout.y + layout.radius, layout.radius, hasOutgoingLock(ac, player),
                     hudState.ownMissileTracking, hudState.lockUntilTick >= nowTick, hudState.missileUntilTick >= nowTick, nowTick);
             }
+        } finally {
+            GL11.glPopMatrix();
         }
-        GL11.glPopMatrix();
+    }
+
+    private static LegacyRwrLayout legacyRwrLayout(MCH_EntityAircraft ac, int width, int height) {
+        boolean tank = ac instanceof MCH_EntityTank;
+        boolean floatPlane = ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat;
+        boolean flightGauges = (ac instanceof MCP_EntityPlane || ac instanceof MCH_EntityHeli) && !ac.getAcInfo().isFloat;
+        int size = floatPlane ? 160 : tank ? 100 : _RWR_SIZE;
+        double x = height * ((floatPlane ? 220 : _RWR_CENTER_X) / SCREEN_HEIGHT_ADAPT_CONSTANT);
+        double y = height * ((floatPlane ? 370 : tank ? 340 : _RWR_CENTER_Y) / SCREEN_HEIGHT_ADAPT_CONSTANT);
+        double bottom = height - (flightGauges ? 130.0D : tank ? 111.0D : 24.0D);
+        int sizeLimit = (int) (Math.min(bottom - 8.0D, width - 16.0D) * SCREEN_HEIGHT_ADAPT_CONSTANT / height);
+        size = Math.min(size * 6 / 5, sizeLimit);
+        if (ac instanceof MCP_EntityPlane && !floatPlane
+            && (ac.getAcInfo().hudProfile == VehicleHudProfile.MODERN_FIGHTER || !((MCP_EntityPlane) ac).getPlaneInfo().haveRotor())) {
+            size = size * 3 / 4;
+        }
+        if (size <= 0) return null;
+        double radius = height * (size / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
+        x = tank ? radius + 8.0D : Math.max(radius + 8.0D, Math.min(x, width - radius - 8.0D));
+        y = Math.min(flightGauges ? height * 0.66D : y, bottom - radius);
+        boolean hasIndicators = !tank || (ac.getAcInfo().hudProfile != VehicleHudProfile.ABRAMS
+            && !"MBT".equalsIgnoreCase(ac.getAcInfo().nameOnAdvancedAARadar));
+        return new LegacyRwrLayout(x, y, radius, size, hasIndicators);
+    }
+
+    public static int legacyRwrRightEdge(MCH_EntityAircraft ac, EntityPlayer player, ScaledResolution resolution, int top, int bottom) {
+        if (top >= bottom || !ac.getAcInfo().hasRWR || (ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar)
+            || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION || ac.isAirToGroundGunnerMode(player)) return 0;
+        LegacyRwrLayout layout = legacyRwrLayout(ac, resolution.getScaledWidth(), resolution.getScaledHeight());
+        if (layout == null) return 0;
+        double right = 0;
+        if (bottom > layout.y - layout.radius && top < layout.y + layout.radius) right = layout.x + layout.radius;
+        int indicatorsY = (int) Math.ceil(layout.y + layout.radius) + 4;
+        if (layout.hasIndicators && bottom > indicatorsY && top < indicatorsY + 14) {
+            right = Math.max(right, Math.round(layout.x) + 3 + lockIndicatorWidth(layout.radius));
+        }
+        return (int) Math.ceil(right);
+    }
+
+    private static final class LegacyRwrLayout {
+        final double x, y, radius;
+        final int size;
+        final boolean hasIndicators;
+
+        LegacyRwrLayout(double x, double y, double radius, int size, boolean hasIndicators) {
+            this.x = x;
+            this.y = y;
+            this.radius = radius;
+            this.size = size;
+            this.hasIndicators = hasIndicators;
+        }
     }
 
     private static boolean hasOutgoingLock(MCH_EntityAircraft ac, EntityPlayer player) {
@@ -264,7 +265,7 @@ public class MCH_RenderRWR {
                                            boolean ownLock, boolean ownMissile, boolean incomingLock, boolean incomingMissile,
                                            long nowTick) {
         int y = (int) Math.ceil(ringBottom) + 4;
-        int width = Math.max(24, (int) (radius * 0.74D));
+        int width = lockIndicatorWidth(radius);
         int mid = (int) Math.round(center);
         int lockFill = indicatorFill(ownLock, incomingLock && ((nowTick / RWR_LOCK_BLINK_TICK) & 1L) == 0);
         int trackFill = indicatorFill(ownMissile, incomingMissile && ((nowTick / RWR_MSL_BLINK_TICK) & 1L) == 0);
@@ -275,6 +276,10 @@ public class MCH_RenderRWR {
         } finally {
             GL11.glPopAttrib();
         }
+    }
+
+    private static int lockIndicatorWidth(double radius) {
+        return Math.max(24, (int) (radius * 0.74D));
     }
 
     private static int indicatorFill(boolean outgoing, boolean incomingPulse) {

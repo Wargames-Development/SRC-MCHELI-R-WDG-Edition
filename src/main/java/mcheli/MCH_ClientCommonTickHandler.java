@@ -1325,8 +1325,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 return;
             }
             if ((event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS
-                || event.type == RenderGameOverlayEvent.ElementType.HOTBAR
-                || (event.type == RenderGameOverlayEvent.ElementType.PLAYER_LIST && MCH_Key.isKeyDown(MCH_Config.KeyVehicleHints.prmInt)))
+                || event.type == RenderGameOverlayEvent.ElementType.HOTBAR)
                 && MCH_VehicleControls.occupied(mc) != null) {
                 event.setCanceled(true);
             }
