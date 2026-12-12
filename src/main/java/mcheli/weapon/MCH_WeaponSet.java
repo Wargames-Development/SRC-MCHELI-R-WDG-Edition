@@ -18,8 +18,8 @@ import java.util.Random;
 public class MCH_WeaponSet {
 
     private static final int WAIT_CLEAR_USED_COUNT = 4;
-    private static final float TURRET_YAW_STEP = 3.0F;
-    private static final float TURRET_PITCH_STEP = 2.0F;
+    private static final float TICKS_PER_SECOND = 20.0F;
+    private static final float TURRET_PITCH_RATIO = 0.67F;
     private static Random rand = new Random();
     private final String name;
     public MCH_WeaponBase[] weapons;
@@ -535,6 +535,10 @@ public class MCH_WeaponSet {
     }
 
     public static float slewTurretYaw(float current, float target, float base, float minYaw, float maxYaw) {
+        return slewTurretYaw(current, target, base, minYaw, maxYaw, MCH_AircraftInfo.DEFAULT_TURRET_ROTATION_SPEED);
+    }
+
+    public static float slewTurretYaw(float current, float target, float base, float minYaw, float maxYaw, float degreesPerSecond) {
         float delta = MathHelper.wrapAngleTo180_float(target - current);
         if (maxYaw - minYaw < 360.0F) {
             float from = MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(current - base), minYaw, maxYaw);
@@ -542,16 +546,19 @@ public class MCH_WeaponSet {
             current = base + from;
             delta = to - from;
         }
-        return MathHelper.wrapAngleTo180_float(current + MathHelper.clamp_float(delta, -TURRET_YAW_STEP, TURRET_YAW_STEP));
+        float yawStep = degreesPerSecond / TICKS_PER_SECOND;
+        return MathHelper.wrapAngleTo180_float(current + MathHelper.clamp_float(delta, -yawStep, yawStep));
     }
 
     public void updateGroundTurretAim(MCH_EntityAircraft ground, MCH_AircraftInfo.Weapon mount, EntityPlayer operator) {
         Vec3 local = localAim(ground, operator);
         float baseYaw = MathHelper.wrapAngleTo180_float(ground.getLastRiderYaw() - ground.getRotYaw());
+        float speed = ground.getAcInfo().turretRotationSpeed;
         this.rotationYaw = ground.getRiddenByEntity() == operator
-            ? baseYaw : slewTurretYaw(this.rotationYaw, aimYaw(local), baseYaw + mount.defaultYaw, mount.minYaw, mount.maxYaw);
+            ? baseYaw : slewTurretYaw(this.rotationYaw, aimYaw(local), baseYaw + mount.defaultYaw, mount.minYaw, mount.maxYaw, speed);
         float targetPitch = MathHelper.clamp_float(aimPitch(local), mount.minPitch, mount.maxPitch);
-        this.rotationPitch += MathHelper.clamp_float(targetPitch - this.rotationPitch, -TURRET_PITCH_STEP, TURRET_PITCH_STEP);
+        float pitchStep = speed / TICKS_PER_SECOND * TURRET_PITCH_RATIO;
+        this.rotationPitch += MathHelper.clamp_float(targetPitch - this.rotationPitch, -pitchStep, pitchStep);
         this.rotationTurretYaw = 0.0F;
     }
 

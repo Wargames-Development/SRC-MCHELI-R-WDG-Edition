@@ -27,6 +27,7 @@ import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.weapon.*;
+import mcheli.hud.VehicleHudProfile;
 import mcheli.hud.WeaponHudProfile;
 import mcheli.wgc.Integrations;
 import mcheli.wrapper.*;
@@ -2224,7 +2225,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             if (turret != null) {
                 this.prevLastRiderYaw = this.lastRiderYaw;
                 this.lastRiderYaw = MCH_WeaponSet.slewTurretYaw(this.lastRiderYaw, MCH_WeaponSet.groundTurretTargetYaw(this, e),
-                    this.getRotYaw() + turret.defaultYaw, turret.minYaw, turret.maxYaw);
+                    this.getRotYaw() + turret.defaultYaw, turret.minYaw, turret.maxYaw, this.getAcInfo().turretRotationSpeed);
             } else {
                 this.lastRiderYaw = e.rotationYaw;
                 this.prevLastRiderYaw = e.prevRotationYaw;
@@ -6913,6 +6914,19 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 return id < st.length && st[id].gunner ? (super.worldObj.isRemote && st[id].switchgunner ? this.isGunnerModeOtherSeat : true) : false;
             }
         }
+    }
+
+    public boolean canCreateGpsWaypoint(EntityPlayer player) {
+        MCH_AircraftInfo info = getAcInfo();
+        if (info == null || getSeatIdByEntity(player) < 0 || isDestroyed()) return false;
+        if (this instanceof MCH_EntityTank || this instanceof MCH_EntityVehicle) {
+            String name = info.name;
+            if ("m109".equalsIgnoreCase(name) || "tos1m".equalsIgnoreCase(name)
+                || "2c35".equalsIgnoreCase(name) || "m142".equalsIgnoreCase(name)) return true;
+            if (info.hudProfile == VehicleHudProfile.ABRAMS || info.hudProfile == VehicleHudProfile.BRADLEY
+                || "MBT".equalsIgnoreCase(info.nameOnAdvancedAARadar) || "IFV".equalsIgnoreCase(info.nameOnAdvancedAARadar)) return false;
+        }
+        return getIsGunnerMode(player);
     }
 
     public boolean isPilot(Entity player) {

@@ -113,6 +113,8 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
     public boolean alwaysCameraView;
     public List<CameraPosition> cameraPosition;
     public float cameraRotationSpeed;
+    public static final float DEFAULT_TURRET_ROTATION_SPEED = 60.0F;
+    public float turretRotationSpeed = DEFAULT_TURRET_ROTATION_SPEED;
     public float speed;
     public float motionFactor;
     public float mobilityYaw;
@@ -1281,6 +1283,10 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
                                                 }
                                             } else if (item.equalsIgnoreCase("CameraRotationSpeed")) {
                                                 this.cameraRotationSpeed = this.toFloat(data, 0.0F, 10000.0F);
+                                            } else if (item.equalsIgnoreCase("TurretRotationSpeed")) {
+                                                float speed = this.toFloat(data);
+                                                this.turretRotationSpeed = Float.isFinite(speed)
+                                                    ? Math.max(0.0F, speed) : DEFAULT_TURRET_ROTATION_SPEED;
                                             } else if (item.compareTo("regeneration") == 0) {
                                                 this.regeneration = this.toBool(data);
                                             } else if (item.compareTo("speed") == 0) {
@@ -1939,6 +1945,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         this.flare = new MCH_AircraftInfo.Flare();
         this.hatchList.clear();
         this.hudProfile = getDefaultHudProfile();
+        this.turretRotationSpeed = DEFAULT_TURRET_ROTATION_SPEED;
         this.landingGear.clear();
         this.particleSplashs.clear();
         this.searchLights.clear();

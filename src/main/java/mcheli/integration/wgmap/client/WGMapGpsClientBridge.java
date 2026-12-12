@@ -61,8 +61,13 @@ public final class WGMapGpsClientBridge {
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
         if (player == null || player.isDead || player.worldObj != mc.theWorld || mc.currentScreen != null
-                || !mc.inGameHasFocus || aircraft == null || aircraft.isDead || aircraft.isDestroyed()
-                || !aircraft.getIsGunnerMode(player)) {
+                || !mc.inGameHasFocus || mc.gameSettings.thirdPersonView != 0
+                || aircraft == null || aircraft.isDead || aircraft.isDestroyed()) {
+            pendingMark = null;
+            return;
+        }
+
+        if (!aircraft.canCreateGpsWaypoint(player) && !(pressed && delete && aircraft.getIsGunnerMode(player))) {
             pendingMark = null;
             return;
         }

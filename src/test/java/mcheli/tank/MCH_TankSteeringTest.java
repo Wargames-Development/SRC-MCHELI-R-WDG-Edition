@@ -194,13 +194,54 @@ public class MCH_TankSteeringTest {
 
         driver.rotationPitch = 45.0F;
         weapon.updateGroundTurretAim(tank, mount, driver);
-        assertEquals(2.0F, weapon.rotationPitch, 0.0001F);
+        assertEquals(2.01F, weapon.rotationPitch, 0.0001F);
         for (int tick = 0; tick < 20; ++tick) weapon.updateGroundTurretAim(tank, mount, driver);
         assertEquals(30.0F, weapon.rotationPitch, 0.0001F);
 
         Vec3 direction = weapon.getTurretDirection(tank, weapon.getCurrentWeapon(), 1.0F);
         assertEquals(-0.5D, direction.yCoord, 0.001D);
         assertEquals(45.0F, driver.rotationPitch, 0.0F);
+    }
+
+    @Test public void configuredTraverseRateUsesDegreesPerSecondForBothAxes() throws Exception {
+        TestTank tank = tank(false);
+        tank.info.loadItemData("TurretRotationSpeed", "120");
+        EntityPlayerMP driver = allocate(EntityPlayerMP.class);
+        tank.riddenByEntity = driver;
+        MCH_WeaponSet weapon = installTurret(tank);
+        MCH_AircraftInfo.Weapon mount = tank.info.getWeaponById(0);
+
+        driver.rotationPitch = 45.0F;
+        tank.lastRiderYaw = MCH_WeaponSet.slewTurretYaw(0.0F, 90.0F, 0.0F, mount.minYaw, mount.maxYaw,
+            tank.info.turretRotationSpeed);
+        weapon.updateGroundTurretAim(tank, mount, driver);
+        assertEquals(6.0F, weapon.rotationYaw, 0.0001F);
+        assertEquals(4.02F, weapon.rotationPitch, 0.0001F);
+
+        tank.info.preReload();
+        assertEquals(60.0F, tank.info.turretRotationSpeed, 0.0F);
+    }
+
+    @Test public void artilleryCrewCanMarkGpsWhileCombatTankAndIfvCrewCannot() throws Exception {
+        TestTank tank = tank(true);
+        EntityPlayerMP driver = allocate(EntityPlayerMP.class);
+        driver.setEntityId(1);
+        EntityPlayerMP unmounted = allocate(EntityPlayerMP.class);
+        unmounted.setEntityId(2);
+        tank.riddenByEntity = driver;
+        for (String name : new String[]{"m109", "tos1m", "2c35", "m142"}) {
+            tank.info = new MCH_TankInfo(name);
+            assertTrue(tank.canCreateGpsWaypoint(driver));
+            assertFalse(tank.canCreateGpsWaypoint(unmounted));
+        }
+        for (String role : new String[]{"MBT", "IFV"}) {
+            tank.info = new MCH_TankInfo("combat_vehicle");
+            tank.info.nameOnAdvancedAARadar = role;
+            tank.info.isEnableGunnerMode = true;
+            tank.setGunnerModeForTest();
+            assertTrue(tank.getIsGunnerMode(driver));
+            assertFalse(tank.canCreateGpsWaypoint(driver));
+        }
     }
 
     @Test public void cockpitOffsetInterpolatesWithTheTurretWhileTheHullTurns() throws Exception {
@@ -289,5 +330,6 @@ public class MCH_TankSteeringTest {
         @Override public boolean isCanopyClose() { return true; }
         @Override public void setBrake(boolean brake) { this.brake = brake; }
         @Override public boolean getBrake() { return this.brake; }
+        void setGunnerModeForTest() { this.isGunnerMode = true; }
     }
 }

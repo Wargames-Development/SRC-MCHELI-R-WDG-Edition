@@ -72,7 +72,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private static final float[] RING_Y = new float[RING_STEPS + 1];
     private static final String[] HEADINGS = new String[360];
     private static final String[] PERCENTAGES = new String[101];
-    private static final String[] DIRECTIONS = {"N", "E", "S", "W"};
 
     static {
         for (int i = 0; i <= RING_STEPS; i++) {
@@ -154,9 +153,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
             boolean flightHud = flying && !gunner && seat == 0 && !missileView;
             boolean gunnerCompass = gunner && !missileView;
-            boolean sightCompass = !missileView && (gunner || stationary || vehicleProfile == VehicleHudProfile.TRUCK
-                || VehicleHudProfile.usesArtilleryCompass(aircraft.getAcInfo().name));
-            boolean fighterCompass = flightHud || sightCompass;
+            boolean sightCompass = !flightHud;
             thermalPalette = !thirdPerson && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
             updatePlayerListBounds();
             boolean thermalGunner = thermalPalette && gunner && !missileView;
@@ -221,9 +218,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             MCH_ClientCommonTickHandler cameraHandler = MCH_ClientCommonTickHandler.instance;
             boolean freelookHeading = seat == 0 && !missileView && (aircraft.isFreeLookMode()
                 || (cameraHandler != null && cameraHandler.isReturningFromFreelook(aircraft, player)));
-            Entity headingView = (sightCompass || freelookHeading) && mc.renderViewEntity instanceof MCH_ViewEntityDummy
+            boolean viewHeading = freelookHeading || (sightCompass && !missileView);
+            Entity headingView = viewHeading && mc.renderViewEntity instanceof MCH_ViewEntityDummy
                 ? mc.renderViewEntity : player;
-            float heading = (freelookHeading || (!flightHud && (thirdPerson || gunner || sightCompass))
+            float heading = (viewHeading
                 ? headingView.prevRotationYaw + MathHelper.wrapAngleTo180_float(headingView.rotationYaw - headingView.prevRotationYaw) * smoothCamPartialTicks
                 : aircraft.calcRotYaw(smoothCamPartialTicks)) + 180.0F;
             heading = (heading % 360 + 360) % 360;
@@ -237,7 +235,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             long geometry = HudProfiler.begin("mchr.hud.geometry");
             try {
                 drawGeometry(aircraft, heading, reticle && !gpsCue && !unguidedCcip, weapon, profile, flightHud,
-                    fighterCompass, sightCompass, thermalGunner && !hornSelected && !unguidedCcip
+                    sightCompass, thermalGunner && !hornSelected && !unguidedCcip
                         && !tankCue && !tankTurretSight && !helicopterCue && !irCue,
                     gunner || missileView, thirdPerson, activeId, irCue, irRadius, irBracketOffset, seekerPoint, seekerLocked,
                     laserMarker, player, tankTurretSight ? activeSet : null, mbtOptic, crewX);
@@ -246,7 +244,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
             long labels = HudProfiler.begin("mchr.hud.labels");
             try {
-                drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud, helicopter, fighterCompass, sightCompass, showHints, crewX);
+                drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud, helicopter, sightCompass, showHints, crewX);
                 if (unguidedCcip && activeSet != null) {
                     drawUnguidedCcip(aircraft, player, activeId, activeSet.getAmmoNum(), WeaponHudProfile.isUnguidedRocket(weapon));
                 } else if (gunCue && activeSet != null) {
@@ -372,10 +370,17 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         exitHint = MCH_VehicleControls.dismountHint();
         reloadHint = MCH_Config.KeyGUI.prmInt == 0 ? null
             : key(MCH_Config.KeyGUI) + (slotCount > 0 && !hornSelected ? " Reload" : " Inventory");
-        contextHint = MCH_Config.CycleRadarWithMouseWheel.prmBool && selectedInfo != null && selectedInfo.isGPSMissile
-            ? "Wheel GPS / " + key(MCH_Config.KeyFireControlLock) + " Pin" : gunner ? MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " GPS / Ctrl + Shift + " + MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " Team GPS"
-            : ac.getAcInfo().enableRadar ? (MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel Tracks / " : "") + MCH_KeyName.getDescOrName(MCH_Config.KeyFireControlLock.prmInt) + " Lock"
-            : null;
+        String gpsSelectionHint = MCH_Config.CycleRadarWithMouseWheel.prmBool && selectedInfo != null && selectedInfo.isGPSMissile
+            ? "Wheel GPS / " + key(MCH_Config.KeyFireControlLock) + " Pin" : null;
+        if (MCH_Config.KeyMarkGunnerGPS.prmInt != 0 && ac.canCreateGpsWaypoint(player)) {
+            String markKey = key(MCH_Config.KeyMarkGunnerGPS);
+            contextHint = gpsSelectionHint == null ? markKey + " GPS / Ctrl + Shift + " + markKey + " Team GPS"
+                : gpsSelectionHint + " / " + markKey + " Mark GPS";
+        } else {
+            contextHint = gpsSelectionHint != null ? gpsSelectionHint : ac.getAcInfo().enableRadar
+                ? (MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel Tracks / " : "") + key(MCH_Config.KeyFireControlLock) + " Lock"
+                : null;
+        }
     }
 
     private static boolean isHorn(MCH_WeaponInfo weapon) {
@@ -467,7 +472,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void drawGeometry(MCH_EntityAircraft ac, float heading, boolean reticle, MCH_WeaponInfo weapon, WeaponHudProfile profile,
-                              boolean flightLadder, boolean fighterCompass, boolean gunnerCompass, boolean thermalGunner,
+                              boolean flightLadder, boolean sightCompass, boolean thermalGunner,
                               boolean optic, boolean third, int active, boolean irCue, float irRadius, float irBracketOffset, Vec3 seekerPoint,
                               boolean seekerLocked, boolean laserMarker, EntityPlayer player, MCH_WeaponSet tankSight, boolean mbtOptic,
                               int crewX) {
@@ -477,7 +482,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         mesh.startDrawingQuads();
         boolean tank = ac instanceof MCH_EntityTank;
-        if (!fighterCompass) quad(centerX - 56, 5, centerX + 56, 27, PANEL);
         if (flying || tank) {
             int top = gaugesTop();
             if (tank) bidirectionalThrottleGauge(MARGIN, top, tankThrottle);
@@ -512,9 +516,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             drawSteeringWheel(seatNumberCenter, CREW_TOP + 4.5F);
         }
         if (hasTurret) drawTurretOrientation(ac, healthX(ac) + TURRET_OFFSET_FROM_HEALTH, healthY(ac) + 22);
-        int headingY = headingY(fighterCompass, gunnerCompass);
-        float scale = headingScale(fighterCompass, gunnerCompass);
-        int span = gunnerCompass ? 60 : 40;
+        int headingY = headingY(sightCompass);
+        float scale = headingScale(sightCompass);
+        int span = sightCompass ? 60 : 40;
         for (int degrees = -span; degrees <= span; degrees += 5) {
             int tick = MathHelper.floor_float(heading / 5.0F) * 5 + degrees;
             float tickX = centerX + (tick - heading) * scale;
@@ -613,11 +617,12 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         float length = 30.0F + MathHelper.clamp_float(-aircraft.calcRotPitch(smoothCamPartialTicks) * 0.1F, -4.0F, 4.0F);
         float top = y + 6.0F;
         for (int side = -1; side <= 1; side += 2) {
-            float lastX = x + side * 7.0F;
+            float lastX = x + side * 18.0F;
             float lastY = top;
             for (int step = 1; step <= 8; step++) {
                 float t = step / 8.0F;
-                float nextX = x + side * (7.0F + 11.0F * t * t) + lean * t * t;
+                float remaining = 1.0F - t;
+                float nextX = x + side * (7.0F + 11.0F * remaining * remaining) + lean * t * t;
                 float nextY = top + length * t;
                 line(lastX, lastY, nextX, nextY, GREEN);
                 if (step == 2 || step == 4 || step == 6) {
@@ -806,14 +811,14 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         quad(x - halfWidth, y - halfWidth, x + halfWidth, y + halfWidth, color);
     }
 
-    private int headingY(boolean fighterCompass, boolean gunnerCompass) {
-        if (gunnerCompass) return thermalPalette ? 45 : 32;
-        return fighterCompass ? centerY - Math.min(65, height / 4) : 23;
+    private int headingY(boolean sightCompass) {
+        if (sightCompass) return thermalPalette ? 45 : 32;
+        return centerY - Math.min(65, height / 4);
     }
 
-    private float headingScale(boolean fighterCompass, boolean gunnerCompass) {
-        if (gunnerCompass) return Math.min(2.35F, (width / 2.0F - 20.0F) / 65.0F);
-        return fighterCompass ? 1.7F : 1.2F;
+    private float headingScale(boolean sightCompass) {
+        if (sightCompass) return Math.min(2.35F, (width / 2.0F - 20.0F) / 65.0F);
+        return 1.7F;
     }
 
     private int flightReadoutOffset() {
@@ -864,20 +869,18 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             cx + x2 * cos - y2 * sin, cy + x2 * sin + y2 * cos, GREEN);
     }
     private void drawLabels(MCH_EntityAircraft ac, float heading, int active, boolean thirdPerson, boolean missileView,
-                            boolean flightHud, boolean helicopter, boolean fighterCompass, boolean gunnerCompass, boolean showHints,
+                            boolean flightHud, boolean helicopter, boolean sightCompass, boolean showHints,
                             int crewX) {
         centered(PERCENTAGES[percent], healthX(ac) + 12, healthY(ac) - 10, healthColor());
         if (hasTurret) centered("TURRET", healthX(ac) + TURRET_OFFSET_FROM_HEALTH, healthY(ac) - 10, GREEN);
-        int headingY = headingY(fighterCompass, gunnerCompass);
+        int headingY = headingY(sightCompass);
         centered(HEADINGS[Math.round(heading) % 360], centerX, headingY - 17, GREEN);
-        if (fighterCompass) {
-            int span = gunnerCompass ? 60 : 40;
-            float scale = headingScale(true, gunnerCompass);
-            float gap = gunnerCompass ? Math.max(10.0F, 22.0F / scale) : 10.0F;
-            for (int tick = MathHelper.ceiling_float_int((heading - span) / 15.0F) * 15; tick <= heading + span; tick += 15) {
-                if (Math.abs(tick - heading) < gap) continue;
-                movingCompassLabel(HEADINGS[(tick + 360) % 360], centerX + (tick - heading) * scale, headingY - 17);
-            }
+        int span = sightCompass ? 60 : 40;
+        float scale = headingScale(sightCompass);
+        float gap = sightCompass ? Math.max(10.0F, 22.0F / scale) : 10.0F;
+        for (int tick = MathHelper.ceiling_float_int((heading - span) / 15.0F) * 15; tick <= heading + span; tick += 15) {
+            if (Math.abs(tick - heading) < gap) continue;
+            movingCompassLabel(HEADINGS[(tick + 360) % 360], centerX + (tick - heading) * scale, headingY - 17);
         }
         if (flightHud) {
             centered(speedReadout, centerX - flightReadoutOffset(), centerY - 18, GREEN);
@@ -887,11 +890,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 centered(climbReadout, centerX + flightReadoutOffset(), centerY + 1, GREEN);
                 if (ac.isHoveringMode()) centered("HOVER", centerX - flightReadoutOffset(), centerY + 1, GREEN);
             }
-        }
-        int cardinal = MathHelper.floor_float((heading + 45.0F) / 90.0F);
-        int bearing = cardinal * 90;
-        if (!fighterCompass && Math.abs(bearing - heading) >= 12 && Math.abs(bearing - heading) <= 39) {
-            movingCompassLabel(DIRECTIONS[cardinal % 4], centerX + (bearing - heading) * 1.2F, 7);
         }
         int statusBottom = statusBottom(ac);
         int statusTop = statusBottom - (systemCount - countermeasureCount) * ROW;
@@ -1062,7 +1060,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         if (gunnerCompass && !thirdPerson && !aircraft.haveSearchLight()
             && aircraft.canSwitchCameraMode(aircraft.getSeatIdByEntity(player))) {
-            centeredTip(key(MCH_Config.KeyCameraMode) + "  Thermals", centerX, headingY(true, true) + 11, TEXT_HINT);
+            centeredTip(key(MCH_Config.KeyCameraMode) + "  Thermals", centerX, headingY(true) + 11, TEXT_HINT);
         } else if (pilot && !gunnerCompass) {
             centeredTip(key(MCH_Config.KeyFreeLook) + "  Freelook", centerX, 36, TEXT_HINT);
         }

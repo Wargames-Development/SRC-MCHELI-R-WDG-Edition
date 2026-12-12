@@ -97,7 +97,9 @@ public class MCH_RenderGPSPosition {
         activeProjection = this;
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
-        if (aircraft != null && aircraft.getIsGunnerMode(player) && mc.gameSettings.thirdPersonView == 0) {
+        if (aircraft != null && mc.gameSettings.thirdPersonView == 0
+            && !(mc.renderViewEntity instanceof mcheli.MCH_3rdCamera)
+            && (aircraft.getIsGunnerMode(player) || aircraft.canCreateGpsWaypoint(player))) {
             aimOwner = player;
             aimTick = player.ticksExisted;
             aimEye = Vec3.createVectorHelper(originX + eyeOffset[0], originY + eyeOffset[1], originZ + eyeOffset[2]);
