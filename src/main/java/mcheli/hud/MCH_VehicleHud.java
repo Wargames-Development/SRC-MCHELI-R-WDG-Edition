@@ -406,7 +406,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 system("Flight mode", pilot ? MCH_Config.KeyExtra.prmInt : 0, true,
                     vtol == 2 ? "VTOL" : vtol == 1 ? "TRANSITION" : "FORWARD");
             }
-            if (plane.getPlaneInfo().haveWing() && plane.getPlaneInfo().isVariableSweepWing) {
+            if (VehicleHudProfile.showsWingSweep(plane.getPlaneInfo())) {
                 int control = pilot && !lastGunner && plane.getPlaneInfo().isEnableManualWingControl ? MCH_Config.KeyVehicleHatch.prmInt : 0;
                 system("Wing sweep", control, true, partAngle(plane.getWingRotation()));
             }
@@ -564,6 +564,14 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             reticleCircle(x, y, lockCircleRadius(weapon.maxLockOnAngle), true);
             line(x - 4, y, x + 4, y, GREEN);
             line(x, y - 4, x, y + 4, GREEN);
+            return;
+        }
+        if (profile == WeaponHudProfile.HARM) {
+            float radius = 4.5F;
+            reticleCircle(x, y, radius, false);
+            line(x - 16, y, x - radius, y, GREEN);
+            line(x + radius, y, x + 16, y, GREEN);
+            line(x, y - 13, x, y - radius, GREEN);
             return;
         }
         if (profile == WeaponHudProfile.BOMB) {

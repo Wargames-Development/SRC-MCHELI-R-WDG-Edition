@@ -7,6 +7,23 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class MCH_VehicleRenderDistanceTest {
+    @Test public void identifiesAmdFromTheActiveOpenGlVendor() {
+        assertTrue(MCH_RenderFarVehicle.isAmdOpenGlVendor("ATI Technologies Inc."));
+        assertTrue(MCH_RenderFarVehicle.isAmdOpenGlVendor("AMD"));
+        assertTrue(MCH_RenderFarVehicle.isAmdOpenGlVendor("Advanced Micro Devices, Inc."));
+        assertFalse(MCH_RenderFarVehicle.isAmdOpenGlVendor("NVIDIA Corporation"));
+        assertFalse(MCH_RenderFarVehicle.isAmdOpenGlVendor("Intel"));
+        assertFalse(MCH_RenderFarVehicle.isAmdOpenGlVendor(null));
+    }
+
+    @Test public void closeNativeDepthRequiresALoadedVehicleInsideTheNativeTerrainBand() {
+        assertTrue(MCH_RenderFarVehicle.canDrawCloseVehicleInMainDepth(true, false, 15, 0, 0));
+        assertTrue(MCH_RenderFarVehicle.canDrawCloseVehicleInMainDepth(true, false, 0, 0, 24));
+        assertFalse(MCH_RenderFarVehicle.canDrawCloseVehicleInMainDepth(true, false, 0, 1, 24));
+        assertFalse(MCH_RenderFarVehicle.canDrawCloseVehicleInMainDepth(false, false, 5, 0, 0));
+        assertFalse(MCH_RenderFarVehicle.canDrawCloseVehicleInMainDepth(true, true, 5, 0, 0));
+    }
+
     @Test public void existingConfigLoaderRegistersTheNewDefaultAndReadsOverrides() throws Exception {
         MCH_Config config = new MCH_Config("", "unused-test.cfg");
         assertEquals(750, MCH_Config.VehicleLodRenderDistance.prmInt);

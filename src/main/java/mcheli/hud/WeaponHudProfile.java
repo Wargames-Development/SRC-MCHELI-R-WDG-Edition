@@ -3,6 +3,7 @@ package mcheli.hud;
 import mcheli.weapon.MCH_WeaponInfo;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 public enum WeaponHudProfile {
     AUTO,
@@ -20,11 +21,15 @@ public enum WeaponHudProfile {
     HELICOPTER_LASER,
     HELICOPTER_GUIDED,
     BOMB,
-    UTILITY;
+    UTILITY,
+    HARM;
+
+    private static final Pattern HARM_NAME = Pattern.compile("(?i)(?:^|[^a-z0-9])(?:agm[-_ ]?88[a-z]?|harm)(?:$|[^a-z0-9])");
 
     public static WeaponHudProfile fighterReticleFor(MCH_WeaponInfo weapon) {
         if (weapon == null) return AUTO;
         if (weapon.hudProfile != AUTO) return weapon.hudProfile;
+        if (HARM_NAME.matcher(weapon.name).find() || HARM_NAME.matcher(weapon.displayName).find()) return HARM;
         if (weapon.isGun()) return GUN;
         if (weapon.isGPSMissile) return GPS;
         if (weapon.laserGuidance || weapon.antiRadiationMissile) return AUTO;
@@ -53,6 +58,7 @@ public enum WeaponHudProfile {
         if (fighter) return fighterReticleFor(weapon);
         if (weapon == null) return AUTO;
         if (weapon.hudProfile != AUTO) return weapon.hudProfile;
+        if (HARM_NAME.matcher(weapon.name).find() || HARM_NAME.matcher(weapon.displayName).find()) return HARM;
         if (weapon.isGPSMissile) return GPS;
         if (usesRadarCircle(weapon)) return RADAR;
         if (weapon.isInfraredGroundSeeker()) return INFRARED;

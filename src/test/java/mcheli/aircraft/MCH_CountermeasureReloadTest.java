@@ -53,6 +53,7 @@ public class MCH_CountermeasureReloadTest {
                 "enabledTypesAndLargeCapacitiesStillCostOnlyOnePack",
                 "missingPackAndVehiclesWithoutCountermeasuresCannotReload",
                 "creativeReloadDoesNotRequireOrConsumeAPack",
+                "movingVehicleCannotReloadCountermeasures",
                 "clientAirborneDestroyedAndUnauthorizedRequestsLeaveInventoryUntouched",
                 "containerSupportsWeaponlessVehiclesAndRejectsUnknownOrClosedWindowActions"}) {
             Object fixture = scenarios.newInstance();
@@ -173,6 +174,17 @@ public class MCH_CountermeasureReloadTest {
             assertTrue(aircraft.rearmCountermeasures(player));
             aircraft.setCountermeasureStateClient(0, 0);
             player.inventory.mainInventory[5] = new ItemStack(MCH_MOD.itemCountermeasureReload);
+            assertTrue(aircraft.rearmCountermeasures(player));
+            assertEquals(1, player.inventory.mainInventory[5].stackSize);
+        }
+
+        public void movingVehicleCannotReloadCountermeasures() {
+            aircraft.motionZ = -0.01D;
+            assertFalse(aircraft.rearmCountermeasures(player));
+            assertEquals(2, player.inventory.mainInventory[5].stackSize);
+            assertEquals(0, aircraft.syncs);
+
+            aircraft.motionZ = 0.0D;
             assertTrue(aircraft.rearmCountermeasures(player));
             assertEquals(1, player.inventory.mainInventory[5].stackSize);
         }

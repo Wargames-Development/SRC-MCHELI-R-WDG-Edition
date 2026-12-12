@@ -2,10 +2,13 @@ package mcheli.hud;
 
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.plane.MCP_PlaneInfo;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponInfoManager;
+
+import java.util.regex.Pattern;
 
 public enum VehicleHudProfile {
     STANDARD,
@@ -14,6 +17,13 @@ public enum VehicleHudProfile {
     BRADLEY,
     HELICOPTER,
     TRUCK;
+
+    private static final Pattern SU_57 = Pattern.compile("(?i)(?:^|[^a-z0-9])su[-_ ]?57(?:$|[^a-z0-9])");
+
+    public static boolean showsWingSweep(MCP_PlaneInfo plane) {
+        return plane.haveWing() && plane.isVariableSweepWing
+            && !SU_57.matcher(plane.name).find() && !SU_57.matcher(plane.displayName).find();
+    }
 
     public static VehicleHudProfile forVehicle(String name) {
         if ("f15ex".equalsIgnoreCase(name) || "f35a".equalsIgnoreCase(name) || "a10".equalsIgnoreCase(name)

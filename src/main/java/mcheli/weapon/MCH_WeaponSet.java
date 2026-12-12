@@ -493,7 +493,10 @@ public class MCH_WeaponSet {
                         this.countWait = crtWpn.interval;
                         if (usesStoredAmmo && !prm.entity.worldObj.isRemote) {
                             this.setAmmoNum(this.getAmmoNum() - prm.roundsFired);
-                            if (this.getAmmoNum() == 0) this.reload();
+                            if (this.getAmmoNum() == 0 && (!(prm.entity instanceof MCH_EntityAircraft)
+                                || ((MCH_EntityAircraft) prm.entity).isStationaryForReload())) {
+                                this.reload();
+                            }
                         }
 
                         prm.result = true;

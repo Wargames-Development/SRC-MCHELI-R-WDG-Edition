@@ -99,6 +99,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private static final int CMN_ID_GUNNER_STATUS = 12;
     private static final int CMN_ID_RADAR_ENABLED = 13;
     private static final int CMN_ID_MORTAR_RADAR_ENABLED = 14;
+    private static final int CMN_ID_MOVING = 15;
     private static final int CLIENT_TYPE_RESYNC_RETRY = 100;
     // Keep reading damage from items picked up by older versions, even with ItemDamage disabled.
     private static final String NBT_PICKUP_DAMAGED = "MCH_PickupDamaged";
@@ -3130,6 +3131,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public void updateSupplyAmmo() {
         if (!super.worldObj.isRemote) {
+            this.setCommonStatus(CMN_ID_MOVING, !this.isStationaryForReload());
             this.processWeaponReloadRequest();
             boolean isReloading = false;
             if (this.getRiddenByEntity() instanceof EntityPlayer && !this.getRiddenByEntity().isDead && ((EntityPlayer) this.getRiddenByEntity()).openContainer instanceof MCH_AircraftGuiContainer) {
@@ -3186,8 +3188,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
     }
 
+    public boolean isStationaryForReload() {
+        if (this.worldObj.isRemote) {
+            return !this.getCommonStatus(CMN_ID_MOVING);
+        }
+        // Friction can leave residual motion too small to change the stored position.
+        return this.posX + this.motionX == this.posX
+            && this.posY + this.motionY == this.posY
+            && this.posZ + this.motionZ == this.posZ;
+    }
+
     private boolean canReloadWeaponsHere() {
-        if (this.isDead || this.isDestroyed()) {
+        if (this.isDead || this.isDestroyed() || !this.isStationaryForReload()) {
             return false;
         }
         if (this.isInWater()) {
@@ -3237,7 +3249,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     public boolean canPlayerSupplyAmmo(EntityPlayer player, int weaponId) {
         if (player == null || player.isDead || player.worldObj != this.worldObj
             || this.getRiddenByEntity() != player || player.getDistanceSqToEntity(this) > 144.0D
-            || weaponId < 0 || weaponId >= this.getWeaponNum() || this.isDead || this.isDestroyed()) {
+            || weaponId < 0 || weaponId >= this.getWeaponNum() || this.isDead || this.isDestroyed()
+            || !this.isStationaryForReload()) {
             return false;
         }
         // Ground contact is authoritative on the server. Client interpolation can put a parked tank above the probe.
@@ -3999,7 +4012,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             || !W_Entity.isEqual(this.getRiddenByEntity(), player)) {
             return false;
         }
-        if (!this.canSupply()) {
+        if (!this.isStationaryForReload() || !this.canSupply()) {
             return false;
         }
         boolean needsReload = this.getRemainingFlarePairs() < this.getFlareCapacity()
@@ -6295,7 +6308,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 float yaw = MathHelper.wrapAngleTo180_float(this.getRotYaw());
                 float pitch = MathHelper.wrapAngleTo180_float(this.getRotPitch());
                 int id = 0;
-                boolean canChamber = !this.isDead && !this.isDestroyed();
+                boolean canChamber = !this.isDead && !this.isDestroyed() && this.isStationaryForReload();
                 boolean groundTurrets = hasGroundTurret();
 
                 for (int wid = 0; wid < this.weapons.length; ++wid) {

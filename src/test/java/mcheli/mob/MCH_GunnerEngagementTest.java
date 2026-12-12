@@ -917,6 +917,18 @@ public class MCH_GunnerEngagementTest {
 
         f.world.floorY = 63;
         pilot.inventory.mainInventory[0].stackSize = 8;
+        turret.onGround = true;
+        for (double[] motion : new double[][]{{0.1D, 0.0D, 0.0D}, {0.0D, 0.01D, 0.0D}, {0.0D, 0.0D, -0.001D}}) {
+            turret.motionX = motion[0];
+            turret.motionY = motion[1];
+            turret.motionZ = motion[2];
+            f.call(turret, "requestWeaponReload", requestArgs, pilot, 0);
+            f.call(turret, "updateSupplyAmmo", new Class[0]);
+            assertEquals("Moving vehicles cannot spend reload items", 8, pilot.inventory.mainInventory[0].stackSize);
+            assertEquals(0, f.call(weapon, "getRestAllAmmoNum", new Class[0]));
+        }
+        turret.motionZ = 0.0D;
+        turret.onGround = false;
         f.call(turret, "requestWeaponReload", requestArgs, pilot, 0);
         f.call(turret, "updateSupplyAmmo", new Class[0]);
         assertEquals(3, f.integer(weapon, "countReloadWait"));
@@ -929,6 +941,11 @@ public class MCH_GunnerEngagementTest {
         assertEquals("A full weapon cannot consume a pack", 2, pilot.inventory.mainInventory[0].stackSize);
         assertEquals("Resupply leaves the running timer intact", 2, f.integer(weapon, "countReloadWait"));
         assertEquals(12, f.call(weapon, "getRestAllAmmoNum", new Class[0]));
+        turret.motionX = 0.125D;
+        for (int tick = 0; tick < 3; ++tick) f.call(turret, "updateWeapons", new Class[0]);
+        assertEquals("A moving vehicle cannot make reload progress", 2, f.integer(weapon, "countReloadWait"));
+        assertEquals(0, f.call(weapon, "getAmmoNum", new Class[0]));
+        turret.motionX = 0.0D;
         f.world.floorY = Integer.MIN_VALUE;
         f.call(turret, "updateWeapons", new Class[0]);
         assertEquals("Chambering can continue off the ground", 1, f.integer(weapon, "countReloadWait"));
@@ -963,8 +980,13 @@ public class MCH_GunnerEngagementTest {
         Object shot = f.type("mcheli.weapon.MCH_WeaponParam").newInstance();
         f.field(shot, "user").set(shot, pilot);
         f.field(shot, "entity").set(shot, turret);
+        turret.motionX = 0.125D;
         assertTrue((Boolean) f.call(weapon, "use", new Class[]{shot.getClass()}, shot));
         assertEquals(0, f.call(weapon, "getAmmoNum", new Class[0]));
+        f.call(turret, "updateWeapons", new Class[0]);
+        assertEquals("A moving vehicle cannot start loading from reserve", 0, f.integer(weapon, "countReloadWait"));
+        turret.motionX = 0.0D;
+        f.call(turret, "updateWeapons", new Class[0]);
         assertEquals(3, f.integer(weapon, "countReloadWait"));
         for (int tick = 0; tick < 3; ++tick) f.call(turret, "updateWeapons", new Class[0]);
         assertEquals(1, f.call(weapon, "getAmmoNum", new Class[0]));

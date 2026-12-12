@@ -75,6 +75,32 @@ public class MCH_VehicleHudProfileTest {
     }
 
     @Test
+    public void su57HidesWingSweepAndOtherVariableSweepAircraftShowIt() {
+        MCP_PlaneInfo su57 = new MCP_PlaneInfo("pac_jet_su57");
+        MCP_PlaneInfo displayNamedSu57 = new MCP_PlaneInfo("felon");
+        displayNamedSu57.displayName = "Sukhoi Su-57 Felon";
+        MCP_PlaneInfo f14 = new MCP_PlaneInfo("f14");
+        for (MCP_PlaneInfo plane : new MCP_PlaneInfo[]{su57, displayNamedSu57, f14}) {
+            plane.isVariableSweepWing = true;
+            plane.loadItemData("addpartwing", "0, 0, 0, 0, 1, 0, 45");
+        }
+        assertFalse(VehicleHudProfile.showsWingSweep(su57));
+        assertFalse(VehicleHudProfile.showsWingSweep(displayNamedSu57));
+        assertTrue(VehicleHudProfile.showsWingSweep(f14));
+    }
+
+    @Test
+    public void harmUsesItsOwnReticleAndRespectsExplicitOverrides() {
+        MCH_WeaponInfo harm = new MCH_WeaponInfo("at_agm-88_2");
+        harm.type = "atmissile";
+        harm.activeRadar = true;
+        assertEquals(WeaponHudProfile.HARM, WeaponHudProfile.fighterReticleFor(harm));
+        assertEquals(WeaponHudProfile.HARM, WeaponHudProfile.reticleFor(harm, false, VehicleHudProfile.STANDARD));
+        harm.hudProfile = WeaponHudProfile.OPTIC;
+        assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.fighterReticleFor(harm));
+    }
+
+    @Test
     public void fighterReticleFollowsWeaponTypeAndExplicitOptics() {
         MCH_WeaponInfo weapon = new MCH_WeaponInfo("test");
         weapon.type = "machinegun2";

@@ -54,6 +54,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GLContext;
 import org.lwjgl.BufferUtils;
 
@@ -63,6 +64,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -70,9 +72,12 @@ import java.util.UUID;
 @SideOnly(Side.CLIENT)
 public class MCH_RenderFarVehicle {
     private static MCH_RenderFarVehicle activeRenderer;
+    private static Boolean amdOpenGl;
 
     private static final int DEFAULT_RENDER_DISTANCE_CHUNKS = 8;
     private static final double CHUNK_SIZE = 16.0D;
+    // Leave room for large hulls that straddle DH's roughly 15-block near plane.
+    private static final double AMD_NATIVE_DEPTH_RANGE = 24.0D;
     private static final double TRANSITION_WIDTH = CHUNK_SIZE;
     private static final double POSITION_SMOOTHING_MILLIS = 100.0D;
     private static final double SNAP_DISTANCE_SQ = 64.0D * 64.0D;
@@ -423,11 +428,21 @@ public class MCH_RenderFarVehicle {
             }
 
             if(distantVisuals) {
+                boolean directNear = !heatReplay && usesAmdMainFramebuffer(mc) && MCH_DistantVisuals.ready();
+                RenderManager view = RenderManager.instance;
                 for(int i=0;i<candidateCount;i++) {
                     final RenderCandidate candidate=candidates.get(i);
                     final SmoothedPose pose=candidate.pose;
-                    if(MCH_FMURThermal.isHeatPass() && candidate.aircraft!=null
+                    if(heatReplay && candidate.aircraft!=null
                             && MCH_EntityAircraft.getAircraft_RiddenOrControl(mc.thePlayer)==candidate.aircraft) continue;
+                    // The DH close-range composite can corrupt coverage on AMD. Give
+                    // the native terrain depth buffer the original vehicle geometry.
+                    if (directNear && canDrawCloseVehicleInMainDepth(candidate.aircraft != null,
+                            candidate.requiresTerrainMask, pose.x - view.viewerPosX,
+                            pose.y - view.viewerPosY, pose.z - view.viewerPosZ)) {
+                        renderCandidate(mc, candidate, event.partialTicks, now, false, false, 0L);
+                        continue;
+                    }
                     MCH_AircraftInfo info=candidate.definition.info;
                     double bodyRadius=Math.max(64,2*Math.max(info.bodyWidth,Math.max(info.bodyHeight,Math.max(Math.abs(info.bbZmin),Math.abs(info.bbZmax)))));
                     double radius=Math.max(bodyRadius,candidate.canopyRadius);
@@ -879,6 +894,29 @@ public class MCH_RenderFarVehicle {
         public LaserTarget(UUID uuid, Vec3 centre, double hitDistanceSq) {
             this.uuid = uuid; this.centre = centre; this.hitDistanceSq = hitDistanceSq;
         }
+    }
+
+    private static boolean usesAmdMainFramebuffer(Minecraft mc) {
+        if (amdOpenGl == null) {
+            amdOpenGl = isAmdOpenGlVendor(GL11.glGetString(GL11.GL_VENDOR));
+        }
+        // The primary shaderless DH collector runs against Minecraft's main
+        // framebuffer. Shader targets and auxiliary views keep their own depth path.
+        return amdOpenGl && OpenGlHelper.isFramebufferEnabled()
+                && mc.getFramebuffer().framebufferObject > 0
+                && GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) == mc.getFramebuffer().framebufferObject;
+    }
+
+    static boolean isAmdOpenGlVendor(String vendor) {
+        if (vendor == null) return false;
+        String name = vendor.trim().toLowerCase(Locale.ROOT);
+        return name.equals("amd") || name.startsWith("amd ") || name.startsWith("ati ")
+                || name.startsWith("advanced micro devices");
+    }
+
+    static boolean canDrawCloseVehicleInMainDepth(boolean loaded, boolean requiresTerrainMask,
+            double dx, double dy, double dz) {
+        return loaded && !requiresTerrainMask && withinVehicleRenderDistance(dx, dy, dz, AMD_NATIVE_DEPTH_RANGE);
     }
 
     static boolean withinVehicleRenderDistance(double dx, double dy, double dz, double range) {
