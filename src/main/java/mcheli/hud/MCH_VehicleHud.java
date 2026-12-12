@@ -873,7 +873,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (zoomReadout != null) right(zoomReadout, width - MARGIN, centerY - 4 * ROW, GREEN);
         if (flying || ac instanceof MCH_EntityTank) {
             String throttleValue = ac instanceof MCH_EntityTank ? signedThrottleLabel(tankThrottle) : PERCENTAGES[throttle];
-            gaugeLabels("THR", throttleValue, MARGIN);
+            gaugeLabels(ac instanceof MCH_EntityHeli ? "COLL" : "THR", throttleValue, MARGIN);
             if (hasFuel) gaugeLabels("FUEL", PERCENTAGES[fuel], MARGIN + 29);
             if (flying && hasGear) {
                 float gear = gearExtension(ac);
@@ -989,8 +989,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         boolean pilot = aircraft.getSeatIdByEntity(player) == 0;
         if (flying && pilot) {
             int y = gaugesTop() - 32;
-            tip(key(MCH_Config.KeyAircraftThrottleUp) + "  Throttle up", MARGIN, y, TEXT_HINT);
-            tip(key(MCH_Config.KeyAircraftThrottleDown) + "  Throttle down", MARGIN, y + ROW, TEXT_HINT);
+            String control = aircraft instanceof MCH_EntityHeli ? "Collective" : "Throttle";
+            tip(key(MCH_Config.KeyAircraftThrottleUp) + "  " + control + " up", MARGIN, y, TEXT_HINT);
+            tip(key(MCH_Config.KeyAircraftThrottleDown) + "  " + control + " down", MARGIN, y + ROW, TEXT_HINT);
             if (hasGear) tip(key(MCH_Config.KeyGearUpDown) + "  Gear", MARGIN + (hasFuel ? 58 : 29), gaugesTop() + 62, TEXT_HINT);
         }
         if (gunnerCompass && !thirdPerson && !aircraft.haveSearchLight()
