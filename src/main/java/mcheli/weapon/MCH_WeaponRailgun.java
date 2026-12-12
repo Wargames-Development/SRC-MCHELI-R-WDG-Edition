@@ -6,6 +6,7 @@ import mcheli.MCH_Lib;
 import mcheli.MCH_PlayerViewHandler;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.tank.MCH_EntityTank;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
 import net.minecraft.client.audio.PositionedSoundRecord;
@@ -62,7 +63,7 @@ public class MCH_WeaponRailgun extends MCH_WeaponBase {
 
     public boolean railGunShot(MCH_WeaponParam prm) {
         float yaw, pitch;
-        if (prm.entity instanceof MCH_EntityTank) {
+        if (prm.entity instanceof MCH_EntityTank && !(this.onTurret && prm.user instanceof EntityPlayer)) {
             MCH_EntityTank tank = (MCH_EntityTank) prm.entity;
             if (getInfo().enableOffAxis) {
                 yaw = prm.user.rotationYaw + super.fixRotationYaw;

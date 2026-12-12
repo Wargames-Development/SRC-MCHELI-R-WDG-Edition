@@ -11,6 +11,7 @@ import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.W_Lib;
 import mcheli.wrapper.W_Render;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
@@ -37,7 +38,9 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
                     vehicle.lastRiderPitch = vehicle.getRotPitch() + ws.rotationPitch;
                 } else if (vehicle.riddenByEntity != null && !vehicle.isDestroyed()) {
                     vehicle.isUsedPlayer = true;
-                    vehicle.lastRiderYaw = vehicle.riddenByEntity.rotationYaw;
+                    if (!(vehicle.riddenByEntity instanceof EntityPlayer && vehicle.hasGroundTurret())) {
+                        vehicle.lastRiderYaw = vehicle.riddenByEntity.rotationYaw;
+                    }
                     vehicle.lastRiderPitch = vehicle.riddenByEntity.rotationPitch;
                 } else if (!vehicle.isUsedPlayer) {
                     vehicle.lastRiderYaw = vehicle.rotationYaw;
@@ -87,15 +90,21 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
 
         if (vp.rotPitch || vp.rotYaw || vp.type == 1) {
             GL11.glTranslated(vp.pos.xCoord, vp.pos.yCoord, vp.pos.zCoord);
+            boolean aaOperator = hasAAOperator(vehicle, ws);
+            boolean playerTurret = vehicle.getRiddenByEntity() instanceof EntityPlayer
+                && ws.getCurrentWeapon() != null && ws.getCurrentWeapon().onTurret && !aaOperator;
             if (vp.rotYaw) {
-                GL11.glRotatef(-vehicle.lastRiderYaw + yaw, 0.0F, 1.0F, 0.0F);
+                float relativeYaw = playerTurret ? ws.getInterpolatedYaw(vehicle, tickTime)
+                    : vehicle.lastRiderYaw - yaw;
+                GL11.glRotatef(-relativeYaw, 0.0F, 1.0F, 0.0F);
             }
 
             if (vp.rotPitch) {
                 // The AA barrel already follows the native gun limits; body limits are a different axis.
-                float i$ = hasAAOperator(vehicle, ws) ? vehicle.lastRiderPitch
+                float i$ = aaOperator ? vehicle.lastRiderPitch
                     : MCH_Lib.RNG(vehicle.lastRiderPitch, info.minRotationPitch, info.maxRotationPitch);
-                GL11.glRotatef(i$ - pitch, 1.0F, 0.0F, 0.0F);
+                float relativePitch = playerTurret ? MCH_Lib.smooth(ws.rotationPitch, ws.prevRotationPitch, tickTime) : i$ - pitch;
+                GL11.glRotatef(relativePitch, 1.0F, 0.0F, 0.0F);
             }
 
             if (vp.type == 1) {

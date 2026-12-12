@@ -146,27 +146,27 @@ public class MCH_TankSteeringTest {
             for (float[] headings : new float[][]{{20.0F, 26.0F}, {179.0F, -175.0F}, {-179.0F, 175.0F}}) {
                 tank.prevRotationYaw = headings[0];
                 tank.setRotYaw(headings[1]);
-                driver.rotationYaw = tank.lastRiderYaw = 73.0F;
-                tank.updateWeaponsRotation();
-                assertEquals(73.0F, MathHelper.wrapAngleTo180_float(tank.getRotYaw() + weapon.rotationYaw), 0.0001F);
+                driver.rotationYaw = tank.prevLastRiderYaw = tank.lastRiderYaw = 73.0F;
                 for (float frame : new float[]{0.0F, 0.25F, 0.5F, 0.75F, 1.0F}) {
                     tank.updateWeaponsRotationForRender(frame);
-                    float renderedAim = tank.calcRotYaw(frame) + weapon.rotationYaw;
+                    float renderedAim = tank.calcRotYaw(frame) + weapon.getInterpolatedYaw(tank, frame);
                     assertEquals(73.0F, MathHelper.wrapAngleTo180_float(renderedAim), 0.0001F);
-                    assertEquals(weapon.rotationYaw, weapon.prevRotationYaw, 0.0F);
+                    assertEquals(0.0F, weapon.rotationYaw, 0.0F);
                     assertEquals(headings[0], tank.prevRotationYaw, 0.0F);
                     assertEquals(headings[1], tank.getRotYaw(), 0.0F);
                 }
             }
 
-            // Mouse aim still updates on consecutive frames without a hull tick.
+            // Mouse input steers the camera immediately, while render frames preserve the simulated turret pose.
             tank.prevRotationYaw = 20.0F;
             tank.setRotYaw(20.0F);
             for (float aim : new float[]{40.0F, 43.0F, 46.0F}) {
-                driver.rotationYaw = tank.lastRiderYaw = aim;
+                driver.rotationYaw = aim;
                 tank.updateWeaponsRotationForRender(0.5F);
-                assertEquals(aim - 20.0F, weapon.rotationYaw, 0.0001F);
+                assertEquals(53.0F, weapon.getInterpolatedYaw(tank, 0.5F), 0.0001F);
             }
+            tank.lastRiderYaw = MCH_WeaponSet.slewTurretYaw(73.0F, driver.rotationYaw, tank.getRotYaw(), -360.0F, 360.0F);
+            assertEquals(51.5F, weapon.getInterpolatedYaw(tank, 0.5F), 0.0001F);
         }
     }
 
@@ -180,8 +180,51 @@ public class MCH_TankSteeringTest {
         info.type = "machinegun2";
         MCH_WeaponSet weapon = new MCH_WeaponSet(new MCH_WeaponMachineGun2(tank.worldObj,
                 Vec3.createVectorHelper(0, 0, 0), 0, 0, name, info));
+        weapon.getFirstWeapon().onTurret = true;
         tank.weapons = new MCH_WeaponSet[]{weapon};
         return weapon;
+    }
+
+    @Test public void barrelElevationSlewsAndStopsAtTheMountLimit() throws Exception {
+        TestTank tank = tank(false);
+        EntityPlayerMP driver = allocate(EntityPlayerMP.class);
+        tank.riddenByEntity = driver;
+        MCH_WeaponSet weapon = installTurret(tank);
+        MCH_AircraftInfo.Weapon mount = tank.info.getWeaponById(0);
+
+        driver.rotationPitch = 45.0F;
+        weapon.updateGroundTurretAim(tank, mount, driver);
+        assertEquals(2.0F, weapon.rotationPitch, 0.0001F);
+        for (int tick = 0; tick < 20; ++tick) weapon.updateGroundTurretAim(tank, mount, driver);
+        assertEquals(30.0F, weapon.rotationPitch, 0.0001F);
+
+        Vec3 direction = weapon.getTurretDirection(tank, weapon.getCurrentWeapon(), 1.0F);
+        assertEquals(-0.5D, direction.yCoord, 0.001D);
+        assertEquals(45.0F, driver.rotationPitch, 0.0F);
+    }
+
+    @Test public void cockpitOffsetInterpolatesWithTheTurretWhileTheHullTurns() throws Exception {
+        TestTank tank = tank(true);
+        tank.prevRotationYaw = 0.0F;
+        tank.setRotYaw(60.0F);
+        tank.prevLastRiderYaw = 0.0F;
+        tank.lastRiderYaw = 90.0F;
+        Vec3 offset = Vec3.createVectorHelper(0.0D, 2.0D, 2.0D);
+
+        Vec3 cockpit = tank.getGroundCameraOffset(offset, true, 0.5F);
+        assertEquals(-Math.sqrt(2.0D), cockpit.xCoord, 0.001D);
+        assertEquals(2.0D, cockpit.yCoord, 0.001D);
+        assertEquals(Math.sqrt(2.0D), cockpit.zCoord, 0.001D);
+
+        Vec3 hullCamera = tank.getGroundCameraOffset(offset, false, 0.5F);
+        assertEquals(-1.0D, hullCamera.xCoord, 0.001D);
+        assertEquals(Math.sqrt(3.0D), hullCamera.zCoord, 0.001D);
+
+        tank.prevLastRiderYaw = 179.0F;
+        tank.lastRiderYaw = -179.0F;
+        Vec3 acrossWrap = tank.getGroundCameraOffset(offset, true, 0.5F);
+        assertEquals(0.0D, acrossWrap.xCoord, 0.001D);
+        assertEquals(-2.0D, acrossWrap.zCoord, 0.001D);
     }
 
     private static boolean apply(TestTank tank) throws Exception {

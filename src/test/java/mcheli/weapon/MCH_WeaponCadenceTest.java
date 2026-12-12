@@ -2,7 +2,9 @@ package mcheli.weapon;
 
 import java.util.ArrayDeque;
 import java.util.Queue;
+import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.util.Vec3;
+import net.minecraft.world.World;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -55,13 +57,56 @@ public class MCH_WeaponCadenceTest {
         assertTrue(gun.canUse());
     }
 
-    private static MCH_WeaponSet gun(int interval) throws Exception {
-        new mcheli.MCH_Config(".", "unused.cfg");
-        // These timing methods only read the world's side flag for debug logging.
+    @Test public void laserDesignationSurvivesHardpointReconciliation() throws Exception {
+        World world = allocateWorld();
+        World.class.getField("isRemote").setBoolean(world, true);
+        MCH_WeaponInfo info = new MCH_WeaponInfo("laser_guided");
+        info.type = "tvmissile";
+        info.laserGuidance = true;
+        MCH_WeaponTvMissile left = laserHardpoint(world, info);
+        MCH_WeaponTvMissile right = laserHardpoint(world, info);
+        MCH_WeaponSet set = new MCH_WeaponSet(new MCH_WeaponBase[]{left, right});
+
+        MCH_LaserGuidanceSystem designator = left.getGuidanceSystem();
+        designator.targeting = true;
+        designator.targetConfirmed = true;
+        set.applyServerUseState(0, 0, 0, 1, 0, 0);
+
+        assertSame(right, set.getCurrentWeapon());
+        assertSame(designator, right.getGuidanceSystem());
+        assertTrue(right.getGuidanceSystem().targeting);
+        assertTrue(right.getGuidanceSystem().targetConfirmed);
+    }
+
+    @Test public void unrestrictedTurretTraversesTheShortWayAcrossYawWrap() {
+        float yaw = MCH_WeaponSet.slewTurretYaw(179.0F, -175.0F, 0.0F, -360.0F, 360.0F);
+        assertEquals(-178.0F, yaw, 0.0F);
+        assertEquals(-175.0F, MCH_WeaponSet.slewTurretYaw(yaw, -175.0F, 0.0F, -360.0F, 360.0F), 0.0F);
+    }
+
+    @Test public void limitedTurretStopsAtItsMountLimit() {
+        assertEquals(110.0F, MCH_WeaponSet.slewTurretYaw(108.0F, 160.0F, 80.0F, -20.0F, 30.0F), 0.0F);
+        assertEquals(107.0F, MCH_WeaponSet.slewTurretYaw(110.0F, 30.0F, 80.0F, -20.0F, 30.0F), 0.0F);
+    }
+
+    private static MCH_WeaponTvMissile laserHardpoint(World world, MCH_WeaponInfo info) {
+        return new MCH_WeaponTvMissile(world, Vec3.createVectorHelper(0, 0, 0), 0, 0, info.name, info) {
+            @Override
+            public void initGuidanceSystemClient() {
+                // The test has no running Minecraft client.
+            }
+        };
+    }
+
+    private static World allocateWorld() throws Exception {
         java.lang.reflect.Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         singleton.setAccessible(true);
-        net.minecraft.world.World world = (net.minecraft.world.World) ((sun.misc.Unsafe)singleton.get(null))
-            .allocateInstance(net.minecraft.client.multiplayer.WorldClient.class);
+        return (World) ((sun.misc.Unsafe) singleton.get(null)).allocateInstance(WorldClient.class);
+    }
+
+    private static MCH_WeaponSet gun(int interval) throws Exception {
+        new mcheli.MCH_Config(".", "unused.cfg");
+        World world = allocateWorld();
         MCH_WeaponInfo info = new MCH_WeaponInfo("ciws_cadence");
         info.type = "machinegun2"; info.round = info.maxAmmo = 100;
         MCH_WeaponMachineGun2 gun = new MCH_WeaponMachineGun2(world, Vec3.createVectorHelper(0, 0, 0), 0, 0, info.name, info);

@@ -349,8 +349,12 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 mcheli.weapon.MCH_LaserGuidanceSystem laser =
                     (mcheli.weapon.MCH_LaserGuidanceSystem) gpsWeapon.getCurrentWeapon().getGuidanceSystem();
                 if (laserDesignation.isKeyDown()) {
-                    if (laser.targeting) ac.currentWeaponUnlock(player);
-                    else ac.currentWeaponLock(player);
+                    if (laser.targeting) {
+                        ac.currentWeaponUnlock(player);
+                        laser.clearTrackedVehicle();
+                    } else {
+                        ac.currentWeaponLock(player);
+                    }
                 } else if (laser.targeting) {
                     ac.currentWeaponLock(player);
                 }

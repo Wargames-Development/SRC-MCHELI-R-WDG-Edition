@@ -346,8 +346,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
             GL11.glTranslated(w.pos.xCoord, w.pos.yCoord, w.pos.zCoord);
             if (w.yaw) {
                 if (ws != null) {
-                    rotYaw = ws.rotationYaw - ws.defaultRotationYaw;
-                    prevYaw = ws.prevRotationYaw - ws.defaultRotationYaw;
+                    rotYaw = prevYaw = ws.getInterpolatedYaw(ac, tickTime) - ws.defaultRotationYaw;
                 } else if (e != null) {
                     rotYaw = e.rotationYaw - ac.getRotYaw();
                     prevYaw = e.prevRotationYaw - ac.prevRotationYaw;
@@ -478,8 +477,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
         GL11.glTranslated(w.pos.xCoord, w.pos.yCoord, w.pos.zCoord);
         if (w.yaw) {
             if (ws != null) {
-                rotYaw = ws.rotationYaw - ws.defaultRotationYaw;
-                prevYaw = ws.prevRotationYaw - ws.defaultRotationYaw;
+                rotYaw = prevYaw = ws.getInterpolatedYaw(ac, tickTime) - ws.defaultRotationYaw;
             } else if (e != null) {
                 rotYaw = e.rotationYaw - ac.getRotYaw();
                 prevYaw = e.prevRotationYaw - ac.prevRotationYaw;
@@ -701,7 +699,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     public static float getTurretRenderYaw(MCH_EntityAircraft ac, float tickTime) {
         if (ac instanceof MCH_EntityTank) {
-            float aim = W_Lib.isClientPlayer(ac.getRiddenByEntity()) ? ac.getLastRiderYaw()
+            float aim = W_Lib.isClientPlayer(ac.getRiddenByEntity()) && !ac.hasGroundTurret() ? ac.getLastRiderYaw()
                     : MCH_Lib.smoothRot(ac.getLastRiderYaw(), ac.prevLastRiderYaw, tickTime);
             return MCH_WheeledControlMath.relativeRenderYaw(0.0F, aim, ac.calcRotYaw(tickTime));
         }

@@ -3,8 +3,10 @@ package mcheli;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import mcheli.aircraft.MCH_PacketSeatPlayerControl;
+import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.hud.VehicleHudProfile;
+import mcheli.hud.WeaponHudProfile;
 import mcheli.integration.wgmap.WGMapGpsTarget;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import mcheli.plane.MCP_EntityPlane;
@@ -39,6 +41,7 @@ public final class MCH_VehicleControls {
     private static final int ZOOM_BUTTON = 1;
     private static final ZoomInput zoomInput = new ZoomInput();
     private static boolean zoomEnabled;
+    private static boolean returnToChaseAfterOptic;
     private static float selectedZoom;
     private static float lastOpticalZoom = 1.0F;
     private static float vanillaDistance;
@@ -181,6 +184,7 @@ public final class MCH_VehicleControls {
 
     private static void changeMount(MCH_EntityAircraft current, Entity currentMount) {
         if (current == aircraft && (current == null || currentMount == mount)) return;
+        restoreChaseAfterOptic(Minecraft.getMinecraft());
         if (aircraft != null) {
             aircraft.camera.setCameraZoom(1.0F);
             if (lastOpticalZoom != 1.0F) W_Reflection.restoreCameraZoom();
@@ -213,8 +217,15 @@ public final class MCH_VehicleControls {
         updateMount(mc);
         int button = event.button - 100;
         boolean zoomButton = event.button == ZOOM_BUTTON;
-        if (zoomButton && zoomInput.update(event.buttonstate) && mc.gameSettings.thirdPersonView == 0) {
-            zoomEnabled = !zoomEnabled;
+        if (zoomButton && zoomInput.update(event.buttonstate)) {
+            if (mc.gameSettings.thirdPersonView == 0) {
+                zoomEnabled = !zoomEnabled;
+                if (!zoomEnabled) restoreChaseAfterOptic(mc);
+            } else if (mc.gameSettings.thirdPersonView == 1 && hasSelectedMbtOptic(current, mc.thePlayer)) {
+                mc.gameSettings.thirdPersonView = 0;
+                zoomEnabled = true;
+                returnToChaseAfterOptic = true;
+            }
         }
         if (event.dwheel == 0) {
             return zoomButton || (event.button >= 0 && (button == mc.gameSettings.keyBindAttack.getKeyCode()
@@ -284,6 +295,11 @@ public final class MCH_VehicleControls {
         double seconds = lastCameraFrame == 0L ? 0.0D : Math.min((now - lastCameraFrame) * 1.0e-9D, 0.05D);
         lastCameraFrame = now;
         boolean thirdPerson = mc.gameSettings.thirdPersonView != 0;
+        if (thirdPerson && returnToChaseAfterOptic) {
+            // F5 can also leave the optic. The player has already chosen a different view.
+            returnToChaseAfterOptic = false;
+            zoomEnabled = false;
+        }
         boolean focused = mc.currentScreen == null && mc.inGameHasFocus;
         if (!focused) zoomInput.cancel();
         if (thirdPerson && MCH_ServerSettings.enableCamDistChange && chaseDistance != targetChaseDistance) {
@@ -313,6 +329,29 @@ public final class MCH_VehicleControls {
 
     private static boolean hasFighterOptics(MCH_EntityAircraft aircraft) {
         return aircraft.getAcInfo() != null && aircraft.getAcInfo().hudProfile == VehicleHudProfile.MODERN_FIGHTER;
+    }
+
+    private static void restoreChaseAfterOptic(Minecraft mc) {
+        if (!returnToChaseAfterOptic) return;
+        returnToChaseAfterOptic = false;
+        if (mc != null && mc.gameSettings.thirdPersonView == 0) mc.gameSettings.thirdPersonView = 1;
+    }
+
+    private static boolean hasSelectedMbtOptic(MCH_EntityAircraft aircraft, EntityPlayer player) {
+        int weaponId = aircraft.getCurrentWeaponID(player);
+        if (aircraft.isDestroyed() || aircraft.getAcInfo() == null || weaponId < 0) return false;
+        MCH_WeaponSet set = aircraft.getCurrentWeapon(player);
+        if (set == null || set.getCurrentWeapon() == null || !set.getCurrentWeapon().onTurret) return false;
+        VehicleHudProfile vehicle = aircraft.getAcInfo().hudProfile;
+        return hasMbtOptic(aircraft, weaponId, WeaponHudProfile.reticleFor(set.getInfo(), false, vehicle, true));
+    }
+
+    public static boolean hasMbtOptic(MCH_EntityAircraft aircraft, int weaponId, WeaponHudProfile profile) {
+        MCH_AircraftInfo info = aircraft.getAcInfo();
+        if (profile != WeaponHudProfile.TANK_CANNON || info == null
+            || (info.hudProfile != VehicleHudProfile.ABRAMS && !"MBT".equalsIgnoreCase(info.nameOnAdvancedAARadar))) return false;
+        MCH_AircraftInfo.Weapon mount = info.getWeaponById(weaponId);
+        return mount != null && mount.turret && (mount.seatID == 0 || mount.canUsePilot);
     }
 
     public static String getZoomReadout() {

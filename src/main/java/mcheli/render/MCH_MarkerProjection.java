@@ -25,6 +25,19 @@ public final class MCH_MarkerProjection {
         double viewY = transformRow(model, 1, x, y, z);
         double viewZ = transformRow(model, 2, x, y, z);
         if (!(viewZ < 0.0D)) return null;
+        return projectView(projection, viewX, viewY, viewZ);
+    }
+
+    static Vec3 screenDirection(FloatBuffer model, FloatBuffer projection, Vec3 direction) {
+        double viewX = directionRow(model, 0, direction.xCoord, direction.yCoord, direction.zCoord);
+        double viewY = directionRow(model, 1, direction.xCoord, direction.yCoord, direction.zCoord);
+        double viewZ = directionRow(model, 2, direction.xCoord, direction.yCoord, direction.zCoord);
+        // Keep off-axis barrels on their side of the screen when they turn past the camera plane.
+        if (viewZ >= 0.0D && Math.hypot(viewX, viewY) < 0.001D) viewY = -1.0D;
+        return projectView(projection, viewX, viewY, Math.min(-0.001D, viewZ));
+    }
+
+    private static Vec3 projectView(FloatBuffer projection, double viewX, double viewY, double viewZ) {
         double w = transformRow(projection, 3, viewX, viewY, viewZ);
         if (!(w > 0.0D)) return null;
         double screenX = transformRow(projection, 0, viewX, viewY, viewZ) / w;
@@ -44,6 +57,10 @@ public final class MCH_MarkerProjection {
     }
 
     private static double transformRow(FloatBuffer matrix, int row, double x, double y, double z) {
-        return matrix.get(row) * x + matrix.get(row + 4) * y + matrix.get(row + 8) * z + matrix.get(row + 12);
+        return directionRow(matrix, row, x, y, z) + matrix.get(row + 12);
+    }
+
+    private static double directionRow(FloatBuffer matrix, int row, double x, double y, double z) {
+        return matrix.get(row) * x + matrix.get(row + 4) * y + matrix.get(row + 8) * z;
     }
 }

@@ -365,7 +365,8 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         Entity rider = this.getRiddenByEntity();
         float turretYawOffset = storedTurretYawOffset;
         if (rider != null) {
-            turretYawOffset = rider.rotationYaw - this.getRotYaw();
+            float aimYaw = hasGroundTurret() ? this.getLastRiderYaw() : rider.rotationYaw;
+            turretYawOffset = aimYaw - this.getRotYaw();
             while (turretYawOffset > 180.0F) turretYawOffset -= 360.0F;
             while (turretYawOffset < -180.0F) turretYawOffset += 360.0F;
             storedTurretYawOffset = turretYawOffset;

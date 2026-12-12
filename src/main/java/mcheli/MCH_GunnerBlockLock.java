@@ -6,6 +6,7 @@ import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.integration.dh.DhLaserTerrainBridge;
 import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
+import mcheli.plane.MCP_EntityPlane;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MathHelper;
@@ -75,13 +76,19 @@ final class MCH_GunnerBlockLock {
         boolean follow = !mouseMoving && vehicleTarget != null;
         if (follow) {
             if (!followingVehicle) {
+                // Start the easing from the stabilized terrain view, if one was already drawn.
+                boolean hadAim = hasAim;
                 clearTarget();
+                hasAim = hadAim;
                 lastSteeredAim = null;
                 awaitingAim = false;
             }
-            // Retain the last observed position if the laser briefly loses the vehicle.
             point = vehicleTarget;
-        } else if (point == null) {
+        } else if (followingVehicle && currentAircraft instanceof MCP_EntityPlane) {
+            clearTarget();
+            awaitingAim = true;
+        }
+        if (point == null) {
             AimRay aim = aimToTrace(eye, view.getLook(partialTicks), mouseMoving);
             if (aim != null) acquire(world, aim);
             if (pendingAim != null) updateDhAim(world, System.nanoTime());

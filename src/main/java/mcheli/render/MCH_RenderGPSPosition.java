@@ -73,6 +73,12 @@ public class MCH_RenderGPSPosition {
             : MCH_MarkerProjection.coneRadii(frame.worldProjection, halfAngleDegrees);
     }
 
+    public static Vec3 projectHudDirection(World world, Vec3 direction) {
+        MCH_RenderGPSPosition frame = activeProjection;
+        return frame == null || world != frame.projectionWorld.get() ? null
+            : MCH_MarkerProjection.screenDirection(frame.worldModelView, frame.worldProjection, direction);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (MCH_FMURThermal.isHeatPass() || MCH_FMURThermal.isParticlePass()) return;

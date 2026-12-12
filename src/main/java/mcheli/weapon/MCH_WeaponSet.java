@@ -1,6 +1,9 @@
 package mcheli.weapon;
 
 import mcheli.MCH_Lib;
+import mcheli.MCH_Math;
+import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.mob.MCH_EntityGunner;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.wrapper.W_McClient;
@@ -15,6 +18,8 @@ import java.util.Random;
 public class MCH_WeaponSet {
 
     private static final int WAIT_CLEAR_USED_COUNT = 4;
+    private static final float TURRET_YAW_STEP = 3.0F;
+    private static final float TURRET_PITCH_STEP = 2.0F;
     private static Random rand = new Random();
     private final String name;
     public MCH_WeaponBase[] weapons;
@@ -59,6 +64,7 @@ public class MCH_WeaponSet {
         this.pendingServerGpsTarget = null;
         this.name = weapon[0].name;
         this.weapons = weapon;
+        shareClientLaserDesignator();
         this.currentWeaponIndex = 0;
         this.countWait = 0;
         this.countReloadWait = 0;
@@ -86,6 +92,24 @@ public class MCH_WeaponSet {
 
     public MCH_WeaponSet(MCH_WeaponBase weapon) {
         this(new MCH_WeaponBase[]{weapon});
+    }
+
+    private void shareClientLaserDesignator() {
+        MCH_WeaponBase first = this.weapons[0];
+        if (this.weapons.length < 2 || !(first instanceof MCH_WeaponTvMissile) || !first.worldObj.isRemote) {
+            return;
+        }
+        MCH_LaserGuidanceSystem designator = ((MCH_WeaponTvMissile) first).getGuidanceSystem();
+        if (designator == null) {
+            return;
+        }
+        // Firing advances the hardpoint index while the operator is still designating.
+        for (int i = 1; i < this.weapons.length; ++i) {
+            MCH_WeaponBase weapon = this.weapons[i];
+            if (weapon instanceof MCH_WeaponTvMissile && weapon.getInfo() == first.getInfo()) {
+                ((MCH_WeaponTvMissile) weapon).guidanceSystem = designator;
+            }
+        }
     }
 
     public boolean isEqual(String s) {
@@ -497,10 +521,73 @@ public class MCH_WeaponSet {
     }
 
     private void setWeaponRotation(MCH_WeaponParam prm, MCH_WeaponBase weapon) {
+        if (weapon.onTurret && weapon.getInfo().isGun() && prm.user instanceof EntityPlayer
+            && prm.entity instanceof MCH_EntityAircraft && ((MCH_EntityAircraft) prm.entity).hasGroundTurret()) {
+            Vec3 direction = getTurretDirection((MCH_EntityAircraft) prm.entity, weapon, 1.0F);
+            prm.rotYaw = aimYaw(direction);
+            prm.rotPitch = aimPitch(direction);
+            return;
+        }
         prm.rotYaw = prm.entity.rotationYaw + this.rotationYaw + weapon.fixRotationYaw;
         prm.rotPitch = prm.entity.rotationPitch + this.rotationPitch + weapon.fixRotationPitch;
         prm.rotYaw = MathHelper.wrapAngleTo180_float(prm.rotYaw);
         prm.rotPitch = MathHelper.wrapAngleTo180_float(prm.rotPitch);
+    }
+
+    public static float slewTurretYaw(float current, float target, float base, float minYaw, float maxYaw) {
+        float delta = MathHelper.wrapAngleTo180_float(target - current);
+        if (maxYaw - minYaw < 360.0F) {
+            float from = MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(current - base), minYaw, maxYaw);
+            float to = MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(target - base), minYaw, maxYaw);
+            current = base + from;
+            delta = to - from;
+        }
+        return MathHelper.wrapAngleTo180_float(current + MathHelper.clamp_float(delta, -TURRET_YAW_STEP, TURRET_YAW_STEP));
+    }
+
+    public void updateGroundTurretAim(MCH_EntityAircraft ground, MCH_AircraftInfo.Weapon mount, EntityPlayer operator) {
+        Vec3 local = localAim(ground, operator);
+        float baseYaw = MathHelper.wrapAngleTo180_float(ground.getLastRiderYaw() - ground.getRotYaw());
+        this.rotationYaw = ground.getRiddenByEntity() == operator
+            ? baseYaw : slewTurretYaw(this.rotationYaw, aimYaw(local), baseYaw + mount.defaultYaw, mount.minYaw, mount.maxYaw);
+        float targetPitch = MathHelper.clamp_float(aimPitch(local), mount.minPitch, mount.maxPitch);
+        this.rotationPitch += MathHelper.clamp_float(targetPitch - this.rotationPitch, -TURRET_PITCH_STEP, TURRET_PITCH_STEP);
+        this.rotationTurretYaw = 0.0F;
+    }
+
+    public static float groundTurretTargetYaw(MCH_EntityAircraft ground, Entity operator) {
+        return ground.getRotYaw() + aimYaw(localAim(ground, operator));
+    }
+
+    private static Vec3 localAim(MCH_EntityAircraft ground, Entity operator) {
+        Vec3 look = MCH_Lib._Rot2Vec3(operator.rotationYaw, operator.rotationPitch, 0.0F);
+        return MCH_Math.rotateWorldVecToLocal(look.xCoord, look.yCoord, look.zCoord,
+            ground.getRotYaw(), ground.getRotPitch(), ground.getRotRoll());
+    }
+
+    public float getInterpolatedYaw(MCH_EntityAircraft ground, float partialTicks) {
+        Entity pilot = ground.getRiddenByEntity();
+        if (this.getFirstWeapon().onTurret && pilot instanceof EntityPlayer && ground.hasGroundTurret()
+            && ground.getWeaponUserByWeaponName(this.name) == pilot) {
+            float turretYaw = MCH_Lib.smoothRot(ground.getLastRiderYaw(), ground.prevLastRiderYaw, partialTicks);
+            return MathHelper.wrapAngleTo180_float(turretYaw - ground.calcRotYaw(partialTicks));
+        }
+        return MCH_Lib.smoothRot(this.rotationYaw, this.prevRotationYaw, partialTicks);
+    }
+
+    public Vec3 getTurretDirection(MCH_EntityAircraft ground, MCH_WeaponBase weapon, float partialTicks) {
+        float yaw = getInterpolatedYaw(ground, partialTicks) + weapon.fixRotationYaw;
+        float pitch = MCH_Lib.smooth(this.rotationPitch, this.prevRotationPitch, partialTicks) + weapon.fixRotationPitch;
+        Vec3 forward = MCH_Lib._Rot2Vec3(yaw, pitch, 0.0F);
+        return MCH_Lib.RotVec3(forward, -ground.calcRotYaw(partialTicks), -ground.calcRotPitch(partialTicks), -ground.calcRotRoll(partialTicks));
+    }
+
+    private static float aimYaw(Vec3 direction) {
+        return (float) Math.toDegrees(Math.atan2(-direction.xCoord, direction.zCoord));
+    }
+
+    private static float aimPitch(Vec3 direction) {
+        return (float) Math.toDegrees(Math.atan2(-direction.yCoord, Math.hypot(direction.xCoord, direction.zCoord)));
     }
 
     public void applyGroupedCooldown() {

@@ -605,7 +605,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if (perspective == 0) {
             teardownThirdPersonCamera("first_person");
             EntityLivingBase view = minecraft.renderViewEntity;
-            if (aircraft instanceof MCP_EntityPlane && (view == player || view instanceof MCH_ViewEntityDummy)) {
+            if ((aircraft instanceof MCP_EntityPlane || aircraft.hasGroundTurret())
+                && (view == player || view instanceof MCH_ViewEntityDummy)) {
                 cockpitAircraft = aircraft;
                 cockpitMount = mount;
                 cockpitView = view;
@@ -974,6 +975,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 float p;
                 boolean blendFreelookReturn = false;
                 boolean gunnerSlew = false;
+                Vec3 planeLaserPoint = controlledAircraft instanceof MCP_EntityPlane
+                    && isGunnerPointFollowView(controlledAircraft, var17)
+                    ? getGunnerLaserPoint(controlledAircraft, var17, partialTicks) : null;
                 boolean flightControl = var19 instanceof MCP_EntityPlane || var19 instanceof MCH_EntityHeli;
                 float controlTickDelta = partialTicks - prevTick;
                 if ((flightControl || var19 instanceof MCH_EntityTank) && var19.canMouseRot()) {
@@ -989,7 +993,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
                     isRideAircraft = true;
                     this.updateMouseDelta(var20, flightControl ? controlTickDelta : partialTicks);
-                    gunnerSlew = resumeGunnerSlew(var19, var17, mouseDeltaX + prevMouseDeltaX, mouseDeltaY + prevMouseDeltaY);
+                    gunnerSlew = planeLaserPoint == null
+                        && resumeGunnerSlew(var19, var17, mouseDeltaX + prevMouseDeltaX, mouseDeltaY + prevMouseDeltaY);
                     boolean var22 = false;
                     float var23 = 0.0F;
                     float var25 = 0.0F;
@@ -1068,7 +1073,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     if (var21 != null && var21.getParent() != null) {
                         this.updateMouseDelta(var20, partialTicks);
                         var19 = var21.getParent();
-                        gunnerSlew = resumeGunnerSlew(var19, var17, mouseDeltaX, mouseDeltaY);
+                        gunnerSlew = planeLaserPoint == null && resumeGunnerSlew(var19, var17, mouseDeltaX, mouseDeltaY);
                         boolean wi = false;
                         MCH_SeatInfo seatInfo = var19.getSeatInfo(var17);
                         if (seatInfo != null && seatInfo.fixRot && var19.getIsGunnerMode(var17) && !var19.isGunnerLookMode(var17)) {
@@ -1144,8 +1149,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
                 MCH_ViewEntityDummy var24 = MCH_ViewEntityDummy.getInstance(var17.worldObj);
                 boolean followPoint = var24 == mc.renderViewEntity && isGunnerPointFollowView(var19, var17);
-                boolean heliGunner = followPoint && var19 instanceof MCH_EntityHeli;
-                if (var19 != null && !heliGunner) updateWeaponRenderAim(var19, var17, partialTicks);
+                boolean useStabilizedRiderAim = followPoint && (var19 instanceof MCH_EntityHeli || planeLaserPoint != null);
+                if (var19 != null && !useStabilizedRiderAim) updateWeaponRenderAim(var19, var17, partialTicks);
 
                 // Apply the transition after saving the actual rider orientation for controls and weapons.
                 if (blendFreelookReturn) {
@@ -1155,12 +1160,13 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 }
 
                 if (var24 != null) {
+                    // The cockpit uses mouse-look from this frame. Only the turret and its mount need tick interpolation.
+                    boolean groundCockpit = mc.gameSettings.thirdPersonView == 0 && mc.renderViewEntity == var24
+                        && controlledAircraft != null && controlledAircraft.hasGroundTurret();
                     var24.rotationYaw = var17.rotationYaw;
-                    //System.out.println("yaw14");
-                    var24.prevRotationYaw = var17.prevRotationYaw;
+                    var24.prevRotationYaw = groundCockpit ? var24.rotationYaw : var17.prevRotationYaw;
                     var24.rotationPitch = var17.rotationPitch;
-                    var24.prevRotationPitch = var17.prevRotationPitch;
-                    //System.out.println("yaw15");
+                    var24.prevRotationPitch = groundCockpit ? var24.rotationPitch : var17.prevRotationPitch;
                     if (var19 != null) {
                         MCH_WeaponSet var27 = var19.getCurrentWeapon(var17);
                         if (var27 != null && var27.getInfo() != null && var27.getInfo().fixCameraPitch) {
@@ -1170,10 +1176,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 }
 
                 if (followPoint) {
-                    mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(var19, var17);
-                    Vec3 vehiclePoint = laser == null ? null : laser.getGunnerTrackedPoint(var17, partialTicks);
+                    Vec3 vehiclePoint = var19 instanceof MCP_EntityPlane ? planeLaserPoint
+                        : getGunnerLaserPoint(var19, var17, partialTicks);
                     gunnerBlockLock.update(var19, var17, var24, gunnerSlew, partialTicks, vehiclePoint);
-                    if (heliGunner) {
+                    if (useStabilizedRiderAim) {
                         gunnerBlockLock.applyRiderAim(var17);
                         updateWeaponRenderAim(var19, var17, partialTicks);
                     }
@@ -1205,8 +1211,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
     private static void updateWeaponRenderAim(MCH_EntityAircraft aircraft, EntityPlayer player, float partialTicks) {
         if (aircraft.getSeatIdByEntity(player) == 0 && !aircraft.isDestroyed()) {
-            aircraft.lastRiderYaw = player.rotationYaw;
-            aircraft.prevLastRiderYaw = player.prevRotationYaw;
+            if (!aircraft.hasGroundTurret()) {
+                aircraft.lastRiderYaw = player.rotationYaw;
+                aircraft.prevLastRiderYaw = player.prevRotationYaw;
+            }
             aircraft.lastRiderPitch = player.rotationPitch;
             aircraft.prevLastRiderPitch = player.prevRotationPitch;
         }
@@ -1221,6 +1229,11 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if (laser != null) laser.clearTrackedVehicle();
         gunnerBlockLock.resumeManualAim(aircraft, player);
         return true;
+    }
+
+    private static Vec3 getGunnerLaserPoint(MCH_EntityAircraft aircraft, EntityPlayer player, float partialTicks) {
+        mcheli.weapon.MCH_LaserGuidanceSystem laser = currentGunnerLaser(aircraft, player);
+        return laser == null ? null : laser.getGunnerTrackedPoint(player, partialTicks);
     }
 
     private static mcheli.weapon.MCH_LaserGuidanceSystem currentGunnerLaser(MCH_EntityAircraft aircraft, EntityPlayer player) {

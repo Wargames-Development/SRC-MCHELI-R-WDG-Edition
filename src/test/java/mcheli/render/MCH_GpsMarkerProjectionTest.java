@@ -9,6 +9,29 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_GpsMarkerProjectionTest {
+    @Test public void barrelDirectionIgnoresCameraTranslationAndPreservesTurnSide() {
+        FloatBuffer model = FloatBuffer.allocate(16);
+        model.put(0, 1.0F);
+        model.put(5, 1.0F);
+        model.put(10, 1.0F);
+        model.put(15, 1.0F);
+        FloatBuffer projection = FloatBuffer.allocate(16);
+        projection.put(0, 2.0F);
+        projection.put(5, 3.0F);
+        projection.put(11, -1.0F);
+        Vec3 barrel = Vec3.createVectorHelper(0.25D, 0.1D, -1.0D);
+        Vec3 firstPerson = MCH_MarkerProjection.screenDirection(model, projection, barrel);
+
+        model.put(12, 6.0F);
+        model.put(13, 2.0F);
+        model.put(14, -15.0F);
+        Vec3 chase = MCH_MarkerProjection.screenDirection(model, projection, barrel);
+        assertEquals(0.5D, chase.xCoord, 1.0E-9D);
+        assertEquals(firstPerson.xCoord, chase.xCoord, 0.0D);
+        assertEquals(firstPerson.yCoord, chase.yCoord, 0.0D);
+        assertTrue(MCH_MarkerProjection.screenDirection(model, projection, Vec3.createVectorHelper(0.25D, 0, 1)).xCoord > 1.0D);
+    }
+
     @Test public void hudOffsetUsesCameraRollAndZoomWithoutClippingDistantTargets() {
         FloatBuffer model = FloatBuffer.allocate(16);
         model.put(1, 1.0F); // Roll sends world-right to view-up.

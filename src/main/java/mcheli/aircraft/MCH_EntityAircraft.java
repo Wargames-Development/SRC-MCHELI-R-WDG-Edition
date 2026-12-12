@@ -2218,8 +2218,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         Entity e = this.getRiddenByEntity();
         if (e != null && !e.isDead && !this.isDestroyed()) {
-            this.lastRiderYaw = e.rotationYaw;
-            this.prevLastRiderYaw = e.prevRotationYaw;
+            MCH_AircraftInfo.Weapon turret = e instanceof EntityPlayer ? getGroundTurretMount() : null;
+            if (turret != null) {
+                this.prevLastRiderYaw = this.lastRiderYaw;
+                this.lastRiderYaw = MCH_WeaponSet.slewTurretYaw(this.lastRiderYaw, MCH_WeaponSet.groundTurretTargetYaw(this, e),
+                    this.getRotYaw() + turret.defaultYaw, turret.minYaw, turret.maxYaw);
+            } else {
+                this.lastRiderYaw = e.rotationYaw;
+                this.prevLastRiderYaw = e.prevRotationYaw;
+            }
             this.lastRiderPitch = e.rotationPitch;
             this.prevLastRiderPitch = e.prevRotationPitch;
         } else if (this.getTowedChainEntity() != null || super.ridingEntity != null) {
@@ -4238,6 +4245,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public Vec3 calcOnTurretPos(Vec3 pos) {
         float ry = this.getLastRiderYaw();
+        if (hasGroundTurret()) {
+            return rotateGroundTurretOffset(pos, ry, this.getRotYaw(), this.getRotPitch(), this.getRotRoll());
+        }
         if (this.getRiddenByEntity() != null) {
             ry = this.getRiddenByEntity().rotationYaw;
         }
@@ -4252,8 +4262,44 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return v;
     }
 
+    private Vec3 rotateGroundTurretOffset(Vec3 pos, float turretYaw, float hullYaw, float pitch, float roll) {
+        Vec3 pivot = this.getAcInfo().turretPosition;
+        Vec3 local = MCH_Lib.RotVec3(pos.xCoord - pivot.xCoord, pos.yCoord, pos.zCoord - pivot.zCoord,
+            hullYaw - turretYaw, 0.0F, 0.0F);
+        return MCH_Lib.RotVec3(local.addVector(pivot.xCoord, 0.0D, pivot.zCoord), -hullYaw, -pitch, -roll);
+    }
+
+    @SideOnly(Side.CLIENT)
+    public Vec3 getGroundCameraOffset(Vec3 pos, boolean turretMounted, float partialTicks) {
+        float hullYaw = this.calcRotYaw(partialTicks);
+        float pitch = this.calcRotPitch(partialTicks);
+        float roll = this.calcRotRoll(partialTicks);
+        if (!turretMounted) return MCH_Lib.RotVec3(pos, -hullYaw, -pitch, -roll);
+
+        float turretYaw = MCH_Lib.smoothRot(this.getLastRiderYaw(), this.prevLastRiderYaw, partialTicks);
+        return rotateGroundTurretOffset(pos, turretYaw, hullYaw, pitch, roll);
+    }
+
     public float getLastRiderYaw() {
         return this.lastRiderYaw;
+    }
+
+    public boolean hasGroundTurret() {
+        return getGroundTurretMount() != null;
+    }
+
+    private MCH_AircraftInfo.Weapon getGroundTurretMount() {
+        if (!(this instanceof MCH_EntityTank || this instanceof MCH_EntityVehicle) || this.getAcInfo() == null) {
+            return null;
+        }
+        MCH_AircraftInfo.Weapon fallback = null;
+        for (int id = 0; id < this.getAcInfo().getWeaponNum(); ++id) {
+            MCH_AircraftInfo.Weapon mount = this.getAcInfo().getWeaponById(id);
+            if (mount == null || !mount.turret) continue;
+            if (mount.seatID == 0 || mount.canUsePilot) return mount;
+            if (fallback == null) fallback = mount;
+        }
+        return fallback;
     }
 
     public float getLastRiderPitch() {
@@ -4289,7 +4335,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             if (var13 != null && var13.pos != null) {
                 MCH_SeatInfo var12 = this.getSeatInfo(player);
                 Vec3 v;
-                if (var12 != null && var12.rotSeat) {
+                boolean turretMounted = var12 != null && var12.rotSeat;
+                if (hasGroundTurret()) {
+                    v = this.getGroundCameraOffset(var13.pos, turretMounted, tick);
+                } else if (turretMounted) {
                     v = this.calcOnTurretPos(var13.pos);
                 } else {
                     v = MCH_Lib.RotVec3(var13.pos, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
@@ -4306,19 +4355,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public Vec3 getTurretPos(Vec3 pos, boolean turret) {
         if (turret) {
-            float ry = this.getLastRiderYaw();
-            if (this.getRiddenByEntity() != null) {
-                ry = this.getRiddenByEntity().rotationYaw;
-            }
-
-            Vec3 tpos = this.getAcInfo().turretPosition.addVector(0.0D, pos.yCoord, 0.0D);
-            Vec3 v = pos.addVector(-tpos.xCoord, -tpos.yCoord, -tpos.zCoord);
-            v = MCH_Lib.RotVec3(v, -ry, 0.0F, 0.0F);
-            Vec3 vv = MCH_Lib.RotVec3(tpos, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
-            v.xCoord += vv.xCoord;
-            v.yCoord += vv.yCoord;
-            v.zCoord += vv.zCoord;
-            return v;
+            return calcOnTurretPos(pos);
         } else {
             return Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
         }
@@ -6260,6 +6297,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 float pitch = MathHelper.wrapAngleTo180_float(this.getRotPitch());
                 int id = 0;
                 boolean canChamber = !this.isDead && !this.isDestroyed();
+                boolean groundTurrets = hasGroundTurret();
 
                 for (int wid = 0; wid < this.weapons.length; ++wid) {
                     MCH_WeaponSet w = this.weapons[wid];
@@ -6324,7 +6362,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                             entity = this.getEntityBySeatId(0);
                         }
 
-                        if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
+                        if (groundTurrets && wi.turret && entity instanceof EntityPlayer) {
+                            w.updateGroundTurretAim(this, wi, (EntityPlayer) entity);
+                        } else if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
                             w.rotationTurretYaw = this.getLastRiderYaw() - this.getRotYaw();
                             if (this.getTowedChainEntity() != null || this.ridingEntity != null) {
                                 w.rotationYaw = 0.0F;
@@ -6392,6 +6432,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 if (!this.isDestroyed()) {
                     float yaw = MathHelper.wrapAngleTo180_float(hullYaw);
                     float pitch = MathHelper.wrapAngleTo180_float(this.getRotPitch());
+                    boolean groundTurrets = hasGroundTurret();
 
                     for (int wid = 0; wid < this.weapons.length; ++wid) {
                         MCH_WeaponSet w = this.weapons[wid];
@@ -6402,6 +6443,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                 entity = this.getEntityBySeatId(0);
                             }
 
+                            // Player-operated ground turrets advance once in the simulation tick.
+                            if (groundTurrets && wi.turret && entity instanceof EntityPlayer) continue;
                             if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
                                 w.rotationTurretYaw = this.getLastRiderYaw() - hullYaw;
                             } else {

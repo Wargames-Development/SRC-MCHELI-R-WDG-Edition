@@ -14,6 +14,7 @@ import mcheli.wrapper.W_Entity;
 import mcheli.wrapper.W_Lib;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.MathHelper;
@@ -155,7 +156,8 @@ public class MCH_EntityVehicle extends MCH_EntityAircraft {
             MCH_WeaponSet breforeUseWeaponPitch = this.getCurrentWeapon(prm.user);
             if (breforeUseWeaponPitch != null) {
                 MCH_AircraftInfo.Weapon breforeUseWeaponYaw = this.getAcInfo().getWeaponByName(breforeUseWeaponPitch.getInfo().name);
-                if (breforeUseWeaponYaw != null && breforeUseWeaponYaw.maxYaw != 0.0F && breforeUseWeaponYaw.minYaw != 0.0F) {
+                if (breforeUseWeaponYaw != null && (breforeUseWeaponYaw.turret && prm.user instanceof EntityPlayer
+                    || breforeUseWeaponYaw.maxYaw != 0.0F && breforeUseWeaponYaw.minYaw != 0.0F)) {
                     return super.useCurrentWeapon(prm);
                 }
             }

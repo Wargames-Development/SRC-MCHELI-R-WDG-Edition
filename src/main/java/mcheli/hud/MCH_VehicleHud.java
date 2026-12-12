@@ -56,6 +56,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private static final int GPS_PINNED = 0xffff5555;
     private static final int WARNING = 0xffffcf75;
     private static final int UNREADY = 0xffff827b;
+    private static final int INACTIVE_APS = 0xffff5048;
     private static final int PANEL = 0xb419272e;
     private static final int MARGIN = 8;
     private static final int TURRET_X = MARGIN + 76;
@@ -168,6 +169,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 profile = flying ? WeaponHudProfile.HELICOPTER_GUIDED : WeaponHudProfile.TANK_ATGM;
             }
             boolean tankCue = reticle && profile.isTankSight();
+            boolean tankTurretSight = reticle && !missileView && activeWeapon != null && activeWeapon.onTurret
+                && weapon.isGun() && aircraft.hasGroundTurret();
+            boolean mbtOptic = tankTurretSight && !thirdPerson && aircraft.camera.getCameraZoom() > 1.001F
+                && MCH_VehicleControls.hasMbtOptic(aircraft, activeId, profile);
             boolean helicopterCue = reticle && profile.isHelicopterSight();
             boolean gunCue = reticle && flightHud && profile == WeaponHudProfile.GUN;
             boolean irCue = reticle && profile == WeaponHudProfile.INFRARED && activeWeapon instanceof MCH_WeaponAAMissile;
@@ -204,8 +209,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             long geometry = HudProfiler.begin("mchr.hud.geometry");
             try {
                 drawGeometry(aircraft, heading, reticle && !gpsCue && !rocketCue, weapon, profile, flightHud,
-                    fighterCompass, gunnerCompass, thermalGunner && !rocketCue && !tankCue && !helicopterCue && !irCue,
-                    gunner || missileView, thirdPerson, activeId, irCue, irRadius, irBracketOffset, seekerPoint, seekerLocked, laserMarker);
+                    fighterCompass, gunnerCompass, thermalGunner && !rocketCue && !tankCue && !tankTurretSight && !helicopterCue && !irCue,
+                    gunner || missileView, thirdPerson, activeId, irCue, irRadius, irBracketOffset, seekerPoint, seekerLocked,
+                    laserMarker, player, tankTurretSight ? activeSet : null, mbtOptic);
             } finally {
                 HudProfiler.end(geometry);
             }
@@ -225,7 +231,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                     drawGpsHud(aircraft, activeSet.getAmmoNum(), gunnerCompass && !thermalPalette);
                 } else if (rocketCue && activeSet != null) {
                     drawRocketHud(aircraft, player, activeId, activeSet.getAmmoNum());
-                } else if (tankCue && activeSet != null) {
+                } else if (tankCue && !mbtOptic && activeSet != null) {
                     centered(MCH_TankSight.ammoLabel(profile, activeSet.getAmmoNum()), centerX, centerY + 33, GREEN);
                 } else if (helicopterCue && activeSet != null && !laserMarker && !(gunnerCompass && showHints)) {
                     String name = profile == WeaponHudProfile.HELICOPTER_GUN ? "GUN"
@@ -321,7 +327,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (ac.haveMaintenance()) system("Maintenance", MCH_Config.KeyMaintenance.prmInt, ac.canUseMaintenance(), cooldown(ac.maintenance.tick));
         if (ac.haveAPS()) {
             String rounds = ac.getAPSShotCapacity() > 0 ? count(ac.aps.remainingShots, ac.getAPSShotCapacity()) : null;
-            system("APS", MCH_Config.KeyAPS.prmInt, ac.canUseAPS(), rounds);
+            system("APS", MCH_Config.KeyAPS.prmInt, ac.aps.isUsing() ? GREEN : INACTIVE_APS, rounds);
         }
         countermeasureCount = systemCount;
         sampleVehicleSystems(ac);
@@ -348,10 +354,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 system("Flight mode", pilot ? MCH_Config.KeyExtra.prmInt : 0, true,
                     vtol == 2 ? "VTOL" : vtol == 1 ? "TRANSITION" : "FORWARD");
             }
-            if (plane.getPlaneInfo().haveWing()) {
+            if (plane.getPlaneInfo().haveWing() && plane.getPlaneInfo().isVariableSweepWing) {
                 int control = pilot && !lastGunner && plane.getPlaneInfo().isEnableManualWingControl ? MCH_Config.KeyVehicleHatch.prmInt : 0;
-                system(plane.getPlaneInfo().isVariableSweepWing ? "Wing sweep" : "Wing fold", control,
-                    true, partAngle(plane.getWingRotation()));
+                system("Wing sweep", control, true, partAngle(plane.getWingRotation()));
             }
         } else if (ac.getTowChainEntity() != null && (ac instanceof MCH_EntityHeli || ac instanceof MCH_EntityVehicle)) {
             system("Detach tow", pilot ? MCH_Config.KeyExtra.prmInt : 0, true, "ATTACHED");
@@ -402,9 +407,13 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void system(String name, int key, boolean ready, String detail) {
+        system(name, key, ready ? GREEN : UNREADY, detail);
+    }
+
+    private void system(String name, int key, int color, String detail) {
         systemBindings[systemCount] = key;
         systems[systemCount] = name + (detail == null ? "" : "  " + detail);
-        systemColors[systemCount++] = ready ? GREEN : UNREADY;
+        systemColors[systemCount++] = color;
     }
     private int healthColor() {
         return percent > 60 ? GREEN : percent > 25 ? WARNING : UNREADY;
@@ -413,7 +422,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private void drawGeometry(MCH_EntityAircraft ac, float heading, boolean reticle, MCH_WeaponInfo weapon, WeaponHudProfile profile,
                               boolean flightLadder, boolean fighterCompass, boolean gunnerCompass, boolean thermalGunner,
                               boolean optic, boolean third, int active, boolean irCue, float irRadius, float irBracketOffset, Vec3 seekerPoint,
-                              boolean seekerLocked, boolean laserMarker) {
+                              boolean seekerLocked, boolean laserMarker, EntityPlayer player, MCH_WeaponSet tankSight, boolean mbtOptic) {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         GL11.glEnable(GL11.GL_BLEND);
@@ -475,7 +484,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             // Half-pixel coordinates keep opposite strokes symmetric in the scaled viewport.
             float cx = mc.displayWidth / (2.0F * scaleFactor);
             float cy = mc.displayHeight / (2.0F * scaleFactor);
-            if (flightLadder && profile == WeaponHudProfile.GUN) {
+            if (tankSight != null) {
+                MCH_TankSight.drawTurretAim(mesh, ac, player, tankSight, cx, cy, smoothCamPartialTicks, mbtOptic, hudColor(GREEN));
+            } else if (flightLadder && profile == WeaponHudProfile.GUN) {
                 drawGunFunnel(ac, cx, cy);
             } else if (irCue) {
                 drawIrSeeker(cx, cy, irRadius, irBracketOffset, cy - headingY, seekerPoint,
@@ -1213,7 +1224,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private int hudColor(int color) {
-        if (!thermalPalette) return color;
+        if (!thermalPalette || color == INACTIVE_APS) return color;
         int gray = color == GREEN ? 245 : color == WARNING ? 205 : color == UNREADY ? 164
             : (54 * (color >> 16 & 255) + 183 * (color >> 8 & 255) + 19 * (color & 255)) >> 8;
         return color & 0xff000000 | gray * 0x010101;

@@ -244,8 +244,9 @@ public class MCH_3rdCamera extends EntityLivingBase {
             sign * (1.0D - 2.0D * (x * x + y * y)));
     }
 
-    private static float cameraPitch(EntityPlayer player, float pullback) {
-        return MathHelper.clamp_float(player.rotationPitch + 2.0F * pullback, -89.9F, 89.9F);
+    private float cameraPitch(EntityPlayer player, float pullback) {
+        float chaseTilt = entity.hasGroundTurret() ? 0.0F : 2.0F * pullback;
+        return MathHelper.clamp_float(player.rotationPitch + chaseTilt, -89.9F, 89.9F);
     }
 
     static float defaultDistance(MCH_EntityAircraft aircraft) {
