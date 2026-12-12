@@ -50,6 +50,16 @@ public enum VehicleHudProfile {
         return "m1161itv".equalsIgnoreCase(name) || "vdv".equalsIgnoreCase(name);
     }
 
+    public static boolean usesArtilleryCompass(String name) {
+        return "2c35".equalsIgnoreCase(name) || "m109".equalsIgnoreCase(name) || "tos1m".equalsIgnoreCase(name);
+    }
+
+    public static boolean usesSpaaHud(MCH_EntityAircraft aircraft) {
+        if (!(aircraft instanceof MCH_EntityTank) || aircraft.getAcInfo() == null) return false;
+        String name = aircraft.getAcInfo().name;
+        return "g1a4".equalsIgnoreCase(name) || "2k22".equalsIgnoreCase(name) || "cssa5".equalsIgnoreCase(name);
+    }
+
     public static VehicleHudProfile parse(String value, String vehicle) {
         return parse(value, forVehicle(vehicle));
     }

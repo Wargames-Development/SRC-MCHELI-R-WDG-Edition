@@ -233,15 +233,16 @@ public class MCH_RenderRWR {
         if (top >= bottom || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
             || ac.isAirToGroundGunnerMode(player)) return 0;
         boolean leftScan = ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime() && usesLeftRadarPanel(ac);
-        if (!leftScan && ((ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar) || !showsLegacyRwr(ac))) return 0;
+        if (leftScan) return leftScanRightEdge(ac, resolution, top, bottom);
+        if ((ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar) || !showsLegacyRwr(ac)) return 0;
         int width = resolution.getScaledWidth();
         int height = resolution.getScaledHeight();
-        LegacyRwrLayout layout = leftScan ? leftRadarLayout(width, height) : legacyRwrLayout(ac, width, height);
+        LegacyRwrLayout layout = legacyRwrLayout(ac, width, height);
         if (layout == null || layout.size <= 0) return 0;
         double right = 0;
         if (bottom > layout.y - layout.radius && top < layout.y + layout.radius) right = layout.x + layout.radius;
         int indicatorsY = (int) Math.ceil(layout.y + layout.radius) + 4;
-        if (!leftScan && layout.hasIndicators && bottom > indicatorsY && top < indicatorsY + 14) {
+        if (layout.hasIndicators && bottom > indicatorsY && top < indicatorsY + 14) {
             right = Math.max(right, Math.round(layout.x) + 3 + lockIndicatorWidth(layout.radius));
         }
         return (int) Math.ceil(right);
@@ -252,17 +253,36 @@ public class MCH_RenderRWR {
     }
 
     private static boolean usesLeftRadarPanel(MCH_EntityAircraft ac) {
-        if (isStationaryEmplacement(ac)) return true;
-        if (!(ac instanceof MCH_EntityTank)) return false;
-        String name = ac.getAcInfo().name;
-        return "g1a4".equalsIgnoreCase(name) || "2k22".equalsIgnoreCase(name) || "cssa5".equalsIgnoreCase(name);
+        return isStationaryEmplacement(ac) || VehicleHudProfile.usesSpaaHud(ac);
     }
 
     private static LegacyRwrLayout leftRadarLayout(int width, int height) {
-        double maxDiameter = Math.max(0.0D, width / 3.0D - EMPLACEMENT_RADAR_MARGIN);
+        return leftRadarLayout(width, height, 0);
+    }
+
+    private static LegacyRwrLayout leftRadarLayout(int width, int height, int headerWidth) {
+        double availableWidth = Math.max(0.0D, width / 3.0D - EMPLACEMENT_RADAR_MARGIN);
+        double maxDiameter = headerWidth > 0 ? Math.min(availableWidth, headerWidth) : availableWidth;
         int size = Math.min(EMPLACEMENT_RADAR_SIZE, (int) (maxDiameter * SCREEN_HEIGHT_ADAPT_CONSTANT / height));
         double radius = height * size / SCREEN_HEIGHT_ADAPT_CONSTANT / 2.0D;
-        return new LegacyRwrLayout(radius + EMPLACEMENT_RADAR_MARGIN, height / 2.0D, radius, size, true);
+        double centerX = EMPLACEMENT_RADAR_MARGIN + (headerWidth > 0 ? headerWidth / 2.0D : radius);
+        return new LegacyRwrLayout(centerX, height / 2.0D, radius, size, true);
+    }
+
+    private static int leftScanRightEdge(MCH_EntityAircraft ac, ScaledResolution resolution, int top, int bottom) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.fontRenderer == null) return 0;
+        RadarTrackState state = radarTrackStateMap.get(ac.getEntityId());
+        boolean acmMode = state != null && state.acmMode;
+        boolean tracking = state != null && state.trackingTargetId > 0;
+        double maxDistance = radarPanelMaxDistance(ac);
+        double range = acmMode ? radarPanelAcmDistance(ac, maxDistance) : maxDistance;
+        String title = radarPanelTitle(getRadarSearchType(ac), acmMode, tracking);
+        String scaleText = radarPanelRangeText(mc, ac.getAcInfo().radarScanAzimuthDeg, range);
+        int headerWidth = radarHeaderWidth(mc, title, scaleText);
+        LegacyRwrLayout layout = leftRadarLayout(resolution.getScaledWidth(), resolution.getScaledHeight(), headerWidth);
+        int titleY = radarPanelTitleY(layout.y, layout.radius, true);
+        return top < layout.y + layout.radius && bottom > titleY ? EMPLACEMENT_RADAR_MARGIN + headerWidth : 0;
     }
 
     private static final class LegacyRwrLayout {
@@ -982,13 +1002,7 @@ public class MCH_RenderRWR {
         double sx;
         double sy;
         double radius;
-        if (leftAligned) {
-            LegacyRwrLayout layout = leftRadarLayout(sc.getScaledWidth(), sc.getScaledHeight());
-            panelSize = layout.size;
-            radius = layout.radius;
-            sx = layout.x;
-            sy = layout.y;
-        } else if (planeAdaptiveLayout) {
+        if (planeAdaptiveLayout) {
             sx = sc.getScaledWidth_double() * (panelCenterX / PLANE_UI_BASE_WIDTH);
             sy = RADAR_TITLE_Y + RADAR_RANGE_GAP + RADAR_SWEEP_GAP;
             double sw = sc.getScaledWidth_double() / PLANE_UI_BASE_WIDTH;
@@ -1000,20 +1014,10 @@ public class MCH_RenderRWR {
             sy = sc.getScaledHeight() * (panelCenterY / SCREEN_HEIGHT_ADAPT_CONSTANT);
             radius = sc.getScaledHeight() * (panelSize / SCREEN_HEIGHT_ADAPT_CONSTANT) / 2.0D;
         }
-        double minDistance = _MIN_DISTANCE;
-        double maxDistance = _MAX_DISTANCE;
-        int minRadius = _MIN_RADIUS;
-        if (ac instanceof MCH_EntityTank || (ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat)) {
-            minDistance = 15.0D;
-            maxDistance = 4096.0D;
-            minRadius = leftAligned ? (int)Math.round(radius * 30.0D / 80.0D) : 30;
-        }
-        if (ac.getAcInfo().radarMaxTargetRange > 0.0F) {
-            maxDistance = Math.min(maxDistance, ac.getAcInfo().radarMaxTargetRange);
-        }
-        if (maxDistance <= minDistance) {
-            minDistance = Math.max(0.0D, maxDistance - 50.0D);
-        }
+        double maxDistance = radarPanelMaxDistance(ac);
+        double minDistance = radarPanelMinDistance(ac, maxDistance);
+        boolean tankStyleRange = usesTankRadarRange(ac);
+        int minRadius = tankStyleRange ? 30 : _MIN_RADIUS;
         float scanAngleDeg = ac.getAcInfo().radarScanAzimuthDeg;
         float trackAzDeg = ac.getAcInfo().radarTrackAzimuthDeg;
         float panelFillAlpha = ac.getAcInfo().radarPanelFillAlpha;
@@ -1022,7 +1026,7 @@ public class MCH_RenderRWR {
         String elevationCoverage = ac.getAcInfo().radarElevationCoverage;
         String searchType = normalizeRadarSearchType(ac.getAcInfo().radarSearchType);
         boolean followTurretYaw = (ac instanceof MCH_EntityTank) && ac.getAcInfo().radarFollowTurretYaw;
-        double adjustedCy = leftAligned ? sy : planeAdaptiveLayout ? sy + radius
+        double adjustedCy = planeAdaptiveLayout ? sy + radius
             : computeRadarPanelCenterY(sy, radius, scanAngleDeg, elevationDeg, elevationRef, elevationCoverage);
         // Keep radar UI orientation fixed on screen; do not rotate with aircraft attitude.
         double axisDeg = -90.0D;
@@ -1033,13 +1037,7 @@ public class MCH_RenderRWR {
         tickRadarTrackState(trackState, t);
         boolean acmMode = trackState.acmMode;
         float acmFovDeg = 5.0F;
-        double acmMaxDistance;
-        if (ac.getAcInfo().radarMaxTargetRange > 0.0F) {
-            acmMaxDistance = Math.max(minDistance + 1.0D, ac.getAcInfo().radarMaxTargetRange * 0.5D);
-        } else {
-            acmMaxDistance = Math.max(minDistance + 1.0D, maxDistance * 0.5D);
-        }
-        double renderMaxDistance = acmMode ? acmMaxDistance : maxDistance;
+        double renderMaxDistance = acmMode ? radarPanelAcmDistance(ac, maxDistance) : maxDistance;
         int acmScanTick = Math.max(1, scanTick / 4);
         int usedScanTick = acmMode ? acmScanTick : scanTick;
         double phase = ((double)(t % usedScanTick) + partialTicks) / (double)usedScanTick;
@@ -1066,6 +1064,17 @@ public class MCH_RenderRWR {
                 refreshRadarContacts(aircraftId, ac, player, t, partialTicks, usedScanTick, scanAngleDeg, elevationDeg, elevationRef, elevationCoverage, followTurretYaw, minDistance, maxDistance);
             }
         }
+        String title = radarPanelTitle(searchType, acmMode, trackState.trackingTargetId > 0);
+        String scaleText = radarPanelRangeText(mc, scanAngleDeg, renderMaxDistance);
+        if (leftAligned) {
+            int headerWidth = radarHeaderWidth(mc, title, scaleText);
+            LegacyRwrLayout layout = leftRadarLayout(sc.getScaledWidth(), sc.getScaledHeight(), headerWidth);
+            panelSize = layout.size;
+            radius = layout.radius;
+            sx = layout.x;
+            adjustedCy = layout.y;
+            if (tankStyleRange) minRadius = (int)Math.round(radius * 30.0D / 80.0D);
+        }
         boolean srcLikeMode = isSrcLikeMode(searchType);
         boolean hideSweepOnLock = !acmMode && srcLikeMode && trackState.trackingTargetId > 0;
         boolean showMainSweep = !hideSweepOnLock && !acmMode;
@@ -1077,34 +1086,10 @@ public class MCH_RenderRWR {
             drawAcmScanOverlay(sc, acmFovDeg, radarUiColor, ac.ticksExisted, followTurretYaw);
         }
         drawDataLinkFovRing(ac, player, trackState, sc);
-        String modeLabel = searchType;
-        if (acmMode) {
-            modeLabel = "ACM";
-        } else if (trackState.trackingTargetId > 0) {
-            if ("SRC".equals(searchType)) {
-                modeLabel = "STT";
-            } else if ("TWS".equals(searchType)) {
-                modeLabel = "TWS*";
-            } else if ("GMTI_SRC".equals(searchType)) {
-                modeLabel = "GMTI STT";
-            } else if ("GMTI_TWS".equals(searchType)) {
-                modeLabel = "GMTI TWS*";
-            } else if ("MULTI_SRC".equals(searchType)) {
-                modeLabel = "MULTI STT";
-            } else if ("MULTI_TWS".equals(searchType)) {
-                modeLabel = "MULTI TWS*";
-            }
-        } else if ("GMTI_SRC".equals(searchType)) {
-            modeLabel = "GMTI SRC";
-        } else if ("GMTI_TWS".equals(searchType)) {
-            modeLabel = "GMTI TWS";
-        } else if ("MULTI_SRC".equals(searchType)) {
-            modeLabel = "MULTI SRC";
-        } else if ("MULTI_TWS".equals(searchType)) {
-            modeLabel = "MULTI TWS";
-        }
-        renderRadarPanelScaleText(mc, sc, sx, adjustedCy, radius, scanAngleDeg, elevationDeg, elevationCoverage, renderMaxDistance,
-            modeLabel, radarUiColor, leftAligned);
+        int modeY = radarPanelTitleY(adjustedCy, radius, leftAligned);
+        int scaleY = Math.max(modeY + RADAR_RANGE_GAP, radarPanelScaleY(adjustedCy, radius));
+        drawRadarText(mc, sc, title, sx, modeY, radarUiColor, true, 1.00F);
+        drawRadarText(mc, sc, scaleText, sx, scaleY, radarUiColor, true, 1.00F);
         if (ac.jammingTick <= 0) {
             renderRadarContacts(mc, sc, ac, player, aircraftId, sx, adjustedCy, radius, minRadius, axisDeg, partialTicks, elevationRef, followTurretYaw, minDistance, renderMaxDistance, radarUiColor);
         }
@@ -1158,30 +1143,54 @@ public class MCH_RenderRWR {
             worldTick, acId, weaponName, dlEnabled, dlOnly, dlMode, searchType, selected, tracking, missileCount, relayCount, capturedCount);
     }
 
-    private void renderRadarPanelScaleText(Minecraft mc, ScaledResolution sc, double cx, double cy, double radius, float scanAngleDeg, float elevationDeg,
-                                           String elevationCoverage, double maxDistance, String modeLabel, int radarUiColor, boolean leftAligned) {
-        if (mc == null || mc.fontRenderer == null) {
-            return;
-        }
-        int color = radarUiColor;
+    private static boolean usesTankRadarRange(MCH_EntityAircraft ac) {
+        return ac instanceof MCH_EntityTank || (ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat);
+    }
+
+    private static double radarPanelMaxDistance(MCH_EntityAircraft ac) {
+        float configuredRange = ac.getAcInfo().radarMaxTargetRange;
+        return configuredRange > 0.0F ? Math.min(_MAX_DISTANCE, configuredRange) : _MAX_DISTANCE;
+    }
+
+    private static double radarPanelMinDistance(MCH_EntityAircraft ac, double maxDistance) {
+        double minDistance = usesTankRadarRange(ac) ? 15.0D : _MIN_DISTANCE;
+        return maxDistance <= minDistance ? Math.max(0.0D, maxDistance - 50.0D) : minDistance;
+    }
+
+    private static double radarPanelAcmDistance(MCH_EntityAircraft ac, double maxDistance) {
+        float configuredRange = ac.getAcInfo().radarMaxTargetRange;
+        double range = configuredRange > 0.0F ? configuredRange : maxDistance;
+        return Math.max(radarPanelMinDistance(ac, maxDistance) + 1.0D, range * 0.5D);
+    }
+
+    private static String radarPanelTitle(String searchType, boolean acmMode, boolean tracking) {
+        if (acmMode) return "RADAR ACM";
+        String mode = searchType.replace('_', ' ');
+        if (tracking) mode = isSrcLikeMode(searchType) ? mode.replace("SRC", "STT") : mode + "*";
+        return "RADAR " + mode;
+    }
+
+    private static String radarPanelRangeText(Minecraft mc, float scanAngleDeg, double maxDistance) {
         String degUnit = getDegreeUnit(mc);
         float clampedAz = Math.max(0.0F, Math.min(360.0F, scanAngleDeg));
         int halfAz = clampedAz >= 359.9F ? 180 : Math.round(clampedAz * 0.5F);
         int maxDistInt = (int)Math.round(maxDistance);
-        String modeText = "RADAR " + (modeLabel == null ? "SRC" : modeLabel);
-        String top = String.format(Locale.ROOT, "-%d%s   %dm   %d%s", halfAz, degUnit, maxDistInt, halfAz, degUnit);
-        int yAboveCircle = (int)Math.round(cy - radius - RADAR_SWEEP_GAP);
-        int modeY = leftAligned ? Math.max(RADAR_TITLE_Y, yAboveCircle - RADAR_RANGE_GAP) : RADAR_TITLE_Y;
-        int topY = Math.max(modeY + RADAR_RANGE_GAP, yAboveCircle);
-        double labelX = leftAligned ? Math.max(cx, EMPLACEMENT_RADAR_MARGIN
-            + Math.max(mc.fontRenderer.getStringWidth(modeText), mc.fontRenderer.getStringWidth(top)) / 2.0D) : cx;
-        drawRadarText(mc, sc, modeText, labelX, modeY, color, true, 1.00F);
-        drawRadarText(mc, sc, top, labelX, topY, color, true, 1.00F);
-
-        // Intentionally hide elevation labels on radar panel for cleaner HUD.
+        return "-" + halfAz + degUnit + "   " + maxDistInt + "m   " + halfAz + degUnit;
     }
 
-    private String getDegreeUnit(Minecraft mc) {
+    private static int radarHeaderWidth(Minecraft mc, String title, String scaleText) {
+        return mc.fontRenderer == null ? 0 : Math.max(mc.fontRenderer.getStringWidth(title), mc.fontRenderer.getStringWidth(scaleText));
+    }
+
+    private static int radarPanelTitleY(double cy, double radius, boolean leftAligned) {
+        return leftAligned ? Math.max(RADAR_TITLE_Y, radarPanelScaleY(cy, radius) - RADAR_RANGE_GAP) : RADAR_TITLE_Y;
+    }
+
+    private static int radarPanelScaleY(double cy, double radius) {
+        return (int)Math.round(cy - radius - RADAR_SWEEP_GAP);
+    }
+
+    private static String getDegreeUnit(Minecraft mc) {
         if (mc != null && mc.gameSettings != null && mc.gameSettings.language != null) {
             String lang = mc.gameSettings.language.toLowerCase(Locale.ROOT);
             if (lang.startsWith("zh")) {

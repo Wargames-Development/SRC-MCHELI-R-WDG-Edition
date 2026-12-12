@@ -64,6 +64,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private static final int TURRET_AIM_LENGTH = 18;
     private static final int TURRET_OFFSET_FROM_HEALTH = 29 + TURRET_AIM_LENGTH;
     private static final int ROW = 11;
+    private static final int CREW_TOP = 58;
     private static final int RING_STEPS = 48;
     private static final float IR_SEEKER_RADIUS = 8.0F;
     private static final float IR_LOCK_TICK = 3.0F;
@@ -153,7 +154,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
             boolean flightHud = flying && !gunner && seat == 0 && !missileView;
             boolean gunnerCompass = gunner && !missileView;
-            boolean sightCompass = (gunner || stationary || vehicleProfile == VehicleHudProfile.TRUCK) && !missileView;
+            boolean sightCompass = !missileView && (gunner || stationary || vehicleProfile == VehicleHudProfile.TRUCK
+                || VehicleHudProfile.usesArtilleryCompass(aircraft.getAcInfo().name));
             boolean fighterCompass = flightHud || sightCompass;
             thermalPalette = !thirdPerson && MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
             updatePlayerListBounds();
@@ -226,19 +228,25 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 : aircraft.calcRotYaw(smoothCamPartialTicks)) + 180.0F;
             heading = (heading % 360 + 360) % 360;
             slotWidth = Math.min(27, Math.max(17, (width - 16) / Math.max(1, slotCount)));
+            int crewX = MARGIN;
+            if (crewCount > 0) {
+                int crewBottom = Math.min(crewRowsEnd(statusBottom(aircraft)), CREW_TOP + (crewCount - 1) * ROW + mc.fontRenderer.FONT_HEIGHT);
+                ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+                crewX += MCH_RenderMortarRadar.rightEdge(aircraft, player, resolution, CREW_TOP, crewBottom);
+            }
             long geometry = HudProfiler.begin("mchr.hud.geometry");
             try {
                 drawGeometry(aircraft, heading, reticle && !gpsCue && !unguidedCcip, weapon, profile, flightHud,
                     fighterCompass, sightCompass, thermalGunner && !hornSelected && !unguidedCcip
                         && !tankCue && !tankTurretSight && !helicopterCue && !irCue,
                     gunner || missileView, thirdPerson, activeId, irCue, irRadius, irBracketOffset, seekerPoint, seekerLocked,
-                    laserMarker, player, tankTurretSight ? activeSet : null, mbtOptic);
+                    laserMarker, player, tankTurretSight ? activeSet : null, mbtOptic, crewX);
             } finally {
                 HudProfiler.end(geometry);
             }
             long labels = HudProfiler.begin("mchr.hud.labels");
             try {
-                drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud, helicopter, fighterCompass, sightCompass, showHints);
+                drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud, helicopter, fighterCompass, sightCompass, showHints, crewX);
                 if (unguidedCcip && activeSet != null) {
                     drawUnguidedCcip(aircraft, player, activeId, activeSet.getAmmoNum(), WeaponHudProfile.isUnguidedRocket(weapon));
                 } else if (gunCue && activeSet != null) {
@@ -285,8 +293,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (crew.length < crewCount) crew = new String[crewCount];
         crewFirst = MathHelper.clamp_int(seat - crewCount + 1, 0, Math.max(0, seats - crewCount));
         for (int i = 0; i < crewCount; i++) {
-            Entity occupant = ac.getEntityBySeatId(crewFirst + i);
-            crew[i] = (crewFirst + i + 1) + "  " + (occupant == null ? "Empty" : occupant.getCommandSenderName());
+            int seatIndex = crewFirst + i;
+            Entity occupant = ac.getEntityBySeatId(seatIndex);
+            String name = occupant == null ? "Empty" : occupant.getCommandSenderName();
+            crew[i] = seatIndex == 0 ? name : (seatIndex + 1) + "  " + name;
         }
 
         int availableSlots = ac.getWeaponBarSlots(player, weaponSlots);
@@ -459,7 +469,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private void drawGeometry(MCH_EntityAircraft ac, float heading, boolean reticle, MCH_WeaponInfo weapon, WeaponHudProfile profile,
                               boolean flightLadder, boolean fighterCompass, boolean gunnerCompass, boolean thermalGunner,
                               boolean optic, boolean third, int active, boolean irCue, float irRadius, float irBracketOffset, Vec3 seekerPoint,
-                              boolean seekerLocked, boolean laserMarker, EntityPlayer player, MCH_WeaponSet tankSight, boolean mbtOptic) {
+                              boolean seekerLocked, boolean laserMarker, EntityPlayer player, MCH_WeaponSet tankSight, boolean mbtOptic,
+                              int crewX) {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         GL11.glEnable(GL11.GL_BLEND);
@@ -495,6 +506,11 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         mesh.draw();
         mesh.startDrawing(GL11.GL_LINES);
+        if (crewCount > 0 && crewFirst == 0 && CREW_TOP + 1 < crewRowsEnd(statusBottom(ac))) {
+            // The font's width includes the trailing pixel between glyphs.
+            float seatNumberCenter = crewX + (mc.fontRenderer.getStringWidth("2") - 1) / 2.0F;
+            drawSteeringWheel(seatNumberCenter, CREW_TOP + 4.5F);
+        }
         if (hasTurret) drawTurretOrientation(ac, healthX(ac) + TURRET_OFFSET_FROM_HEALTH, healthY(ac) + 22);
         int headingY = headingY(fighterCompass, gunnerCompass);
         float scale = headingScale(fighterCompass, gunnerCompass);
@@ -848,7 +864,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             cx + x2 * cos - y2 * sin, cy + x2 * sin + y2 * cos, GREEN);
     }
     private void drawLabels(MCH_EntityAircraft ac, float heading, int active, boolean thirdPerson, boolean missileView,
-                            boolean flightHud, boolean helicopter, boolean fighterCompass, boolean gunnerCompass, boolean showHints) {
+                            boolean flightHud, boolean helicopter, boolean fighterCompass, boolean gunnerCompass, boolean showHints,
+                            int crewX) {
         centered(PERCENTAGES[percent], healthX(ac) + 12, healthY(ac) - 10, healthColor());
         if (hasTurret) centered("TURRET", healthX(ac) + TURRET_OFFSET_FROM_HEALTH, healthY(ac) - 10, GREEN);
         int headingY = headingY(fighterCompass, gunnerCompass);
@@ -876,12 +893,13 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (!fighterCompass && Math.abs(bearing - heading) >= 12 && Math.abs(bearing - heading) <= 39) {
             movingCompassLabel(DIRECTIONS[cardinal % 4], centerX + (bearing - heading) * 1.2F, 7);
         }
-        int statusBottom = flying || ac instanceof MCH_EntityTank ? gaugesTop() - 43 : instrumentTop() - (hasTurret ? 48 : 3);
-        if (stationary) statusBottom = gaugesTop() - 15;
+        int statusBottom = statusBottom(ac);
         int statusTop = statusBottom - (systemCount - countermeasureCount) * ROW;
-        for (int i = 0; i < crewCount && 59 + i * ROW < Math.min(height - 50, statusTop); i++) {
-            text(mc.fontRenderer.trimStringToWidth(crew[i], Math.min(110, width / 4)), MARGIN, 58 + i * ROW,
-                crewFirst + i == seat ? GREEN : GREEN);
+        int crewEnd = crewRowsEnd(statusBottom);
+        for (int i = 0; i < crewCount && CREW_TOP + 1 + i * ROW < crewEnd; i++) {
+            int iconSpace = crewFirst + i == 0 ? mc.fontRenderer.getStringWidth("1  ") : 0;
+            int textWidth = Math.max(0, Math.min(110, width / 4) - iconSpace);
+            text(mc.fontRenderer.trimStringToWidth(crew[i], textWidth), crewX + iconSpace, CREW_TOP + i * ROW, GREEN);
         }
         // Leave the minimap and the existing RWR/radar panel their screen space.
         for (int i = 0; i < countermeasureCount; i++) {
@@ -1165,6 +1183,15 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
     }
 
+    private int statusBottom(MCH_EntityAircraft aircraft) {
+        if (stationary) return gaugesTop() - 15;
+        return flying || aircraft instanceof MCH_EntityTank ? gaugesTop() - 43 : instrumentTop() - (hasTurret ? 48 : 3);
+    }
+
+    private int crewRowsEnd(int statusBottom) {
+        return Math.min(height - 50, statusBottom - (systemCount - countermeasureCount) * ROW);
+    }
+
     private int gaugesTop() {
         return height - (barLeft() < gaugeHealthX() + healthAndTurretWidth() ? 92 : 71);
     }
@@ -1184,6 +1211,13 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
 
     private int healthY(MCH_EntityAircraft ac) {
         return flying || stationary || ac instanceof MCH_EntityTank ? gaugesTop() : instrumentTop() - 8;
+    }
+
+    private void drawSteeringWheel(float x, float y) {
+        reticleCircle(x, y, 4.0F, false);
+        line(x - 3.5F, y - 1.0F, x, y, GREEN);
+        line(x, y, x + 3.5F, y - 1.0F, GREEN);
+        line(x, y, x, y + 3.5F, GREEN);
     }
 
     private void drawTurretOrientation(MCH_EntityAircraft tank, float x, float y) {

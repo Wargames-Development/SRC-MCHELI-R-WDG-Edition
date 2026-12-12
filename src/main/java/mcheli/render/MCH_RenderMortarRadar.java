@@ -35,8 +35,10 @@ public class MCH_RenderMortarRadar {
     private static final ResourceLocation RADAR = new ResourceLocation(W_MOD.DOMAIN, "textures/mortar_radar.png");
     private static final ResourceLocation CROSS = new ResourceLocation(W_MOD.DOMAIN, "textures/mortar_cross.png");
     private static final ResourceLocation TARGET = new ResourceLocation(W_MOD.DOMAIN, "textures/mortar_target.png");
-    private static final int RADAR_SIZE = 128;
+    private static final int RADAR_SIZE = 180;
     private static final int LEFT_MARGIN = 8;
+    private static final int RANGE_LABEL_GAP = 4;
+    private static final float GPS_LABEL_SCALE = 0.75F;
     private static final double CROSS_SIZE_RATIO = 21.0D / 250.0D;
     private static final double TARGET_SIZE_RATIO = 2.0D / 250.0D;
     private static final double SCREEN_HEIGHT_REFERENCE = 520.0D;
@@ -109,6 +111,9 @@ public class MCH_RenderMortarRadar {
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
         drawTexture(mc, RADAR, centerX, centerY, radarSize);
+        String rangeLabel = Math.round(maxDistance) + " m";
+        mc.fontRenderer.drawString(rangeLabel, (int)Math.round(centerX - mc.fontRenderer.getStringWidth(rangeLabel) / 2.0D),
+            rangeLabelY(radarTop, mc.fontRenderer.FONT_HEIGHT), 0xFFFFFF, true);
 
         for (MCH_EntityInfo entity : getServerLoadedEntity()) {
             if (!isValidEntity(entity, player, ac)) {
@@ -146,7 +151,7 @@ public class MCH_RenderMortarRadar {
 
             drawTexture(mc, TARGET, markerX, markerY, targetSize);
             String label = getRadarName(entity, ac) + "[" + (int)distance + "]";
-            drawMarkerLabel(mc, label, markerX, markerY + targetSize / 2.0D + 2.0D, radarTop, radarSize);
+            drawMarkerLabel(mc, label, markerX, markerY + targetSize / 2.0D + 2.0D, radarTop, radarSize, 1.0F);
         }
 
         if (currentDistance >= MIN_DISTANCE) {
@@ -174,8 +179,9 @@ public class MCH_RenderMortarRadar {
                 }
                 drawTexture(mc, TARGET, markerX, markerY, targetSize);
                 String label = gps.name.isEmpty() ? "GPS" : gps.name;
-                drawMarkerLabel(mc, label, markerX, markerY - targetSize / 2.0D - mc.fontRenderer.FONT_HEIGHT - 2.0D,
-                    radarTop, radarSize);
+                drawMarkerLabel(mc, label, markerX,
+                    markerY - targetSize / 2.0D - mc.fontRenderer.FONT_HEIGHT * GPS_LABEL_SCALE - 2.0D,
+                    radarTop, radarSize, GPS_LABEL_SCALE);
             }
         }
 
@@ -186,7 +192,8 @@ public class MCH_RenderMortarRadar {
     public static int rightEdge(MCH_EntityAircraft ac, EntityPlayer player, ScaledResolution resolution, int top, int bottom) {
         double size = radarSize(resolution);
         double centerY = resolution.getScaledHeight_double() / 2.0D;
-        if (size <= 0.0D || top >= bottom || top >= centerY + size / 2.0D || bottom <= centerY - size / 2.0D) return 0;
+        int labelY = rangeLabelY(centerY - size / 2.0D, Minecraft.getMinecraft().fontRenderer.FONT_HEIGHT);
+        if (size <= 0.0D || top >= bottom || top >= centerY + size / 2.0D || bottom <= labelY) return 0;
         MCH_WeaponInfo weapon = getSelectedWeaponInfo(ac, player);
         if (!ac.getAcInfo().hasMortarRadar && (weapon == null || !weapon.hasMortarRadar)) return 0;
         return (int)Math.ceil(LEFT_MARGIN + size);
@@ -197,20 +204,32 @@ public class MCH_RenderMortarRadar {
             resolution.getScaledWidth_double() / 3.0D - LEFT_MARGIN);
     }
 
+    private static int rangeLabelY(double radarTop, int fontHeight) {
+        return (int)Math.floor(radarTop) - fontHeight - RANGE_LABEL_GAP;
+    }
+
     private static MCH_WeaponInfo getSelectedWeaponInfo(MCH_EntityAircraft ac, EntityPlayer player) {
         MCH_WeaponSet weapon = ac.getCurrentWeapon(player);
         return weapon == null ? null : weapon.getInfo();
     }
 
-    private static void drawMarkerLabel(Minecraft mc, String label, double x, double y, double top, double size) {
+    private static void drawMarkerLabel(Minecraft mc, String label, double x, double y, double top, double size, float scale) {
         int width = (int)size;
-        int fontHeight = mc.fontRenderer.FONT_HEIGHT;
+        int fontHeight = MathHelper.ceiling_float_int(mc.fontRenderer.FONT_HEIGHT * scale);
         if (width <= 4 || size < fontHeight + 4) return;
-        label = mc.fontRenderer.trimStringToWidth(label, width - 4);
-        int textWidth = mc.fontRenderer.getStringWidth(label);
+        label = mc.fontRenderer.trimStringToWidth(label, (int)((width - 4) / scale));
+        int textWidth = MathHelper.ceiling_float_int(mc.fontRenderer.getStringWidth(label) * scale);
         int labelX = MathHelper.clamp_int((int)(x - textWidth / 2.0D), LEFT_MARGIN + 2, LEFT_MARGIN + width - textWidth - 2);
         int labelY = MathHelper.clamp_int((int)y, (int)Math.ceil(top) + 2, (int)(top + size) - fontHeight - 2);
-        mc.fontRenderer.drawString(label, labelX, labelY, 0xFFFFFF, true);
+        if (scale == 1.0F) {
+            mc.fontRenderer.drawString(label, labelX, labelY, 0xFFFFFF, true);
+        } else {
+            GL11.glPushMatrix();
+            GL11.glTranslatef(labelX, labelY, 0.0F);
+            GL11.glScalef(scale, scale, 1.0F);
+            mc.fontRenderer.drawString(label, 0, 0, 0xFFFFFF, true);
+            GL11.glPopMatrix();
+        }
     }
 
     private List<WGMapGpsTarget> currentGpsPoints(World world, EntityPlayer player,

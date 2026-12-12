@@ -7,6 +7,7 @@ import mcheli.MCH_EntityInfoClientTracker;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.hud.VehicleHudProfile;
 import mcheli.hud.WeaponHudProfile;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.uav.MCH_EntityUavStation;
@@ -124,8 +125,9 @@ public class MCH_RenderLeadCircle {
         }
         boolean fighterGun = ac instanceof MCP_EntityPlane && ac.isPilot(player) && !ac.getIsGunnerMode(player)
             && WeaponHudProfile.fighterReticleFor(info) == WeaponHudProfile.GUN;
-        drawLeadCircle(solution.leadPos, fighterGun, ac.camera.getCameraZoom());
-        drawDashedLine(solution.lockBoxPos, solution.leadPos, fighterGun);
+        boolean useGunHudCue = fighterGun || (info.isGun() && VehicleHudProfile.usesSpaaHud(ac));
+        drawLeadCircle(solution.leadPos, useGunHudCue, ac.camera.getCameraZoom());
+        drawDashedLine(solution.lockBoxPos, solution.leadPos, useGunHudCue);
     }
 
     private static boolean isSupportedWeaponType(String type) {
@@ -280,7 +282,7 @@ public class MCH_RenderLeadCircle {
         return result;
     }
 
-    private void drawLeadCircle(Vec3 lead, boolean fighterGun, float zoom) {
+    private void drawLeadCircle(Vec3 lead, boolean useGunHudCue, float zoom) {
         Minecraft mc = Minecraft.getMinecraft();
         RenderManager rm = RenderManager.instance;
         double x = lead.xCoord - rm.viewerPosX;
@@ -293,7 +295,7 @@ public class MCH_RenderLeadCircle {
         ScaledResolution sc = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
         double fovRad = Math.toRadians(mc.gameSettings.fovSetting);
         float sPerPixel = (float) ((2.0D * dist * Math.tan(fovRad * 0.5D)) / sc.getScaledHeight_double());
-        if (fighterGun) sPerPixel /= Math.max(1.0F, zoom);
+        if (useGunHudCue) sPerPixel /= Math.max(1.0F, zoom);
 
         GL11.glPushMatrix();
         GL11.glTranslated(x, y, z);
@@ -305,8 +307,8 @@ public class MCH_RenderLeadCircle {
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glDisable(GL11.GL_LIGHTING);
-        if (fighterGun) {
-            drawFighterLeadCue(sc.getScaleFactor());
+        if (useGunHudCue) {
+            drawGunHudCue(sc.getScaleFactor());
         } else {
             GL11.glColor4f(0.1F, 1.0F, 0.1F, 0.95F);
             mc.getTextureManager().bindTexture(PRE_AIM);
@@ -327,7 +329,7 @@ public class MCH_RenderLeadCircle {
         GL11.glPopMatrix();
     }
 
-    private void drawFighterLeadCue(int scaleFactor) {
+    private void drawGunHudCue(int scaleFactor) {
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_LINE_BIT);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glLineWidth(scaleFactor);
@@ -356,7 +358,7 @@ public class MCH_RenderLeadCircle {
         GL11.glPopAttrib();
     }
 
-    private void drawDashedLine(Vec3 from, Vec3 to, boolean fighterGun) {
+    private void drawDashedLine(Vec3 from, Vec3 to, boolean useGunHudCue) {
         RenderManager rm = RenderManager.instance;
         double fx = from.xCoord - rm.viewerPosX;
         double fy = from.yCoord - rm.viewerPosY;
@@ -374,9 +376,9 @@ public class MCH_RenderLeadCircle {
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glPushAttrib(GL11.GL_LINE_BIT);
         GL11.glEnable(GL11.GL_LINE_STIPPLE);
-        GL11.glLineWidth(fighterGun ? 1.0F : 2.0F);
-        GL11.glLineStipple(1, (short) (fighterGun ? 0x0F0F : 0x00FF));
-        GL11.glColor4f(fighterGun ? 0.0F : 0.1F, 1.0F, fighterGun ? 0.0F : 0.1F, 0.9F);
+        GL11.glLineWidth(useGunHudCue ? 1.0F : 2.0F);
+        GL11.glLineStipple(1, (short) (useGunHudCue ? 0x0F0F : 0x00FF));
+        GL11.glColor4f(useGunHudCue ? 0.0F : 0.1F, 1.0F, useGunHudCue ? 0.0F : 0.1F, 0.9F);
         Tessellator tess = Tessellator.instance;
         tess.startDrawing(GL11.GL_LINES);
         tess.addVertex(fx, fy, fz);
