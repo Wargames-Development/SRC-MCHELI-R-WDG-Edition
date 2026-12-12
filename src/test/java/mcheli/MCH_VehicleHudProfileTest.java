@@ -14,6 +14,19 @@ import static org.junit.Assert.assertTrue;
 
 public class MCH_VehicleHudProfileTest {
     @Test
+    public void lightGroundVehiclesShareTheTruckHudWithSeparateWarningPolicy() {
+        for (String name : new String[]{"fmtv", "ural4320", "m1161itv", "vdv"}) {
+            assertEquals(VehicleHudProfile.TRUCK, VehicleHudProfile.forVehicle(name));
+            assertTrue(VehicleHudProfile.usesMissileWarningOnly(name));
+        }
+        for (String name : new String[]{"mrap", "spm3"}) {
+            assertEquals(VehicleHudProfile.TRUCK, VehicleHudProfile.forVehicle(name));
+            assertFalse(VehicleHudProfile.usesMissileWarningOnly(name));
+        }
+        assertEquals(VehicleHudProfile.TRUCK, VehicleHudProfile.parse("truck", "custom_transport"));
+    }
+
+    @Test
     public void infraredAtgmsUseTheSeekerHudAcrossVehicleProfiles() {
         MCH_WeaponInfo weapon = new MCH_WeaponInfo("iratgm_mi28_kh39t");
         weapon.type = "atmissile";

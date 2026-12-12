@@ -48,6 +48,7 @@ public class MCH_CountermeasureReloadTest {
         Class<?> scenarios = loader.loadClass(Scenarios.class.getName());
         for (String scenario : new String[]{
                 "onePackFillsBothStoresAndFullStoresNeverConsumeAnother",
+                "tankSmokeCapacityCapsTheSharedStockAtFive",
                 "oneFullStoreDoesNotPreventTheOtherFromBeingRefilled",
                 "enabledTypesAndLargeCapacitiesStillCostOnlyOnePack",
                 "missingPackAndVehiclesWithoutCountermeasuresCannotReload",
@@ -111,6 +112,23 @@ public class MCH_CountermeasureReloadTest {
             assertTrue(player.inventory.inventoryChanged);
             assertFalse(aircraft.rearmCountermeasures(player));
             assertEquals(1, player.inventory.mainInventory[5].stackSize);
+        }
+
+        public void tankSmokeCapacityCapsTheSharedStockAtFive() {
+            aircraft.info.flare.types = new int[]{10};
+            aircraft.info.flareCapacity = 30;
+            aircraft.setCountermeasureStateClient(30, 128);
+            assertEquals(5, aircraft.getFlareCapacity());
+            assertEquals(5, aircraft.getRemainingFlarePairs());
+            assertFalse(aircraft.rearmCountermeasures(player));
+
+            aircraft.setCountermeasureStateClient(0, 128);
+            assertTrue(aircraft.rearmCountermeasures(player));
+            assertEquals(5, aircraft.getRemainingFlarePairs());
+            assertEquals(128, aircraft.getRemainingChaffPairs());
+
+            aircraft.info.flareCapacity = 3;
+            assertEquals(3, aircraft.getFlareCapacity());
         }
 
         public void enabledTypesAndLargeCapacitiesStillCostOnlyOnePack() {

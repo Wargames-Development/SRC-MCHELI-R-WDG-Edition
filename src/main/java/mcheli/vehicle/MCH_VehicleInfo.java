@@ -19,6 +19,12 @@ public class MCH_VehicleInfo extends MCH_AircraftInfo {
         super(name);
     }
 
+    @Override
+    public boolean isThermalEnabled(CameraPosition camera, int seat) {
+        return !"m220tow".equalsIgnoreCase(this.name) && !"9m133".equalsIgnoreCase(this.name)
+            && super.isThermalEnabled(camera, seat);
+    }
+
     public float getMinRotationPitch() {
         return -90.0F;
     }

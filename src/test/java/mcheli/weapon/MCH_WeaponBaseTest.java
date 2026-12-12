@@ -12,7 +12,9 @@ public class MCH_WeaponBaseTest {
         assertEquals(65.0F, MCH_EntityTvMissile.manualYaw(0.0F, 65.0F, 170.0F), 0.0F);
         assertEquals(180.5F, MCH_EntityTvMissile.manualYaw(175.0F, 179.0F, -175.0F), 0.0F);
         assertEquals(12.0F, MCH_EntityTvMissile.manualPitch(13.5F, -50.0F), 0.0F);
-        assertEquals(0.0F, MCH_EntityTvMissile.manualPitch(0.0F, -50.0F), 0.0F);
+        assertEquals(-1.5F, MCH_EntityTvMissile.manualPitch(0.0F, -5.0F), 0.0F);
+        assertEquals(-5.0F, MCH_EntityTvMissile.manualPitch(-4.0F, -50.0F), 0.0F);
+        assertEquals(-5.0F, MCH_EntityTvMissile.clampManualPitch(-50.0F), 0.0F);
         assertEquals(80.0F, MCH_EntityTvMissile.manualPitch(80.0F, 89.0F), 0.0F);
     }
 

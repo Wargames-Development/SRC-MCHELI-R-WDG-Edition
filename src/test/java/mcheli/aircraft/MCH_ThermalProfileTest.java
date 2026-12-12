@@ -1,12 +1,27 @@
 package mcheli.aircraft;
 
 import mcheli.tank.MCH_TankInfo;
+import mcheli.vehicle.MCH_VehicleInfo;
 import net.minecraft.util.Vec3;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 public class MCH_ThermalProfileTest {
+    @Test
+    public void towAndKornetEmplacementsCannotEnableThermalsThroughProfiles() {
+        for (String name : new String[]{"m220tow", "9m133", "other_launcher"}) {
+            MCH_VehicleInfo info = new MCH_VehicleInfo(name);
+            MCH_AircraftInfo.CameraPosition camera = info.new CameraPosition();
+            info.cameraPosition.add(camera);
+            info.loadItemData("ThermalEnabled", "true");
+            info.loadItemData("CameraThermalEnabled", "0,true");
+            info.loadItemData("SeatThermalEnabled", "0,true");
+
+            assertEquals("other_launcher".equals(name), info.isThermalEnabled(camera, 0));
+        }
+    }
+
     @Test
     public void vehicleDefaultsAndCameraOverridesAreIndependentOfFieldOrder() {
         MCH_TankInfo info = new MCH_TankInfo("sensor_test");

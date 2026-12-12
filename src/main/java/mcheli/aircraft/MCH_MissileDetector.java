@@ -3,6 +3,7 @@ package mcheli.aircraft;
 import mcheli.MCH_MOD;
 import mcheli.MCH_PacketNotifyLock;
 import mcheli.helicopter.MCH_EntityHeli;
+import mcheli.hud.VehicleHudProfile;
 import mcheli.network.packets.PacketMissileLockType;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.tank.MCH_EntityTank;
@@ -49,6 +50,7 @@ public class MCH_MissileDetector {
         byte rwrSignalType = 0;
         String rwrSourceName = "";
         if (this.ac.getAcInfo() != null) {
+            boolean missileOnly = VehicleHudProfile.usesMissileWarningOnly(this.ac.getAcInfo().name);
             if (this.alertCount > 0) {
                 --this.alertCount;
             }
@@ -59,7 +61,7 @@ public class MCH_MissileDetector {
             }
 
             if (this.ac.getEntityData().getBoolean("LockOn")) {
-                if (this.alertCount == 0) {
+                if (!missileOnly && this.alertCount == 0) {
                     this.alertCount = 10;
                     if (this.ac != null && !this.ac.isDestroyed()) {
                         for (int rider = 0; rider < 2; ++rider) {
@@ -92,12 +94,12 @@ public class MCH_MissileDetector {
                     if (!this.ac.isUAV() && !this.world.isRemote) {
                         LockResult result = isLockedByMissile();
                         MissileProximityResult mawsResult = getNearestMissileThreat(MAWS_TRIGGER_RANGE);
-                        if (this.alertCount == 0 && (isLocked || result.isLock)) {
+                        if (this.alertCount == 0 && (result.isLock || (!missileOnly && isLocked))) {
                             this.alertCount = 20;
                             if(ac.jammingTick <= 0) {
                                 if (result.isRadarMissile) {
                                     W_WorldFunc.MOD_playSoundAtEntity(var4, "alert_radar", 3.0F, 1.0F);
-                                } else if (result.isHeetseeker) {
+                                } else if (result.isHeetseeker || missileOnly) {
                                     W_WorldFunc.MOD_playSoundAtEntity(var4, "alert", 3.0F, 1.0F);
                                 }
                             }
@@ -267,6 +269,8 @@ public class MCH_MissileDetector {
 
 
     public LockResult isLockedByMissile() {
+        boolean missileOnly = this.ac.getAcInfo() != null
+            && VehicleHudProfile.usesMissileWarningOnly(this.ac.getAcInfo().name);
         List list = this.world.getEntitiesWithinAABB(MCH_EntityBaseBullet.class, this.ac.boundingBox.expand(600.0D, 600.0D, 600.0D));
         boolean result = false, hasRadar = false, hasHeetseeker = false;
         double minDist = Double.MAX_VALUE;
@@ -274,8 +278,9 @@ public class MCH_MissileDetector {
         if (list != null) {
             for (Object o : list) {
                 MCH_EntityBaseBullet msl = (MCH_EntityBaseBullet) o;
+                if (missileOnly && (msl.isDead || !msl.isMissileProjectile() || msl.getInfo() == null)) continue;
                 if (msl.targetEntity != null && (this.ac.isMountedEntity(msl.targetEntity) || msl.targetEntity.equals(this.ac))) {
-                    if (msl.getInfo() != null && msl.getInfo().antiRadiationMissile) {
+                    if (!missileOnly && msl.getInfo() != null && msl.getInfo().antiRadiationMissile) {
                         // ARM lock should not trigger generic missile lock warning audio.
                         continue;
                     }

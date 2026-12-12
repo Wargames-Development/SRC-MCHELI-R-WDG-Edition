@@ -3936,7 +3936,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public int getFlareCapacity() {
-        return this.getAcInfo() != null && this.getAcInfo().haveFlare() ? this.getAcInfo().flareCapacity : 0;
+        MCH_AircraftInfo info = this.getAcInfo();
+        if (info == null || !info.haveFlare()) return 0;
+        if (this instanceof MCH_EntityTank) {
+            for (int type : info.flare.types) {
+                if (type == 10) return Math.min(info.flareCapacity, 5);
+            }
+        }
+        return info.flareCapacity;
     }
 
     public int getChaffCapacity() {

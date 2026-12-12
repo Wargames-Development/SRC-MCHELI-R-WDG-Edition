@@ -2,6 +2,7 @@ package mcheli.weapon;
 
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.MCH_Lib;
+import mcheli.MCH_MOD;
 import mcheli.mob.MCH_EntityGunner;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -65,8 +66,18 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
     }
 
     static float manualPitch(float current, float requested) {
-        float target = MathHelper.clamp_float(requested, 0.0F, 80.0F);
+        float target = clampManualPitch(requested);
         return current + MathHelper.clamp_float(target - current, -MANUAL_TURN_PER_TICK, MANUAL_TURN_PER_TICK);
+    }
+
+    public static float clampManualPitch(float pitch) {
+        return MathHelper.clamp_float(pitch, -5.0F, 80.0F);
+    }
+
+    private boolean isLocalMissileView() {
+        return isPlayerControlledTv() && this.shootingEntity == MCH_MOD.proxy.getClientPlayer()
+            && MCH_MOD.proxy.isFirstPerson()
+            && ((MCH_EntityAircraft) this.shootingAircraft).isMissileCameraMode(this.shootingEntity);
     }
 
     private void steerFromMissileView() {
@@ -99,7 +110,8 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
     public void onUpdate() {
         super.onUpdate();
         this.onUpdateBomblet();
-        if (this.isSpawnParticle && this.getInfo() != null && !this.getInfo().disableSmoke && this.isWithinTrajectoryParticleEndTick()) {
+        if (this.worldObj.isRemote && this.isSpawnParticle && this.getInfo() != null && !this.getInfo().disableSmoke
+            && this.isWithinTrajectoryParticleEndTick() && !isLocalMissileView()) {
             this.spawnExplosionParticle(this.getInfo().trajectoryParticleName, 3, 5.0F * this.getInfo().smokeSize * 0.5F);
         }
 

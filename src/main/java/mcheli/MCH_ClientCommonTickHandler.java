@@ -16,6 +16,7 @@ import mcheli.gltd.MCH_GuiGLTD;
 import mcheli.gui.MCH_Gui;
 import mcheli.helicopter.MCH_ClientHeliTickHandler;
 import mcheli.helicopter.MCH_EntityHeli;
+import mcheli.hud.VehicleHudProfile;
 import mcheli.hud.MCH_VehicleHud;
 import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
@@ -610,7 +611,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if (perspective == 0) {
             teardownThirdPersonCamera("first_person");
             EntityLivingBase view = minecraft.renderViewEntity;
-            if ((MCH_VehicleControls.isFlyingVehicle(aircraft) || aircraft.hasGroundTurret())
+            if ((MCH_VehicleControls.isFlyingVehicle(aircraft) || aircraft.hasGroundTurret() || usesTruckCamera(aircraft))
                 && (view == player || view instanceof MCH_ViewEntityDummy)) {
                 cockpitAircraft = aircraft;
                 cockpitMount = mount;
@@ -1162,13 +1163,27 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 }
 
                 MCH_ViewEntityDummy var24 = MCH_ViewEntityDummy.getInstance(var17.worldObj);
+                if (controlledAircraft != null && controlledAircraft.isPilot(var17)
+                    && usesTruckCamera(controlledAircraft) && !missileControl) {
+                    if (viewedInFreelook && controlledAircraft == freelookReturnAircraft && var17 == freelookReturnPilot
+                        && !controlledAircraft.isFreeLookMode()) {
+                        MCH_AircraftInfo.CameraPosition cab = controlledAircraft.getCameraPosInfo();
+                        var17.rotationYaw = var17.prevRotationYaw = controlledAircraft.calcRotYaw(partialTicks)
+                            + (cab == null ? 0.0F : cab.yaw);
+                        var17.rotationPitch = var17.prevRotationPitch = controlledAircraft.calcRotPitch(partialTicks)
+                            + (cab == null ? 0.0F : cab.pitch);
+                        refreshRiderRenderRotation(var17);
+                    }
+                    blendFreelookReturn = true;
+                }
                 boolean followPoint = var24 == mc.renderViewEntity && isGunnerPointFollowView(var19, var17);
                 boolean useStabilizedRiderAim = followPoint && (var19 instanceof MCH_EntityHeli || planeLaserPoint != null);
                 if (var19 != null && !useStabilizedRiderAim) updateWeaponRenderAim(var19, var17, partialTicks);
 
                 // Apply the transition after saving the actual rider orientation for controls and weapons.
                 if (blendFreelookReturn) {
-                    W_Reflection.setCameraRoll(updateFreelookReturn(var19, var17, getPilotCameraRoll(var19, var17)));
+                    MCH_EntityAircraft returnAircraft = controlledAircraft == null ? var19 : controlledAircraft;
+                    W_Reflection.setCameraRoll(updateFreelookReturn(returnAircraft, var17, getPilotCameraRoll(returnAircraft, var17)));
                 } else {
                     resetFreelookReturn();
                 }
@@ -1234,12 +1249,15 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         float elevation = MCH_Lib.smooth(missile.rotationPitch, missile.prevRotationPitch, partialTicks);
         tvView.rotationYaw = tvView.prevRotationYaw = heading
             + MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(operator.rotationYaw - heading), -35.0F, 35.0F);
-        tvView.rotationPitch = tvView.prevRotationPitch = MathHelper.clamp_float(
-            elevation + MathHelper.clamp_float(operator.rotationPitch - elevation, -35.0F, 35.0F), 0.0F, 80.0F);
+        tvView.rotationPitch = tvView.prevRotationPitch = mcheli.weapon.MCH_EntityTvMissile.clampManualPitch(
+            elevation + MathHelper.clamp_float(operator.rotationPitch - elevation, -35.0F, 35.0F));
+        // Advance the camera along the missile body, independently of the operator's look angle.
+        Vec3 nose = MCH_Lib._Rot2Vec3(heading, elevation, 0.0F);
+        double noseOffset = 1.25D;
         MCH_ViewEntityDummy.setCameraPosition(
-            missile.lastTickPosX + (missile.posX - missile.lastTickPosX) * partialTicks,
-            missile.lastTickPosY + (missile.posY - missile.lastTickPosY) * partialTicks - (1.62F - tvView.yOffset),
-            missile.lastTickPosZ + (missile.posZ - missile.lastTickPosZ) * partialTicks);
+            missile.lastTickPosX + (missile.posX - missile.lastTickPosX) * partialTicks + nose.xCoord * noseOffset,
+            missile.lastTickPosY + (missile.posY - missile.lastTickPosY) * partialTicks + nose.yCoord * noseOffset - (1.62F - tvView.yOffset),
+            missile.lastTickPosZ + (missile.posZ - missile.lastTickPosZ) * partialTicks + nose.zCoord * noseOffset);
         mc.renderViewEntity = tvView;
         W_Reflection.setCameraRoll(0.0F);
     }
@@ -1300,6 +1318,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
     public boolean isReturningFromFreelook(MCH_EntityAircraft aircraft, EntityPlayer player) {
         return freelookReturnStart != 0L && freelookReturnAircraft == aircraft && freelookReturnPilot == player;
+    }
+
+    private static boolean usesTruckCamera(MCH_EntityAircraft aircraft) {
+        return aircraft.getAcInfo() != null && aircraft.getAcInfo().hudProfile == VehicleHudProfile.TRUCK;
     }
 
     private void resetFreelookReturn() {

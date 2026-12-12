@@ -124,7 +124,7 @@ public class MCH_WeaponTvMissile extends MCH_WeaponBase {
             // Keep those on manual camera guidance; only mode 1 with LaserGuidance is laser-guided.
             this.isTVGuided = prm.option1 == 0 || !getInfo().laserGuidance;
             if (this.isTVGuided && prm.entity instanceof MCH_EntityAircraft && prm.user instanceof EntityPlayer) {
-                pitch = MathHelper.clamp_float(pitch, 0.0F, 80.0F);
+                pitch = MCH_EntityTvMissile.clampManualPitch(pitch);
             }
             Vec3 direction = MCH_Lib._Rot2Vec3(yaw, pitch, 0.0F);
             float acr = super.acceleration;

@@ -153,7 +153,7 @@ public class MCH_RenderRWR {
             return;
         }
         boolean tank = ac instanceof MCH_EntityTank;
-        boolean hasLegacyRwr = ac.getAcInfo().hasRWR;
+        boolean hasLegacyRwr = showsLegacyRwr(ac);
         boolean enableRadarPanel = ac.getAcInfo().enableRadar;
         if (tank && enableRadarPanel && hasLegacyRwr) {
             hasLegacyRwr = false;
@@ -220,7 +220,7 @@ public class MCH_RenderRWR {
     }
 
     public static int legacyRwrRightEdge(MCH_EntityAircraft ac, EntityPlayer player, ScaledResolution resolution, int top, int bottom) {
-        if (top >= bottom || !ac.getAcInfo().hasRWR || (ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar)
+        if (top >= bottom || !showsLegacyRwr(ac) || (ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar)
             || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION || ac.isAirToGroundGunnerMode(player)) return 0;
         LegacyRwrLayout layout = legacyRwrLayout(ac, resolution.getScaledWidth(), resolution.getScaledHeight());
         if (layout == null) return 0;
@@ -3698,7 +3698,7 @@ public class MCH_RenderRWR {
         RWRDisplayFrame frame = new RWRDisplayFrame();
         frame.aircraft = ac;
 
-        if (ac == null || ac.getAcInfo() == null || !ac.getAcInfo().hasRWR) {
+        if (ac == null || ac.getAcInfo() == null || !showsLegacyRwr(ac)) {
             return frame;
         }
 
@@ -3796,6 +3796,10 @@ public class MCH_RenderRWR {
 
         frame.valid = true;
         return frame;
+    }
+
+    private static boolean showsLegacyRwr(MCH_EntityAircraft ac) {
+        return ac.getAcInfo().hasRWR && !VehicleHudProfile.usesMissileWarningOnly(ac.getAcInfo().name);
     }
 
     private static List<ContactCandidate> getSelectableCandidates(MCH_EntityAircraft ac, EntityPlayer player, Map<Integer, RadarContact> cache, RadarTrackState state) {
