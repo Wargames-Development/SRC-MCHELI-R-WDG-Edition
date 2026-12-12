@@ -1,5 +1,12 @@
 package mcheli.hud;
 
+import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.tank.MCH_EntityTank;
+import mcheli.vehicle.MCH_EntityVehicle;
+import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponInfoManager;
+
 public enum VehicleHudProfile {
     STANDARD,
     MODERN_FIGHTER,
@@ -21,7 +28,26 @@ public enum VehicleHudProfile {
 
     public static boolean usesMissileWarningOnly(String name) {
         return "fmtv".equalsIgnoreCase(name) || "ural4320".equalsIgnoreCase(name)
-            || "m1161itv".equalsIgnoreCase(name) || "vdv".equalsIgnoreCase(name);
+            || isLightUtilityTruck(name);
+    }
+
+    public static boolean usesMissileWarningOnly(MCH_EntityAircraft aircraft) {
+        MCH_AircraftInfo info = aircraft.getAcInfo();
+        if (info == null) return false;
+        if (usesMissileWarningOnly(info.name)) return true;
+        if (!(aircraft instanceof MCH_EntityTank) && !(aircraft instanceof MCH_EntityVehicle)) return false;
+        if ("lav25ad".equalsIgnoreCase(info.name) || info.hasMortarRadar) return true;
+
+        // Keep the warning policy consistent when a crew member switches to another weapon.
+        for (int id = 0; id < info.getWeaponNum(); id++) {
+            MCH_WeaponInfo weapon = MCH_WeaponInfoManager.get(info.getWeaponSetNameById(id));
+            if (weapon != null && weapon.hasMortarRadar) return true;
+        }
+        return false;
+    }
+
+    public static boolean isLightUtilityTruck(String name) {
+        return "m1161itv".equalsIgnoreCase(name) || "vdv".equalsIgnoreCase(name);
     }
 
     public static VehicleHudProfile parse(String value, String vehicle) {

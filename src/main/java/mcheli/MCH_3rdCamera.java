@@ -39,6 +39,10 @@ public class MCH_3rdCamera extends EntityLivingBase {
     private long lastFrameNanos;
     private long cockpitExitStart;
     private Vec3 cockpitOffset;
+    private EntityLivingBase cockpitView;
+    private long cockpitReturnStart;
+    private Vec3 chaseEyeOffset;
+    private final Quaternion chaseOrientation = new Quaternion();
     private boolean framePending;
     private boolean frontView;
     private EntityRenderer frameRenderer;
@@ -53,6 +57,7 @@ public class MCH_3rdCamera extends EntityLivingBase {
     MCH_3rdCamera(World world, MCH_EntityAircraft aircraft, EntityPlayer player, EntityLivingBase entryView, float partialTicks) {
         super(world);
         entity = aircraft;
+        cockpitView = entryView == null ? player : entryView;
         Bounds bounds = new Bounds(aircraft);
         pivotHeight = bounds.top + Math.min(3.0D, bounds.span() * 0.10D);
         pivotLength = (bounds.front + bounds.back) * 0.5D;
@@ -63,9 +68,9 @@ public class MCH_3rdCamera extends EntityLivingBase {
         if (entryView == null) {
             publishPosition(pivotX, pivotY + VANILLA_EYE_OFFSET, pivotZ);
         } else {
-            double viewX = entryView.prevPosX + (entryView.posX - entryView.prevPosX) * partialTicks;
-            double viewY = entryView.prevPosY + (entryView.posY - entryView.prevPosY) * partialTicks - entryView.yOffset;
-            double viewZ = entryView.prevPosZ + (entryView.posZ - entryView.prevPosZ) * partialTicks;
+            double viewX = interpolatePosition(entryView.prevPosX, entryView.posX, partialTicks);
+            double viewY = interpolatePosition(entryView.prevPosY, entryView.posY, partialTicks) - entryView.yOffset;
+            double viewZ = interpolatePosition(entryView.prevPosZ, entryView.posZ, partialTicks);
             // Retain the first-person eye relative to the moving aircraft.
             cockpitOffset = Vec3.createVectorHelper(viewX - aircraftX, viewY - aircraftY, viewZ - aircraftZ);
             publishPosition(viewX, viewY + VANILLA_EYE_OFFSET, viewZ);
@@ -77,6 +82,27 @@ public class MCH_3rdCamera extends EntityLivingBase {
 
     public void beginRenderFrame() {
         framePending = true;
+    }
+
+    EntityLivingBase getCockpitView() {
+        return cockpitView;
+    }
+
+    boolean isReturningToCockpit() {
+        return cockpitReturnStart != 0L;
+    }
+
+    boolean returnToCockpit(EntityLivingBase view) {
+        if (lastFrameNanos == 0L) return false;
+
+        cockpitView = view;
+        long now = System.nanoTime();
+        if (!isReturningToCockpit()) {
+            cockpitReturnStart = now;
+            chaseEyeOffset = Vec3.createVectorHelper(posX - aircraftX, posY - aircraftY, posZ - aircraftZ);
+            chaseOrientation.set(orientation.x, orientation.y, orientation.z, orientation.w);
+        }
+        return cockpitExitBlend(now - cockpitReturnStart) < 1.0F;
     }
 
     public void endRenderFrame() {
@@ -111,18 +137,26 @@ public class MCH_3rdCamera extends EntityLivingBase {
 
     private void updateRenderPose(Minecraft mc, float partialTicks) {
         updatePivot(partialTicks);
-        frontView = mc.gameSettings.thirdPersonView == 2;
+        boolean returning = isReturningToCockpit();
+        frontView = !returning && mc.gameSettings.thirdPersonView == 2;
         if (frontView) cockpitOffset = null;
         originalRoll = W_Reflection.getPrevCameraRoll();
 
         long now = System.nanoTime();
-        float pullback = cockpitExitProgress(now);
-        setOrientation(target, mc.thePlayer.rotationYaw, cameraPitch(mc.thePlayer, pullback), originalRoll);
-        double seconds = lastFrameNanos == 0L ? 0.0D : (now - lastFrameNanos) * 1.0e-9D;
-        float blend = lastFrameNanos == 0L || seconds > 0.25D
-            ? 1.0F : (float) (1.0D - Math.pow(0.5D, seconds / ROTATION_HALF_LIFE));
-        interpolate(orientation, target, blend);
-        lastFrameNanos = now;
+        float pullback = returning ? 0.0F : cockpitExitProgress(now);
+        float returnBlend = returning ? cockpitExitBlend(now - cockpitReturnStart) : 0.0F;
+        if (returning) {
+            setOrientation(target, cockpitView.rotationYaw, cockpitView.rotationPitch, originalRoll);
+            orientation.set(chaseOrientation.x, chaseOrientation.y, chaseOrientation.z, chaseOrientation.w);
+            interpolate(orientation, target, returnBlend);
+        } else {
+            setOrientation(target, mc.thePlayer.rotationYaw, cameraPitch(mc.thePlayer, pullback), originalRoll);
+            double seconds = lastFrameNanos == 0L ? 0.0D : (now - lastFrameNanos) * 1.0e-9D;
+            float blend = lastFrameNanos == 0L || seconds > 0.25D
+                ? 1.0F : (float) (1.0D - Math.pow(0.5D, seconds / ROTATION_HALF_LIFE));
+            interpolate(orientation, target, blend);
+            lastFrameNanos = now;
+        }
 
         Vec3 look = forward(orientation, false);
         float yaw = (float) Math.toDegrees(Math.atan2(-look.xCoord, look.zCoord));
@@ -140,7 +174,19 @@ public class MCH_3rdCamera extends EntityLivingBase {
         double distance = previousDistance + (currentDistance - previousDistance) * partialTicks;
         Vec3 backward = forward(orientation, !frontView);
         Vec3 eye;
-        if (cockpitOffset == null) {
+        if (returning) {
+            double remaining = 1.0D - returnBlend;
+            double viewX = interpolatePosition(cockpitView.prevPosX, cockpitView.posX, partialTicks);
+            double viewY = interpolatePosition(cockpitView.prevPosY, cockpitView.posY, partialTicks)
+                - cockpitView.yOffset + VANILLA_EYE_OFFSET;
+            double viewZ = interpolatePosition(cockpitView.prevPosZ, cockpitView.posZ, partialTicks);
+            eye = Vec3.createVectorHelper((aircraftX + chaseEyeOffset.xCoord) * remaining + viewX * returnBlend,
+                (aircraftY + chaseEyeOffset.yCoord) * remaining + viewY * returnBlend,
+                (aircraftZ + chaseEyeOffset.zCoord) * remaining + viewZ * returnBlend);
+            pivotX = eye.xCoord;
+            pivotY = eye.yCoord - VANILLA_EYE_OFFSET;
+            pivotZ = eye.zCoord;
+        } else if (cockpitOffset == null) {
             eye = clipEye(backward, distance, pivotX, pivotY, pivotZ);
         } else {
             double remaining = 1.0D - pullback;
@@ -156,6 +202,10 @@ public class MCH_3rdCamera extends EntityLivingBase {
         frameRenderer = renderer;
         W_Reflection.setRenderThirdPersonDistances(renderer, 0.0F, 0.0F);
         W_Reflection.setCameraRoll(roll);
+    }
+
+    private static double interpolatePosition(double previous, double current, float partialTicks) {
+        return previous + (current - previous) * partialTicks;
     }
 
     private void updatePivot(float partialTicks) {

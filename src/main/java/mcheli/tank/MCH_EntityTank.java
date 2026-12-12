@@ -9,11 +9,13 @@ import mcheli.MCH_MOD;
 import mcheli.MCH_Math;
 import mcheli.aircraft.*;
 import mcheli.chain.MCH_EntityChain;
+import mcheli.hud.VehicleHudProfile;
 import mcheli.parachute.MCH_EntityParachute;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.throwable.MCH_EntityThrowable;
 import mcheli.weapon.MCH_EntityBaseBullet;
+import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.W_Block;
 import mcheli.wrapper.W_Entity;
@@ -1814,7 +1816,8 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
         float deltaLimit = this.getAcInfo().cameraRotationSpeed * partialTicks;
         MCH_WeaponSet ws = this.getCurrentWeapon(player);
-        deltaLimit *= ws != null && ws.getInfo() != null ? ws.getInfo().cameraRotationSpeedPitch : 1.0F;
+        MCH_WeaponInfo weaponInfo = ws == null ? null : ws.getInfo();
+        deltaLimit *= weaponInfo == null ? 1.0F : weaponInfo.cameraRotationSpeedPitch;
         if (deltaX > deltaLimit) {
             deltaX = deltaLimit;
         }
@@ -1860,7 +1863,14 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         float playerYaw = MathHelper.wrapAngleTo180_float(viewYaw - player.rotationYaw);
         float playerPitch = this.getRotPitch() * MathHelper.cos((float) ((double) playerYaw * 3.141592653589793D / 180.0D)) + -this.getRotRoll() * MathHelper.sin((float) ((double) playerYaw * 3.141592653589793D / 180.0D));
         if (MCH_MOD.proxy.isFirstPerson()) {
-            player.rotationPitch = MCH_Lib.RNG(player.rotationPitch, playerPitch + this.getAcInfo().minRotationPitch, playerPitch + this.getAcInfo().maxRotationPitch);
+            // These cabs have zero pitch travel when looking straight ahead. In freelook the horn
+            // driver can move the camera independently of those limits.
+            boolean hornCabFreelook = this.isFreeLookMode() && this.isPilot(player)
+                && VehicleHudProfile.isLightUtilityTruck(this.getAcInfo().name)
+                && (this.getCurrentWeaponID(player) < 0 || weaponInfo != null && "horn".equalsIgnoreCase(weaponInfo.name));
+            if (!hornCabFreelook) {
+                player.rotationPitch = MCH_Lib.RNG(player.rotationPitch, playerPitch + this.getAcInfo().minRotationPitch, playerPitch + this.getAcInfo().maxRotationPitch);
+            }
             player.rotationPitch = MCH_Lib.RNG(player.rotationPitch, -90.0F, 90.0F);
         }
 

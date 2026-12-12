@@ -50,7 +50,7 @@ public class MCH_MissileDetector {
         byte rwrSignalType = 0;
         String rwrSourceName = "";
         if (this.ac.getAcInfo() != null) {
-            boolean missileOnly = VehicleHudProfile.usesMissileWarningOnly(this.ac.getAcInfo().name);
+            boolean missileOnly = VehicleHudProfile.usesMissileWarningOnly(this.ac);
             if (this.alertCount > 0) {
                 --this.alertCount;
             }
@@ -269,8 +269,7 @@ public class MCH_MissileDetector {
 
 
     public LockResult isLockedByMissile() {
-        boolean missileOnly = this.ac.getAcInfo() != null
-            && VehicleHudProfile.usesMissileWarningOnly(this.ac.getAcInfo().name);
+        boolean missileOnly = VehicleHudProfile.usesMissileWarningOnly(this.ac);
         List list = this.world.getEntitiesWithinAABB(MCH_EntityBaseBullet.class, this.ac.boundingBox.expand(600.0D, 600.0D, 600.0D));
         boolean result = false, hasRadar = false, hasHeetseeker = false;
         double minDist = Double.MAX_VALUE;

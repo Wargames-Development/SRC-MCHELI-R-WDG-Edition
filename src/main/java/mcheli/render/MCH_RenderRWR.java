@@ -204,9 +204,8 @@ public class MCH_RenderRWR {
 
     private static LegacyRwrLayout legacyRwrLayout(MCH_EntityAircraft ac, int width, int height) {
         if (isStationaryEmplacement(ac)) {
-            int size = emplacementRadarSize(width, height);
-            double radius = height * size / SCREEN_HEIGHT_ADAPT_CONSTANT / 2.0D;
-            return size > 0 ? new LegacyRwrLayout(radius + EMPLACEMENT_RADAR_MARGIN, height / 2.0D, radius, size, true) : null;
+            LegacyRwrLayout layout = leftRadarLayout(width, height);
+            return layout.size > 0 ? layout : null;
         }
         boolean tank = ac instanceof MCH_EntityTank;
         boolean floatPlane = ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat;
@@ -231,16 +230,18 @@ public class MCH_RenderRWR {
     }
 
     public static int legacyRwrRightEdge(MCH_EntityAircraft ac, EntityPlayer player, ScaledResolution resolution, int top, int bottom) {
-        if (top >= bottom || (ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar)
-            || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION || ac.isAirToGroundGunnerMode(player)) return 0;
-        boolean emplacementScan = isStationaryEmplacement(ac) && ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime();
-        if (!emplacementScan && !showsLegacyRwr(ac)) return 0;
-        LegacyRwrLayout layout = legacyRwrLayout(ac, resolution.getScaledWidth(), resolution.getScaledHeight());
-        if (layout == null) return 0;
+        if (top >= bottom || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
+            || ac.isAirToGroundGunnerMode(player)) return 0;
+        boolean leftScan = ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime() && usesLeftRadarPanel(ac);
+        if (!leftScan && ((ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar) || !showsLegacyRwr(ac))) return 0;
+        int width = resolution.getScaledWidth();
+        int height = resolution.getScaledHeight();
+        LegacyRwrLayout layout = leftScan ? leftRadarLayout(width, height) : legacyRwrLayout(ac, width, height);
+        if (layout == null || layout.size <= 0) return 0;
         double right = 0;
         if (bottom > layout.y - layout.radius && top < layout.y + layout.radius) right = layout.x + layout.radius;
         int indicatorsY = (int) Math.ceil(layout.y + layout.radius) + 4;
-        if (!emplacementScan && layout.hasIndicators && bottom > indicatorsY && top < indicatorsY + 14) {
+        if (!leftScan && layout.hasIndicators && bottom > indicatorsY && top < indicatorsY + 14) {
             right = Math.max(right, Math.round(layout.x) + 3 + lockIndicatorWidth(layout.radius));
         }
         return (int) Math.ceil(right);
@@ -250,9 +251,18 @@ public class MCH_RenderRWR {
         return ac instanceof MCH_EntityVehicle && !((MCH_EntityVehicle) ac).getVehicleInfo().isEnableMove;
     }
 
-    private static int emplacementRadarSize(int width, int height) {
+    private static boolean usesLeftRadarPanel(MCH_EntityAircraft ac) {
+        if (isStationaryEmplacement(ac)) return true;
+        if (!(ac instanceof MCH_EntityTank)) return false;
+        String name = ac.getAcInfo().name;
+        return "g1a4".equalsIgnoreCase(name) || "2k22".equalsIgnoreCase(name) || "cssa5".equalsIgnoreCase(name);
+    }
+
+    private static LegacyRwrLayout leftRadarLayout(int width, int height) {
         double maxDiameter = Math.max(0.0D, width / 3.0D - EMPLACEMENT_RADAR_MARGIN);
-        return Math.min(EMPLACEMENT_RADAR_SIZE, (int) (maxDiameter * SCREEN_HEIGHT_ADAPT_CONSTANT / height));
+        int size = Math.min(EMPLACEMENT_RADAR_SIZE, (int) (maxDiameter * SCREEN_HEIGHT_ADAPT_CONSTANT / height));
+        double radius = height * size / SCREEN_HEIGHT_ADAPT_CONSTANT / 2.0D;
+        return new LegacyRwrLayout(radius + EMPLACEMENT_RADAR_MARGIN, height / 2.0D, radius, size, true);
     }
 
     private static final class LegacyRwrLayout {
@@ -937,7 +947,7 @@ public class MCH_RenderRWR {
         int panelCenterY = _RWR_CENTER_Y;
         int radarUiColor = RADAR_UI_COLOR_AMBER;
         boolean planeAdaptiveLayout = false;
-        boolean emplacement = isStationaryEmplacement(ac);
+        boolean leftAligned = usesLeftRadarPanel(ac);
 
         if (ac instanceof MCP_EntityPlane) {
             if (ac.getAcInfo().isFloat) {
@@ -972,11 +982,12 @@ public class MCH_RenderRWR {
         double sx;
         double sy;
         double radius;
-        if (emplacement) {
-            panelSize = emplacementRadarSize(sc.getScaledWidth(), sc.getScaledHeight());
-            radius = sc.getScaledHeight() * panelSize / SCREEN_HEIGHT_ADAPT_CONSTANT / 2.0D;
-            sx = radius + EMPLACEMENT_RADAR_MARGIN;
-            sy = sc.getScaledHeight_double() / 2.0D;
+        if (leftAligned) {
+            LegacyRwrLayout layout = leftRadarLayout(sc.getScaledWidth(), sc.getScaledHeight());
+            panelSize = layout.size;
+            radius = layout.radius;
+            sx = layout.x;
+            sy = layout.y;
         } else if (planeAdaptiveLayout) {
             sx = sc.getScaledWidth_double() * (panelCenterX / PLANE_UI_BASE_WIDTH);
             sy = RADAR_TITLE_Y + RADAR_RANGE_GAP + RADAR_SWEEP_GAP;
@@ -995,7 +1006,7 @@ public class MCH_RenderRWR {
         if (ac instanceof MCH_EntityTank || (ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat)) {
             minDistance = 15.0D;
             maxDistance = 4096.0D;
-            minRadius = 30;
+            minRadius = leftAligned ? (int)Math.round(radius * 30.0D / 80.0D) : 30;
         }
         if (ac.getAcInfo().radarMaxTargetRange > 0.0F) {
             maxDistance = Math.min(maxDistance, ac.getAcInfo().radarMaxTargetRange);
@@ -1011,7 +1022,7 @@ public class MCH_RenderRWR {
         String elevationCoverage = ac.getAcInfo().radarElevationCoverage;
         String searchType = normalizeRadarSearchType(ac.getAcInfo().radarSearchType);
         boolean followTurretYaw = (ac instanceof MCH_EntityTank) && ac.getAcInfo().radarFollowTurretYaw;
-        double adjustedCy = emplacement ? sy : planeAdaptiveLayout ? sy + radius
+        double adjustedCy = leftAligned ? sy : planeAdaptiveLayout ? sy + radius
             : computeRadarPanelCenterY(sy, radius, scanAngleDeg, elevationDeg, elevationRef, elevationCoverage);
         // Keep radar UI orientation fixed on screen; do not rotate with aircraft attitude.
         double axisDeg = -90.0D;
@@ -1093,7 +1104,7 @@ public class MCH_RenderRWR {
             modeLabel = "MULTI TWS";
         }
         renderRadarPanelScaleText(mc, sc, sx, adjustedCy, radius, scanAngleDeg, elevationDeg, elevationCoverage, renderMaxDistance,
-            modeLabel, radarUiColor, emplacement);
+            modeLabel, radarUiColor, leftAligned);
         if (ac.jammingTick <= 0) {
             renderRadarContacts(mc, sc, ac, player, aircraftId, sx, adjustedCy, radius, minRadius, axisDeg, partialTicks, elevationRef, followTurretYaw, minDistance, renderMaxDistance, radarUiColor);
         }
@@ -1148,7 +1159,7 @@ public class MCH_RenderRWR {
     }
 
     private void renderRadarPanelScaleText(Minecraft mc, ScaledResolution sc, double cx, double cy, double radius, float scanAngleDeg, float elevationDeg,
-                                           String elevationCoverage, double maxDistance, String modeLabel, int radarUiColor, boolean emplacement) {
+                                           String elevationCoverage, double maxDistance, String modeLabel, int radarUiColor, boolean leftAligned) {
         if (mc == null || mc.fontRenderer == null) {
             return;
         }
@@ -1160,9 +1171,9 @@ public class MCH_RenderRWR {
         String modeText = "RADAR " + (modeLabel == null ? "SRC" : modeLabel);
         String top = String.format(Locale.ROOT, "-%d%s   %dm   %d%s", halfAz, degUnit, maxDistInt, halfAz, degUnit);
         int yAboveCircle = (int)Math.round(cy - radius - RADAR_SWEEP_GAP);
-        int modeY = emplacement ? Math.max(RADAR_TITLE_Y, yAboveCircle - RADAR_RANGE_GAP) : RADAR_TITLE_Y;
+        int modeY = leftAligned ? Math.max(RADAR_TITLE_Y, yAboveCircle - RADAR_RANGE_GAP) : RADAR_TITLE_Y;
         int topY = Math.max(modeY + RADAR_RANGE_GAP, yAboveCircle);
-        double labelX = emplacement ? Math.max(cx, EMPLACEMENT_RADAR_MARGIN
+        double labelX = leftAligned ? Math.max(cx, EMPLACEMENT_RADAR_MARGIN
             + Math.max(mc.fontRenderer.getStringWidth(modeText), mc.fontRenderer.getStringWidth(top)) / 2.0D) : cx;
         drawRadarText(mc, sc, modeText, labelX, modeY, color, true, 1.00F);
         drawRadarText(mc, sc, top, labelX, topY, color, true, 1.00F);
@@ -3831,7 +3842,7 @@ public class MCH_RenderRWR {
     }
 
     private static boolean showsLegacyRwr(MCH_EntityAircraft ac) {
-        return ac.getAcInfo().hasRWR && !VehicleHudProfile.usesMissileWarningOnly(ac.getAcInfo().name);
+        return ac.getAcInfo().hasRWR && !VehicleHudProfile.usesMissileWarningOnly(ac);
     }
 
     private static List<ContactCandidate> getSelectableCandidates(MCH_EntityAircraft ac, EntityPlayer player, Map<Integer, RadarContact> cache, RadarTrackState state) {

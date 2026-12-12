@@ -295,9 +295,18 @@ public abstract class MCH_RenderAircraft extends W_Render {
         }
     }
 
+    protected static boolean shouldHideFirstPersonParts(MCH_EntityAircraft aircraft) {
+        if (!W_Lib.isFirstPerson()) return false;
+
+        // F5 selects first person before the chase camera has finished returning to the cockpit.
+        Entity view = Minecraft.getMinecraft().renderViewEntity;
+        return !(view instanceof MCH_3rdCamera) || ((MCH_3rdCamera) view).entity != aircraft;
+    }
+
     public static void renderWeapon(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
         MCH_WeaponSet beforeWs = null;
         Entity e = ac.getRiddenByEntity();
+        boolean hideFirstPersonParts = shouldHideFirstPersonParts(ac);
         int weaponIndex = 0;
         for (Object o : info.partWeapon) {
             MCH_AircraftInfo.PartWeapon w = (MCH_AircraftInfo.PartWeapon) o;
@@ -312,7 +321,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
             float prevPitch = 0.0F;
             boolean rev_sign;
             int len$;
-            if (w.hideGM && W_Lib.isFirstPerson()) {
+            if (w.hideGM && hideFirstPersonParts) {
                 if (ws != null) {
                     rev_sign = false;
                     String[] i$1 = w.name;

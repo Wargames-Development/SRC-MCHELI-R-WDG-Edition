@@ -129,7 +129,8 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
             }
         }
 
-        if ((vp.drawFP || !W_Lib.isClientPlayer(vehicle.riddenByEntity) || !W_Lib.isFirstPerson()) && (vp.type != 3 || !vehicle.isWeaponNotCooldown(ws, index))) {
+        if ((vp.drawFP || !W_Lib.isClientPlayer(vehicle.riddenByEntity) || !shouldHideFirstPersonParts(vehicle))
+            && (vp.type != 3 || !vehicle.isWeaponNotCooldown(ws, index))) {
             renderPart(vp.model, info.model, vp.modelName);
             MCH_ModelManager.render("vehicles", vp.modelName);
         }

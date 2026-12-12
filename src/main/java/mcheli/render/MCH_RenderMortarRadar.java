@@ -35,11 +35,10 @@ public class MCH_RenderMortarRadar {
     private static final ResourceLocation RADAR = new ResourceLocation(W_MOD.DOMAIN, "textures/mortar_radar.png");
     private static final ResourceLocation CROSS = new ResourceLocation(W_MOD.DOMAIN, "textures/mortar_cross.png");
     private static final ResourceLocation TARGET = new ResourceLocation(W_MOD.DOMAIN, "textures/mortar_target.png");
-    private static final int RADAR_SIZE = 250;
-    private static final int RADAR_CENTER_X = 150;
-    private static final int RADAR_CENTER_Y = 280;
-    private static final int CROSS_SIZE = 21;
-    private static final int TARGET_SIZE = 2;
+    private static final int RADAR_SIZE = 128;
+    private static final int LEFT_MARGIN = 8;
+    private static final double CROSS_SIZE_RATIO = 21.0D / 250.0D;
+    private static final double TARGET_SIZE_RATIO = 2.0D / 250.0D;
     private static final double SCREEN_HEIGHT_REFERENCE = 520.0D;
     private static final double MIN_DISTANCE = 20.0D;
     private static final double DEFAULT_MAX_DISTANCE = 300.0D;
@@ -68,8 +67,7 @@ public class MCH_RenderMortarRadar {
             return;
         }
 
-        MCH_WeaponSet weaponSet = ac.getCurrentWeapon(player);
-        MCH_WeaponInfo weaponInfo = weaponSet != null ? weaponSet.getInfo() : null;
+        MCH_WeaponInfo weaponInfo = getSelectedWeaponInfo(ac, player);
         MCH_AircraftInfo aircraftInfo = ac.getAcInfo();
         boolean weaponHasMortarRadar = weaponInfo != null && weaponInfo.hasMortarRadar;
         boolean vehicleHasMortarRadar = aircraftInfo != null && aircraftInfo.hasMortarRadar;
@@ -87,12 +85,14 @@ public class MCH_RenderMortarRadar {
             : -1.0D;
 
         ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        double centerX = resolution.getScaledHeight_double() * RADAR_CENTER_X / SCREEN_HEIGHT_REFERENCE;
-        double centerY = resolution.getScaledHeight_double() * RADAR_CENTER_Y / SCREEN_HEIGHT_REFERENCE;
-        double radarSize = resolution.getScaledHeight_double() * RADAR_SIZE / SCREEN_HEIGHT_REFERENCE;
+        double radarSize = radarSize(resolution);
+        if (radarSize <= 0.0D) return;
         double radarRadius = radarSize / 2.0D;
-        double crossSize = resolution.getScaledHeight_double() * CROSS_SIZE / SCREEN_HEIGHT_REFERENCE;
-        double targetSize = resolution.getScaledHeight_double() * TARGET_SIZE / SCREEN_HEIGHT_REFERENCE;
+        double centerX = LEFT_MARGIN + radarRadius;
+        double centerY = resolution.getScaledHeight_double() / 2.0D;
+        double radarTop = centerY - radarRadius;
+        double crossSize = radarSize * CROSS_SIZE_RATIO;
+        double targetSize = Math.max(1.0D, radarSize * TARGET_SIZE_RATIO);
 
         double playerX = interpolate(player.posX, player.lastTickPosX, event.partialTicks);
         double playerZ = interpolate(player.posZ, player.lastTickPosZ, event.partialTicks);
@@ -146,9 +146,7 @@ public class MCH_RenderMortarRadar {
 
             drawTexture(mc, TARGET, markerX, markerY, targetSize);
             String label = getRadarName(entity, ac) + "[" + (int)distance + "]";
-            int textWidth = mc.fontRenderer.getStringWidth(label);
-            mc.fontRenderer.drawString(label, (int)(markerX - textWidth / 2.0D),
-                    (int)(markerY + targetSize / 2.0D + 2.0D), 0xFFFFFF, true);
+            drawMarkerLabel(mc, label, markerX, markerY + targetSize / 2.0D + 2.0D, radarTop, radarSize);
         }
 
         if (currentDistance >= MIN_DISTANCE) {
@@ -176,15 +174,43 @@ public class MCH_RenderMortarRadar {
                 }
                 drawTexture(mc, TARGET, markerX, markerY, targetSize);
                 String label = gps.name.isEmpty() ? "GPS" : gps.name;
-                int textWidth = mc.fontRenderer.getStringWidth(label);
-                mc.fontRenderer.drawString(label, (int)(markerX - textWidth / 2.0D),
-                        (int)(markerY - targetSize / 2.0D - mc.fontRenderer.FONT_HEIGHT - 2.0D),
-                        0xFFFFFF, true);
+                drawMarkerLabel(mc, label, markerX, markerY - targetSize / 2.0D - mc.fontRenderer.FONT_HEIGHT - 2.0D,
+                    radarTop, radarSize);
             }
         }
 
         GL11.glPopAttrib();
         GL11.glPopMatrix();
+    }
+
+    public static int rightEdge(MCH_EntityAircraft ac, EntityPlayer player, ScaledResolution resolution, int top, int bottom) {
+        double size = radarSize(resolution);
+        double centerY = resolution.getScaledHeight_double() / 2.0D;
+        if (size <= 0.0D || top >= bottom || top >= centerY + size / 2.0D || bottom <= centerY - size / 2.0D) return 0;
+        MCH_WeaponInfo weapon = getSelectedWeaponInfo(ac, player);
+        if (!ac.getAcInfo().hasMortarRadar && (weapon == null || !weapon.hasMortarRadar)) return 0;
+        return (int)Math.ceil(LEFT_MARGIN + size);
+    }
+
+    private static double radarSize(ScaledResolution resolution) {
+        return Math.min(resolution.getScaledHeight_double() * RADAR_SIZE / SCREEN_HEIGHT_REFERENCE,
+            resolution.getScaledWidth_double() / 3.0D - LEFT_MARGIN);
+    }
+
+    private static MCH_WeaponInfo getSelectedWeaponInfo(MCH_EntityAircraft ac, EntityPlayer player) {
+        MCH_WeaponSet weapon = ac.getCurrentWeapon(player);
+        return weapon == null ? null : weapon.getInfo();
+    }
+
+    private static void drawMarkerLabel(Minecraft mc, String label, double x, double y, double top, double size) {
+        int width = (int)size;
+        int fontHeight = mc.fontRenderer.FONT_HEIGHT;
+        if (width <= 4 || size < fontHeight + 4) return;
+        label = mc.fontRenderer.trimStringToWidth(label, width - 4);
+        int textWidth = mc.fontRenderer.getStringWidth(label);
+        int labelX = MathHelper.clamp_int((int)(x - textWidth / 2.0D), LEFT_MARGIN + 2, LEFT_MARGIN + width - textWidth - 2);
+        int labelY = MathHelper.clamp_int((int)y, (int)Math.ceil(top) + 2, (int)(top + size) - fontHeight - 2);
+        mc.fontRenderer.drawString(label, labelX, labelY, 0xFFFFFF, true);
     }
 
     private List<WGMapGpsTarget> currentGpsPoints(World world, EntityPlayer player,

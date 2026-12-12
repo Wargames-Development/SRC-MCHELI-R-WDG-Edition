@@ -23,6 +23,7 @@ import mcheli.integration.wgmap.client.WGMapGpsClientBridge.HudWaypoint;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.render.MCH_RenderCCIP;
 import mcheli.render.MCH_RenderGPSPosition;
+import mcheli.render.MCH_RenderMortarRadar;
 import mcheli.render.MCH_RenderRWR;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.vehicle.MCH_EntityVehicle;
@@ -60,7 +61,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private static final int INACTIVE_APS = 0xffff5048;
     private static final int PANEL = 0xb419272e;
     private static final int MARGIN = 8;
-    private static final int TURRET_X = MARGIN + 76;
+    private static final int TURRET_AIM_LENGTH = 18;
+    private static final int TURRET_OFFSET_FROM_HEALTH = 29 + TURRET_AIM_LENGTH;
     private static final int ROW = 11;
     private static final int RING_STEPS = 48;
     private static final float IR_SEEKER_RADIUS = 8.0F;
@@ -87,6 +89,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private String speedReadout, altitudeReadout;
     private String climbReadout = "V/S 0";
     private final int[] weaponSlots = new int[9];
+    private final int[] slotKeyIndices = new int[9];
     private final String[] slotNumbers = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
     private final String[] slotAmmo = new String[9];
     private List<HudWaypoint> gpsWaypoints = Collections.emptyList();
@@ -157,10 +160,12 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             boolean thermalGunner = thermalPalette && gunner && !missileView;
             MCH_WeaponInfo weapon = activeId >= 0 ? aircraft.getWeaponInfoById(activeId) : null;
             if (!aircraft.isWeaponAvailableInMode(player, weapon)) weapon = null;
+            boolean hornSelected = isHorn(weapon);
+            if (hornSelected) weapon = null;
             MCH_WeaponSet activeSet = weapon == null ? null : aircraft.getWeapon(activeId);
             MCH_WeaponBase activeWeapon = activeSet == null ? null : activeSet.getCurrentWeapon();
             boolean dummy = weapon != null && "dummy".equalsIgnoreCase(weapon.type);
-            boolean reticle = !aircraft.isDestroyed() && (missileView || gunnerCompass || weapon != null && !dummy)
+            boolean reticle = !hornSelected && !aircraft.isDestroyed() && (missileView || gunnerCompass || weapon != null && !dummy)
                 && mc.gameSettings.thirdPersonView != 2;
             WeaponHudProfile profile = WeaponHudProfile.reticleFor(weapon, flightHud && !helicopter,
                 helicopter ? VehicleHudProfile.HELICOPTER : vehicleProfile, !flying);
@@ -224,7 +229,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             long geometry = HudProfiler.begin("mchr.hud.geometry");
             try {
                 drawGeometry(aircraft, heading, reticle && !gpsCue && !unguidedCcip, weapon, profile, flightHud,
-                    fighterCompass, sightCompass, thermalGunner && !unguidedCcip && !tankCue && !tankTurretSight && !helicopterCue && !irCue,
+                    fighterCompass, sightCompass, thermalGunner && !hornSelected && !unguidedCcip
+                        && !tankCue && !tankTurretSight && !helicopterCue && !irCue,
                     gunner || missileView, thirdPerson, activeId, irCue, irRadius, irBracketOffset, seekerPoint, seekerLocked,
                     laserMarker, player, tankTurretSight ? activeSet : null, mbtOptic);
             } finally {
@@ -283,13 +289,22 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             crew[i] = (crewFirst + i + 1) + "  " + (occupant == null ? "Empty" : occupant.getCommandSenderName());
         }
 
-        slotCount = ac.getWeaponBarSlots(player, weaponSlots);
-        for (int i = 0; i < slotCount; i++) {
-            MCH_WeaponSet set = ac.getWeapon(weaponSlots[i]);
-            slotAmmo[i] = set.getAllAmmoNum() <= 0 ? "-" : Integer.toString(set.getAmmoNum());
+        int availableSlots = ac.getWeaponBarSlots(player, weaponSlots);
+        slotCount = 0;
+        for (int i = 0; i < availableSlots; i++) {
+            int weaponId = weaponSlots[i];
+            MCH_WeaponSet set = ac.getWeapon(weaponId);
+            if (isHorn(set.getInfo())) continue;
+            // Compact the HUD bar while keeping each weapon's original hotbar binding.
+            weaponSlots[slotCount] = weaponId;
+            slotKeyIndices[slotCount] = i;
+            slotAmmo[slotCount] = set.getAllAmmoNum() <= 0 ? "-" : Integer.toString(set.getAmmoNum());
+            slotCount++;
         }
         MCH_WeaponSet selected = ac.getCurrentWeapon(player);
         MCH_WeaponInfo selectedInfo = ac.getCurrentWeaponID(player) >= 0 && selected != null ? selected.getInfo() : null;
+        boolean hornSelected = isHorn(selectedInfo);
+        if (hornSelected) selectedInfo = null;
         if (!ac.isWeaponAvailableInMode(player, selectedInfo)) selectedInfo = null;
         weaponName = selectedInfo == null ? null : selected.getCurrentWeapon().getInfo().displayName;
         weaponStatus = selectedInfo == null ? null : weaponStatus(ac, player, selected, selectedInfo);
@@ -345,21 +360,30 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         countermeasureCount = systemCount;
         sampleVehicleSystems(ac);
         exitHint = MCH_VehicleControls.dismountHint();
-        reloadHint = MCH_Config.KeyGUI.prmInt == 0 ? null : key(MCH_Config.KeyGUI) + (slotCount > 0 ? " Reload" : " Inventory");
+        reloadHint = MCH_Config.KeyGUI.prmInt == 0 ? null
+            : key(MCH_Config.KeyGUI) + (slotCount > 0 && !hornSelected ? " Reload" : " Inventory");
         contextHint = MCH_Config.CycleRadarWithMouseWheel.prmBool && selectedInfo != null && selectedInfo.isGPSMissile
             ? "Wheel GPS / " + key(MCH_Config.KeyFireControlLock) + " Pin" : gunner ? MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " GPS / Ctrl + Shift + " + MCH_KeyName.getDescOrName(MCH_Config.KeyMarkGunnerGPS.prmInt) + " Team GPS"
             : ac.getAcInfo().enableRadar ? (MCH_Config.CycleRadarWithMouseWheel.prmBool ? "Wheel Tracks / " : "") + MCH_KeyName.getDescOrName(MCH_Config.KeyFireControlLock.prmInt) + " Lock"
             : null;
     }
 
+    private static boolean isHorn(MCH_WeaponInfo weapon) {
+        return weapon != null && "horn".equalsIgnoreCase(weapon.name);
+    }
+
     private void sampleVehicleSystems(MCH_EntityAircraft ac) {
         boolean pilot = seat == 0;
         if (ac.isUAV()) system("Remote control", 0, true, null);
         if (ac.hasBrake() && ac.getBrake()) system("Brake", 0, true, "ON");
-        if (ac.haveSearchLight()) system("Searchlight", seat <= 1 ? MCH_Config.KeyCameraMode.prmInt : 0,
-            true, ac.isSearchLightON() ? "ON" : "OFF");
-        if (ac.getAcInfo().haveHatch()) system("Hatch", pilot && !lastGunner ? MCH_Config.KeyVehicleHatch.prmInt : 0,
-            true, partAngle(ac.getHatchRotation()));
+        if (ac.haveSearchLight() && !VehicleHudProfile.isLightUtilityTruck(ac.getAcInfo().name)) {
+            system("Searchlight", seat <= 1 ? MCH_Config.KeyCameraMode.prmInt : 0,
+                true, ac.isSearchLightON() ? "ON" : "OFF");
+        }
+        if (ac.getAcInfo().haveHatch() && ac.getAcInfo().hudProfile != VehicleHudProfile.TRUCK) {
+            system("Hatch", pilot && !lastGunner ? MCH_Config.KeyVehicleHatch.prmInt : 0,
+                true, partAngle(ac.getHatchRotation()));
+        }
         if (ac instanceof MCP_EntityPlane) {
             MCP_EntityPlane plane = (MCP_EntityPlane) ac;
             if (plane.getPlaneInfo().isEnableVtol) {
@@ -471,7 +495,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         mesh.draw();
         mesh.startDrawing(GL11.GL_LINES);
-        if (hasTurret) drawTurretOrientation(ac, tank ? gaugesTop() + 22 : instrumentTop() - 30);
+        if (hasTurret) drawTurretOrientation(ac, healthX(ac) + TURRET_OFFSET_FROM_HEALTH, healthY(ac) + 22);
         int headingY = headingY(fighterCompass, gunnerCompass);
         float scale = headingScale(fighterCompass, gunnerCompass);
         int span = gunnerCompass ? 60 : 40;
@@ -826,6 +850,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private void drawLabels(MCH_EntityAircraft ac, float heading, int active, boolean thirdPerson, boolean missileView,
                             boolean flightHud, boolean helicopter, boolean fighterCompass, boolean gunnerCompass, boolean showHints) {
         centered(PERCENTAGES[percent], healthX(ac) + 12, healthY(ac) - 10, healthColor());
+        if (hasTurret) centered("TURRET", healthX(ac) + TURRET_OFFSET_FROM_HEALTH, healthY(ac) - 10, GREEN);
         int headingY = headingY(fighterCompass, gunnerCompass);
         centered(HEADINGS[Math.round(heading) % 360], centerX, headingY - 17, GREEN);
         if (fighterCompass) {
@@ -873,11 +898,12 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
         }
         int statusX = MARGIN;
-        if (countermeasureCount < systemCount && (ac.getAcInfo().hasRWR || stationary && ac.getAcInfo().enableRadar)) {
+        if (countermeasureCount < systemCount) {
             ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-            int rwrRight = MCH_RenderRWR.legacyRwrRightEdge(ac, mc.thePlayer, resolution,
-                Math.max(55, statusTop), statusBottom);
-            statusX = Math.max(statusX, rwrRight + MARGIN);
+            int visibleStatusTop = Math.max(55, statusTop);
+            int rwrRight = MCH_RenderRWR.legacyRwrRightEdge(ac, mc.thePlayer, resolution, visibleStatusTop, statusBottom);
+            int mortarRight = MCH_RenderMortarRadar.rightEdge(ac, mc.thePlayer, resolution, visibleStatusTop, statusBottom);
+            statusX = Math.max(rwrRight, mortarRight) + MARGIN;
         }
         for (int i = countermeasureCount; i < systemCount; i++) {
             int y = statusTop + (i - countermeasureCount) * ROW;
@@ -898,7 +924,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 gaugeLabels("GEAR", gear >= 0.99F ? "DOWN" : gear <= 0.01F ? "UP" : "MOV",
                     MARGIN + (hasFuel ? 58 : 29));
             }
-            if (hasTurret) centered("TURRET", TURRET_X, gaugesTop() - 10, GREEN);
             if (!flightHud) text(instruments, MARGIN, gaugesTop() - 21, GREEN);
         } else if (!stationary) {
             text(instruments, MARGIN + 4, instrumentTop() + 3, GREEN);
@@ -909,8 +934,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         int x = barLeft();
         for (int i = 0; i < slotCount; i++, x += slotWidth) {
             boolean selected = weaponSlots[i] == active;
-            String binding = mc.gameSettings.keyBindsHotbar[i].getKeyCode() == i + 2
-                ? slotNumbers[i] : MCH_KeyName.getDescOrName(mc.gameSettings.keyBindsHotbar[i].getKeyCode());
+            int hotbarIndex = slotKeyIndices[i];
+            int keyCode = mc.gameSettings.keyBindsHotbar[hotbarIndex].getKeyCode();
+            String binding = keyCode == hotbarIndex + 2
+                ? slotNumbers[hotbarIndex] : MCH_KeyName.getDescOrName(keyCode);
             text(mc.fontRenderer.trimStringToWidth(binding, slotWidth - 5), x + 3, height - 25, selected ? GREEN : GREEN);
             centered(slotAmmo[i], x + (slotWidth - 2) / 2, height - 16, GREEN);
         }
@@ -1139,14 +1166,16 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private int gaugesTop() {
-        return height - (barLeft() < gaugeHealthX() + 29 ? 92 : 71);
+        return height - (barLeft() < gaugeHealthX() + healthAndTurretWidth() ? 92 : 71);
     }
 
     private int gaugeHealthX() {
         if (stationary) return MARGIN;
-        int gaugeEnd = MARGIN + 29 * (1 + (hasFuel ? 1 : 0) + (flying && hasGear ? 1 : 0));
-        if (hasTurret) gaugeEnd = Math.max(gaugeEnd, TURRET_X + 22);
-        return gaugeEnd;
+        return MARGIN + 29 * (1 + (hasFuel ? 1 : 0) + (flying && hasGear ? 1 : 0));
+    }
+
+    private int healthAndTurretWidth() {
+        return hasTurret ? TURRET_OFFSET_FROM_HEALTH + TURRET_AIM_LENGTH + 5 : 29;
     }
 
     private int healthX(MCH_EntityAircraft ac) {
@@ -1157,8 +1186,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         return flying || stationary || ac instanceof MCH_EntityTank ? gaugesTop() : instrumentTop() - 8;
     }
 
-    private void drawTurretOrientation(MCH_EntityAircraft tank, float y) {
-        float x = TURRET_X;
+    private void drawTurretOrientation(MCH_EntityAircraft tank, float x, float y) {
         int hullColor = 0xff679467;
         line(x - 9, y + 13, x + 9, y + 13, hullColor);
         line(x - 9, y + 13, x - 9, y - 7, hullColor);
@@ -1170,7 +1198,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         float yaw = (float) Math.toRadians(MCH_RenderAircraft.getTurretRenderYaw(tank, smoothCamPartialTicks));
         float right = MathHelper.sin(yaw);
         float up = -MathHelper.cos(yaw);
-        line(x + right * 4, y + up * 4, x + right * 18, y + up * 18, GREEN);
+        line(x + right * 4, y + up * 4, x + right * TURRET_AIM_LENGTH, y + up * TURRET_AIM_LENGTH, GREEN);
     }
 
     private float gearExtension(MCH_EntityAircraft ac) {
@@ -1236,7 +1264,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private int instrumentTop() {
-        return barLeft() < MARGIN + 159 ? height - 86 : height - 42;
+        return barLeft() < MARGIN + 130 + healthAndTurretWidth() ? height - 86 : height - 42;
     }
 
     private int barLeft() {

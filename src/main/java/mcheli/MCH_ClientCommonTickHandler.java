@@ -208,6 +208,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onVehicleKeyInput(InputEvent.KeyInputEvent event) {
+        // Forge fires this after Minecraft advances the perspective for the bound key.
+        if (mc.gameSettings.thirdPersonView == 2 && MCH_VehicleControls.occupied(mc) != null) {
+            mc.gameSettings.thirdPersonView = 0;
+        }
         MCH_VehicleControls.updateMount(mc);
         MCH_VehicleControls.handleSeatCycleKey(mc);
         MCH_VehicleControls.suppressVanilla(mc);
@@ -608,17 +612,24 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
         Entity mount = player.ridingEntity;
         int perspective = minecraft.gameSettings.thirdPersonView;
+        MCH_3rdCamera chase = camera instanceof MCH_3rdCamera ? (MCH_3rdCamera) camera : null;
+        boolean sameRide = chase != null && !chase.isDead && chase.entity == aircraft
+            && cameraWorld == world && cameraPlayer == player && cameraMount == mount;
         if (perspective == 0) {
-            teardownThirdPersonCamera("first_person");
             EntityLivingBase view = minecraft.renderViewEntity;
-            if ((MCH_VehicleControls.isFlyingVehicle(aircraft) || aircraft.hasGroundTurret() || usesTruckCamera(aircraft))
-                && (view == player || view instanceof MCH_ViewEntityDummy)) {
-                cockpitAircraft = aircraft;
-                cockpitMount = mount;
-                cockpitView = view;
-            } else {
-                clearCockpitView();
+            if (view != player && !(view instanceof MCH_ViewEntityDummy)) {
+                view = sameRide ? chase.getCockpitView() : player;
             }
+            if (view == null || view.isDead || view.worldObj != world) view = player;
+            if (sameRide && !aircraft.isMissileCameraMode(player) && chase.returnToCockpit(view)) {
+                minecraft.renderViewEntity = chase;
+                return;
+            }
+            teardownThirdPersonCamera("first_person");
+            minecraft.renderViewEntity = view;
+            cockpitAircraft = aircraft;
+            cockpitMount = mount;
+            cockpitView = view;
             return;
         }
 
@@ -636,9 +647,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             aircraft = (MCH_EntityAircraft)resolved;
         }
 
-        boolean replaced = !(camera instanceof MCH_3rdCamera) || camera.isDead
-            || ((MCH_3rdCamera)camera).entity != aircraft || cameraWorld != world
-            || cameraPlayer != player || cameraMount != mount;
+        boolean replaced = !sameRide || chase.entity != aircraft || chase.isReturningToCockpit();
         if (replaced) {
             EntityLivingBase entryView = perspective == 1 && cockpitAircraft == aircraft && cockpitMount == mount
                 && cockpitView != null && !cockpitView.isDead && cockpitView.worldObj == world ? cockpitView : null;
@@ -901,11 +910,19 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         return MathHelper.clamp_float(tickDelta, 0.0F, 1.0F);
     }
 
+    private void endThirdPersonRenderFrame() {
+        if (camera instanceof MCH_3rdCamera) {
+            MCH_3rdCamera chase = (MCH_3rdCamera) camera;
+            chase.endRenderFrame();
+            if (chase.isReturningToCockpit() && mc.renderViewEntity == chase) {
+                mc.renderViewEntity = chase.getCockpitView();
+            }
+        }
+    }
+
     public void onRenderTickPre(float partialTicks) {
         if (super.mc != null) W_TextureUtil.uploadReady(super.mc);
-        if (camera instanceof MCH_3rdCamera) {
-            ((MCH_3rdCamera) camera).endRenderFrame();
-        }
+        endThirdPersonRenderFrame();
         MCH_RenderAircraft.beginRenderFrame();
         restoreRenderMouse();
         restoreRiderRenderPositions("next_render_start");
@@ -1713,9 +1730,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
     public void onRenderTickPost(float partialTicks) {
         endTvView();
-        if (camera instanceof MCH_3rdCamera) {
-            ((MCH_3rdCamera) camera).endRenderFrame();
-        }
+        endThirdPersonRenderFrame();
         restoreRenderMouse();
         // Generic vehicles intentionally use vanilla mouse-look instead of the aircraft mouse handler.
         // RenderTick START snapshots pre-input rotation, so keep the vanilla rotation applied later in the frame.
