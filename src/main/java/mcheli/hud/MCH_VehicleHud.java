@@ -873,7 +873,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
         }
         int statusX = MARGIN;
-        if (countermeasureCount < systemCount && ac.getAcInfo().hasRWR) {
+        if (countermeasureCount < systemCount && (ac.getAcInfo().hasRWR || stationary && ac.getAcInfo().enableRadar)) {
             ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
             int rwrRight = MCH_RenderRWR.legacyRwrRightEdge(ac, mc.thePlayer, resolution,
                 Math.max(55, statusTop), statusBottom);
