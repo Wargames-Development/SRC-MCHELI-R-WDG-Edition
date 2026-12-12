@@ -526,7 +526,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
     }
 
     private void syncTVMissileGuidance(EntityPlayer player, MCH_EntityAircraft ac) {
-        if (player == null || ac == null) {
+        if (player == null || ac == null || this.mc.gameSettings.thirdPersonView != 0 || !ac.isMissileCameraMode(player)) {
             return;
         }
         MCH_EntityTvMissile missile = ac.getTVMissile();
@@ -543,8 +543,9 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
     }
 
     private boolean isPureHeatSeeker(MCH_WeaponInfo info) {
-        return info != null && "aamissile".equalsIgnoreCase(info.type) && info.isHeatSeekerMissile
-            && !info.activeRadar && !info.passiveRadar && !info.semiActiveRadar && !info.antiRadiationMissile;
+        return info != null && (info.isInfraredGroundSeeker()
+            || ("aamissile".equalsIgnoreCase(info.type) && info.isHeatSeekerMissile
+                && !info.activeRadar && !info.passiveRadar && !info.semiActiveRadar && !info.antiRadiationMissile));
     }
 
     private void updateAheadPreSolve(EntityPlayer player, MCH_EntityAircraft ac) {

@@ -12,7 +12,7 @@ public class MCH_PacketSeatPlayerControl extends MCH_Packet {
     public byte switchSeat = 0;
     public boolean parachuting;
     public int requestedSeat = -1;
-    public static final int NUMBERED_SEATS = 9;
+    public static final int NUMBERED_SEATS = 10;
 
 
     public int getMessageID() {

@@ -33,6 +33,7 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
         super.interval = 5;
         super.numMode = 2;
         super.guidanceSystem.canLockOnGround = true;
+        super.guidanceSystem.groundVehicleOnly = wi.isInfraredGroundSeeker();
         super.guidanceSystem.ridableOnly = wi.ridableOnly;
     }
 
@@ -203,8 +204,9 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
             } else if (isArmNarrowBandMode()) {
                 // A server snapshot can represent an emitter beyond client entity range.
                 result = super.optionParameter1 > 0;
-            } else if ("atmissile".equals(getInfo().type) && getInfo().isHeatSeekerMissile && !getInfo().activeRadar && !getInfo().passiveRadar && !getInfo().semiActiveRadar && !getInfo().antiRadiationMissile && super.optionParameter1 > 0) {
-                result = true;
+            } else if (getInfo().isInfraredGroundSeeker()) {
+                result = super.optionParameter1 > 0;
+                super.optionParameter2 = (super.optionParameter2 & ~0xff) | this.getCurrentMode();
             } else if (super.guidanceSystem.lock(prm.user) && super.guidanceSystem.lastLockEntity != null) {
                 result = true;
                 super.optionParameter1 = W_Entity.getEntityId(super.guidanceSystem.lastLockEntity);
@@ -224,6 +226,8 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
             || target == prm.entity || target == prm.user || !super.guidanceSystem.canLockEntity(target)) {
             return false;
         }
+        if (getInfo().isInfraredGroundSeeker() && prm.user instanceof EntityPlayer
+            && !hasValidGroundSeekerCue(prm, target)) return false;
         if (!getInfo().antiRadiationMissile && target instanceof MCH_EntityAircraft
             && (getInfo().isRadarMissile || getInfo().activeRadar || getInfo().passiveRadar || getInfo().semiActiveRadar)
             && ((MCH_EntityAircraft)target).isECMJammerUsing()) {
@@ -252,6 +256,41 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
             }
         }
         return prm.entity.getDistanceSqToEntity(target) <= maxRange * maxRange;
+    }
+
+    private boolean hasValidGroundSeekerCue(MCH_WeaponParam prm, Entity target) {
+        if ((prm.option2 & OPTION_FLAG_DATALINK) != 0) {
+            return getInfo().enableDataLink && prm.entity instanceof MCH_EntityAircraft
+                && prm.entity.getDistanceSqToEntity(target) <= 350.0D * 350.0D
+                && MCH_MOD.rwrThreatManager != null
+                && MCH_MOD.rwrThreatManager.isEmitterTrackingTarget(prm.entity.getEntityId(), target.getEntityId(),
+                    MCH_MOD.rwrThreatManager.getCurrentTick());
+        }
+        Entity user = prm.user;
+        return !getInfo().onlyDataLink
+            && user.getDistanceSqToEntity(target) <= (double) getInfo().maxLockOnRange * getInfo().maxLockOnRange
+            && MCH_WeaponGuidanceSystem.inLockAngle(user, user.rotationYaw, user.rotationPitch, target, getInfo().maxLockOnAngle)
+            && MCH_WeaponGuidanceSystem.inLockCone(prm.entity, groundLaunchYaw(prm), groundLaunchPitch(prm), target,
+                (float) getInfo().getEffectiveMaxDegreeOfMissile(0))
+            && MCH_WeaponGuidanceSystem.hasLockLineOfSight(user, target);
+    }
+
+    private float groundLaunchYaw(MCH_WeaponParam prm) {
+        return (getInfo().enableOffAxis ? prm.user.rotationYaw : prm.entity.rotationYaw) + this.fixRotationYaw;
+    }
+
+    private float groundLaunchPitch(MCH_WeaponParam prm) {
+        return (getInfo().enableOffAxis ? prm.user.rotationPitch : prm.entity.rotationPitch) + this.fixRotationPitch;
+    }
+
+    public Entity getClientGroundSeekerTarget() {
+        if (!worldObj.isRemote || !getInfo().isInfraredGroundSeeker()) return null;
+        return this.guidanceSystem.getLockCount() > 0 ? this.guidanceSystem.getLockingEntity()
+            : this.optionParameter1 > 0 ? worldObj.getEntityByID(this.optionParameter1) : null;
+    }
+
+    public boolean isClientGroundSeekerLocked() {
+        return worldObj.isRemote && getInfo().isInfraredGroundSeeker() && this.optionParameter1 > 0;
     }
 
     private boolean requiresBvrRadarTrack(MCH_WeaponParam prm) {
@@ -495,7 +534,7 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
         if (!(prm.entity instanceof MCH_EntityAircraft) || prm.user == null || !super.worldObj.isRemote) {
             return false;
         }
-        if (!"atmissile".equals(getInfo().type) || !getInfo().isHeatSeekerMissile || getInfo().activeRadar || getInfo().passiveRadar || getInfo().semiActiveRadar || getInfo().antiRadiationMissile) {
+        if (!getInfo().isInfraredGroundSeeker()) {
             return false;
         }
         super.optionParameter2 &= ~(OPTION_FLAG_DATALINK | OPTION_FLAG_DATALINK_TWS_SELECTED_ONLY);
@@ -605,17 +644,18 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
             if (updateRadarTargetFromRadar(prm)) {
                 return false;
             }
-            // IR data link: skip manual seeker lock, use radar tracking target directly
-            if ("atmissile".equals(getInfo().type) && getInfo().isHeatSeekerMissile && !getInfo().activeRadar && !getInfo().passiveRadar && !getInfo().semiActiveRadar && !getInfo().antiRadiationMissile
-                && prm.entity instanceof MCH_EntityAircraft) {
-                MCH_EntityAircraft ac = (MCH_EntityAircraft)prm.entity;
-                int trackingId = MCH_RenderRWR.getRadarTrackingTargetId(ac);
-                if (trackingId > 0) {
-                    Entity target = prm.user.worldObj.getEntityByID(trackingId);
-                    for (MCH_EntityBaseBullet bullet : getShootBullets(worldObj, prm.user, getInfo().maxLockOnRange)) {
-                        bullet.clientSetTargetEntity(target);
-                    }
-                    super.optionParameter1 = trackingId;
+            if (getInfo().isInfraredGroundSeeker() && prm.user != null) {
+                if (prm.entity instanceof MCH_EntityAircraft && getInfo().enableDataLink
+                    && (getInfo().onlyDataLink || ((MCH_EntityAircraft) prm.entity).getCurrentWeapon(prm.user).isDataLinkMode())) {
+                    this.guidanceSystem.clearLock();
+                    int trackingId = MCH_RenderRWR.getRadarTrackingTargetId((MCH_EntityAircraft) prm.entity);
+                    Entity target = trackingId > 0 ? worldObj.getEntityByID(trackingId) : null;
+                    this.optionParameter1 = this.guidanceSystem.canLockEntity(target) ? trackingId : 0;
+                } else {
+                    Entity user = prm.user;
+                    boolean locked = this.guidanceSystem.lock(user, user, user.rotationYaw, user.rotationPitch,
+                        prm.entity, groundLaunchYaw(prm), groundLaunchPitch(prm), (float) getInfo().getEffectiveMaxDegreeOfMissile(0));
+                    this.optionParameter1 = locked ? W_Entity.getEntityId(this.guidanceSystem.lastLockEntity) : 0;
                 }
                 return false;
             }
@@ -642,6 +682,11 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
     @Override
     public void onUnlock(MCH_WeaponParam prm) {
         if (worldObj.isRemote) {
+            if (getInfo().isInfraredGroundSeeker()) {
+                this.guidanceSystem.clearLock();
+                this.optionParameter1 = 0;
+                return;
+            }
             if (requiresBvrRadarTrack(prm)) {
                 super.guidanceSystem.clearLock();
                 if (!updateRadarTargetFromRadar(prm)) {

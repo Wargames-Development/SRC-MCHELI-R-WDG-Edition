@@ -277,6 +277,8 @@ public class MCH_AircraftPacketHandler {
             }
 
             tvMissile.shootingEntity = shooter;
+            tvMissile.shootingAircraft = ac;
+            tvMissile.setTVMissile(true);
             ac.setTVMissile(tvMissile);
         }
 
@@ -333,11 +335,11 @@ public class MCH_AircraftPacketHandler {
                     }
 
                     if (pc1.switchSeat == 1) {
-                        ac.switchNextSeat(player);
+                        ac.cyclePlayerSeat(player, 1);
                     }
 
                     if (pc1.switchSeat == 2) {
-                        ac.switchPrevSeat(player);
+                        ac.cyclePlayerSeat(player, -1);
                     }
                 } else if (pc1.parachuting) {
                     ac.unmount(player);

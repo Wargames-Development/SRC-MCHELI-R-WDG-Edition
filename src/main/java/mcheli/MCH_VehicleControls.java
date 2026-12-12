@@ -112,13 +112,8 @@ public final class MCH_VehicleControls {
             if (!keys.keyBindsHotbar[slot].isPressed()) continue;
             clearPresses(keys.keyBindsHotbar[slot]);
             if (selectSeat) {
-                int currentSeat = current.getSeatIdByEntity(mc.thePlayer);
-                if (currentSeat >= 0 && slot != currentSeat && current.getAcInfo() != null
-                    && slot < current.getAcInfo().getNumSeat()) {
-                    MCH_PacketSeatPlayerControl packet = new MCH_PacketSeatPlayerControl();
-                    packet.requestedSeat = slot;
-                    W_Network.sendToServer(packet);
-                }
+                int key = keys.keyBindsHotbar[slot].getKeyCode();
+                if (slot < 8 && key != Keyboard.KEY_9 && key != Keyboard.KEY_0) requestSeat(current, mc.thePlayer, slot);
             } else {
                 requestedSlot = slot;
             }
@@ -130,6 +125,26 @@ public final class MCH_VehicleControls {
         clearPresses(keys.keyBindUseItem);
         KeyBinding.setKeyBindState(keys.keyBindAttack.getKeyCode(), false);
         KeyBinding.setKeyBindState(keys.keyBindUseItem.getKeyCode(), false);
+    }
+
+    static void handleSeatCycleKey(Minecraft mc) {
+        int key = Keyboard.getEventKey();
+        if (mc.currentScreen != null || (key != Keyboard.KEY_9 && key != Keyboard.KEY_0)
+            || !Keyboard.getEventKeyState() || Keyboard.isRepeatEvent() || !isVehicleModifierHeld()) return;
+        MCH_EntityAircraft current = occupied(mc);
+        if (current == null || current.getSeatIdByEntity(mc.thePlayer) < 0 || current.getAcInfo() == null
+            || current.getAcInfo().getNumSeat() < 2) return;
+        MCH_PacketSeatPlayerControl packet = new MCH_PacketSeatPlayerControl();
+        packet.switchSeat = (byte) (key == Keyboard.KEY_9 ? 2 : 1);
+        W_Network.sendToServer(packet);
+    }
+
+    private static void requestSeat(MCH_EntityAircraft current, EntityPlayer player, int slot) {
+        int currentSeat = current.getSeatIdByEntity(player);
+        if (currentSeat < 0 || slot == currentSeat || current.getAcInfo() == null || slot >= current.getAcInfo().getNumSeat()) return;
+        MCH_PacketSeatPlayerControl packet = new MCH_PacketSeatPlayerControl();
+        packet.requestedSeat = slot;
+        W_Network.sendToServer(packet);
     }
 
     private static void clearPresses(KeyBinding key) {
@@ -306,7 +321,8 @@ public final class MCH_VehicleControls {
             chaseDistance = approach(chaseDistance, targetChaseDistance, seconds, CHASE_RESPONSE);
             W_Reflection.setThirdPersonDistance(chaseDistance);
         }
-        float targetZoom = focused && !thirdPerson && zoomEnabled ? selectedZoom : 1.0F;
+        float targetZoom = focused && !thirdPerson && zoomEnabled && !aircraft.isMissileCameraMode(mc.thePlayer)
+            ? selectedZoom : 1.0F;
         float zoom = thirdPerson ? 1.0F : approach(lastOpticalZoom, targetZoom, seconds, ZOOM_RESPONSE);
         if (aircraft.camera.getCameraZoom() != zoom) aircraft.camera.setCameraZoom(zoom);
         if (zoom != 1.0F || lastOpticalZoom != zoom) W_Reflection.setCameraZoom(zoom);

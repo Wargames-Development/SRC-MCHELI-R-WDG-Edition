@@ -68,6 +68,7 @@ final class MCH_GunnerBlockLock {
 
         Vec3 eye = view.getPosition(partialTicks).addVector(0, 1.62F - view.yOffset, 0);
         World world = currentPlayer.worldObj;
+        boolean helicopter = currentAircraft instanceof MCH_EntityHeli;
         MCH_AircraftInfo.Weapon gun = currentAircraft.getGunnerAimGunMount(currentPlayer);
         if (gun != null) {
             view.rotationPitch = limitGunPitch(currentAircraft, currentPlayer, gun, view.rotationPitch);
@@ -89,12 +90,26 @@ final class MCH_GunnerBlockLock {
             awaitingAim = true;
         }
         if (point == null) {
-            AimRay aim = aimToTrace(eye, view.getLook(partialTicks), mouseMoving);
+            // Manual helicopter aim is already sampled per render frame. Trace from the
+            // current optic when the mouse stops so aircraft motion can't shift the lock.
+            Vec3 direction = view.getLook(helicopter ? 1.0F : partialTicks);
+            AimRay aim = aimToTrace(eye, direction, mouseMoving);
+            if (helicopter && aim != null) aim = new AimRay(eye, direction);
             if (aim != null) acquire(world, aim);
             if (pendingAim != null) updateDhAim(world, System.nanoTime());
         }
         followingVehicle = follow;
-        if (point == null) return;
+        if (point == null) {
+            if (helicopter) {
+                view.prevRotationYaw = view.rotationYaw;
+                view.prevRotationPitch = view.rotationPitch;
+                yaw = view.rotationYaw;
+                pitch = view.rotationPitch;
+                hasAim = !mouseMoving;
+                lastAimFrame = System.nanoTime();
+            }
+            return;
+        }
         if (!follow && (eye.squareDistanceTo(point) > TRACE_RANGE * TRACE_RANGE || lostLiveBlock(world))) {
             clearTarget();
             return;
@@ -108,11 +123,11 @@ final class MCH_GunnerBlockLock {
         double dx = point.xCoord - eye.xCoord;
         double dy = point.yCoord - eye.yCoord;
         double dz = point.zCoord - eye.zCoord;
-        yaw = follow || hasAim && currentAircraft instanceof MCH_EntityHeli
+        yaw = follow || hasAim && helicopter
             ? stabilizedYaw(dx, dy, dz, previousYaw, hasAim ? dt : 0.0D, follow)
             : yawTo(dx, dz, previousYaw);
         float targetPitch = pitchTo(dx, dy, dz);
-        pitch = follow ? smoothAngle(previousPitch, targetPitch, hasAim ? dt : 0.0D) : targetPitch;
+        pitch = follow || (hasAim && helicopter) ? smoothAngle(previousPitch, targetPitch, hasAim ? dt : 0.0D) : targetPitch;
         if (gun != null) pitch = limitGunPitch(currentAircraft, currentPlayer, gun, pitch);
         hasAim = true;
         // The camera position already uses the aircraft's interpolated render position.

@@ -320,22 +320,46 @@ public abstract class MCH_WeaponBase {
             acceleration += Math.sqrt(ac.motionX * ac.motionX + ac.motionY * ac.motionY + ac.motionZ * ac.motionZ);
         }
         double speed = acceleration < 4.0D ? acceleration : 4.0D;
-        if (speed <= 1.0E-7D) {
+        boolean bomb = "bomb".equalsIgnoreCase(this.weaponInfo.type);
+        if (bomb ? prm.entity == null : speed <= 1.0E-7D) {
             return null;
         }
         double accelerationFactor = 1.0D;
         if (this.weaponInfo.type != null && this.weaponInfo.type.equalsIgnoreCase("rocket") && acceleration > 4.0D) {
             accelerationFactor = acceleration / 4.0D;
         }
-        double motionX = v.xCoord * speed / s;
-        double motionY = v.yCoord * speed / s;
-        double motionZ = v.zCoord * speed / s;
+        // A released bomb inherits aircraft motion instead of launching along the sight.
+        double motionX = bomb ? prm.entity.motionX : v.xCoord * speed / s;
+        double motionY = bomb ? prm.entity.motionY : v.yCoord * speed / s;
+        double motionZ = bomb ? prm.entity.motionZ : v.zCoord * speed / s;
         double posX = prm.posX;
         double posY = prm.posY;
         double posZ = prm.posZ;
         Vec3 from = Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
         Vec3 to = Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
         for (int i = 0; i < 240; ++i) {
+            if (bomb && i > 0) {
+                motionX *= 0.999D;
+                motionZ *= 0.999D;
+            }
+            // Bomb physics updates velocity before the first movement. Preserve the existing rocket sampling order.
+            if (bomb || i > 0) {
+                int speedTick = bomb ? i + 1 : i - 1;
+                double currentSpeed = Math.sqrt(motionX * motionX + motionY * motionY + motionZ * motionZ);
+                if (currentSpeed > 1.0E-7D) {
+                    double dirX = motionX / currentSpeed;
+                    double dirY = motionY / currentSpeed;
+                    double dirZ = motionZ / currentSpeed;
+                    if (speedTick > this.weaponInfo.speedFactorStartTick && speedTick < this.weaponInfo.speedFactorEndTick) {
+                        motionX += dirX * this.weaponInfo.speedFactor;
+                        motionY += dirY * this.weaponInfo.speedFactor;
+                        motionZ += dirZ * this.weaponInfo.speedFactor;
+                    }
+                    motionX -= dirX * this.weaponInfo.dragInAir;
+                    motionZ -= dirZ * this.weaponInfo.dragInAir;
+                }
+                motionY += this.weaponInfo.gravity;
+            }
             double nextX = posX + motionX * accelerationFactor;
             double nextY = posY + motionY * accelerationFactor;
             double nextZ = posZ + motionZ * accelerationFactor;
@@ -351,22 +375,6 @@ public abstract class MCH_WeaponBase {
                     return Vec3.createVectorHelper(mop.hitVec.xCoord, mop.hitVec.yCoord, mop.hitVec.zCoord);
                 }
                 return Vec3.createVectorHelper(mop.blockX + 0.5D, mop.blockY + 0.5D, mop.blockZ + 0.5D);
-            }
-            double currentSpeed = Math.sqrt(motionX * motionX + motionY * motionY + motionZ * motionZ);
-            if (currentSpeed > 1.0E-7D) {
-                double dirX = motionX / currentSpeed;
-                double dirY = motionY / currentSpeed;
-                double dirZ = motionZ / currentSpeed;
-                if (i > this.weaponInfo.speedFactorStartTick && i < this.weaponInfo.speedFactorEndTick) {
-                    motionX += dirX * this.weaponInfo.speedFactor;
-                    motionY += dirY * this.weaponInfo.speedFactor;
-                    motionZ += dirZ * this.weaponInfo.speedFactor;
-                }
-                motionY += this.weaponInfo.gravity;
-                motionX -= dirX * this.weaponInfo.dragInAir;
-                motionZ -= dirZ * this.weaponInfo.dragInAir;
-            } else {
-                motionY += this.weaponInfo.gravity;
             }
             posX = nextX;
             posY = nextY;

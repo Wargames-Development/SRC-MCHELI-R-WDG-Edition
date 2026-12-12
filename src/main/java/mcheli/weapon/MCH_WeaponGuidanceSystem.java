@@ -29,6 +29,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
     protected Entity user;
     private Entity targetEntity;
     public boolean playDefaultLockSounds = true;
+    boolean groundVehicleOnly;
 
 
     public MCH_WeaponGuidanceSystem() {
@@ -92,6 +93,14 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
     private static double getLockOriginY(Entity entity) {
         // A handheld seeker's sight starts at the player's eyes, not their feet.
         return entity.posY + (entity instanceof EntityPlayer ? entity.getEyeHeight() : 0.0F);
+    }
+
+    static boolean hasLockLineOfSight(Entity origin, Entity target) {
+        World world = origin.worldObj;
+        Vec3 from = W_WorldFunc.getWorldVec3(world, origin.posX, getLockOriginY(origin), origin.posZ);
+        Vec3 to = W_WorldFunc.getWorldVec3(world, target.posX, target.posY + target.height * 0.5D, target.posZ);
+        MovingObjectPosition hit = W_WorldFunc.clip(world, from, to, false, true, false);
+        return hit == null || W_MovingObjectPosition.isHitTypeEntity(hit);
     }
 
     public static boolean inLockCone(Entity origin, float yaw, float pitch, Entity target, float angle) {
@@ -225,10 +234,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
                             && inLockAngle(cueOrigin, cueYaw, cuePitch, currentEntity, angle)
                             && inConstraintAngle(constraintOrigin, constraintYaw, constraintPitch, currentEntity, constraintAngle)) {
                             // 检测目标是否可见
-                            Vec3 v1 = W_WorldFunc.getWorldVec3(this.worldObj, cueOrigin.posX, getLockOriginY(cueOrigin), cueOrigin.posZ);
-                            Vec3 v2 = W_WorldFunc.getWorldVec3(this.worldObj, currentEntity.posX, currentEntity.posY + (double) (currentEntity.height / 2.0F), currentEntity.posZ);
-                            MovingObjectPosition m = W_WorldFunc.clip(this.worldObj, v1, v2, false, true, false);
-                            if (m == null || W_MovingObjectPosition.isHitTypeEntity(m)) {
+                            if (hasLockLineOfSight(cueOrigin, currentEntity)) {
                                 potentialTarget = currentEntity;  // 设置锁定目标
                                 dist = distance;
                             }
@@ -243,7 +249,8 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
             } else if (this.targetEntity != null && !this.targetEntity.isDead) {  // 如果已经有目标并且目标未死亡
                 // Re-validate the current target every tick so stale locks on now-forbidden
                 // entity types (especially individual players) are dropped immediately.
-                boolean canLockTarget = this.canLockEntity(this.targetEntity);
+                boolean canLockTarget = this.canLockEntity(this.targetEntity)
+                    && (!this.groundVehicleOnly || hasLockLineOfSight(cueOrigin, this.targetEntity));
 
                 if (targetEntity instanceof MCH_EntityAircraft) {
                     if (isRadarMissile && ((MCH_EntityAircraft) targetEntity).chaffUseTime > 0) {
@@ -443,6 +450,13 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
             }
             // 获取实体的类名
             String className = entity.getClass().getName();
+            if (this.groundVehicleOnly) {
+                if (entity instanceof MCH_EntityAircraft) {
+                    if (!(entity instanceof MCH_EntityTank || entity instanceof MCH_EntityVehicle)
+                        || ((MCH_EntityAircraft) entity).isDestroyed()) return false;
+                } else if (!className.contains("EntityVehicle") && !className.contains("EntityMecha")
+                    && !className.contains("EntityAAGun")) return false;
+            }
 
             // HARM: only radiating ground vehicles/tanks are valid.
             if (this.antiRadiationMissile) {

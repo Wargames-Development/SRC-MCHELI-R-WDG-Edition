@@ -27,6 +27,7 @@ import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.weapon.*;
+import mcheli.hud.WeaponHudProfile;
 import mcheli.wgc.Integrations;
 import mcheli.wrapper.*;
 import net.minecraft.block.Block;
@@ -252,6 +253,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private double lastLandInDistance;
     private double lastCalcPredictedImpactPointCount;
     private Vec3 lastPredictedImpactPoint;
+    private MCH_WeaponBase lastImpactWeapon;
     private boolean switchSeat = false;
     public int jammingTick = 0;
     private long gunnerPilotMountTick = -1L;
@@ -4323,32 +4325,19 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
         }
 
-        if (this.isMissileCameraMode(player) && this.getTVMissile() != null
-            && W_Lib.isClientPlayer(this.getTVMissile().shootingEntity)) {
-            MCH_EntityTvMissile var14 = this.getTVMissile();
-            x = var14.prevPosX + (var14.posX - var14.prevPosX) * (double) tick;
-            y = var14.prevPosY + (var14.posY - var14.prevPosY) * (double) tick;
-            z = var14.prevPosZ + (var14.posZ - var14.prevPosZ) * (double) tick;
-            MCH_ViewEntityDummy.setCameraPosition(x, y, z);
-        } else {
-            MCH_AircraftInfo.CameraPosition var13 = this.getCameraPosInfo();
-            if (var13 != null && var13.pos != null) {
-                MCH_SeatInfo var12 = this.getSeatInfo(player);
-                Vec3 v;
-                boolean turretMounted = var12 != null && var12.rotSeat;
-                if (hasGroundTurret()) {
-                    v = this.getGroundCameraOffset(var13.pos, turretMounted, tick);
-                } else if (turretMounted) {
-                    v = this.calcOnTurretPos(var13.pos);
-                } else {
-                    v = MCH_Lib.RotVec3(var13.pos, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
-                }
-
-                MCH_ViewEntityDummy.setCameraPosition(x + v.xCoord, y + v.yCoord, z + v.zCoord);
-                if (var13.fixRot) {
-                    ;
-                }
+        MCH_AircraftInfo.CameraPosition cameraPosition = this.getCameraPosInfo();
+        if (cameraPosition != null && cameraPosition.pos != null) {
+            MCH_SeatInfo seat = this.getSeatInfo(player);
+            boolean turretMounted = seat != null && seat.rotSeat;
+            Vec3 offset;
+            if (hasGroundTurret()) {
+                offset = this.getGroundCameraOffset(cameraPosition.pos, turretMounted, tick);
+            } else if (turretMounted) {
+                offset = this.calcOnTurretPos(cameraPosition.pos);
+            } else {
+                offset = MCH_Lib.RotVec3(cameraPosition.pos, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
             }
+            MCH_ViewEntityDummy.setCameraPosition(x + offset.xCoord, y + offset.yCoord, z + offset.zCoord);
         }
 
     }
@@ -5577,6 +5566,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         onInteractFirst(player);
     }
 
+    void cyclePlayerSeat(EntityPlayer player, int direction) {
+        int current = getSeatIdByEntity(player);
+        if (current < 0 || getAcInfo() == null) return;
+        int seats = getAcInfo().getNumSeat();
+        for (int step = 1; step < seats; ++step) {
+            switchToSeat(player, Math.floorMod(current + direction * step, seats));
+            if (getSeatIdByEntity(player) != current) return;
+        }
+    }
+
     void switchToSeat(EntityPlayer player, int seatId) {
         int currentSeat = getSeatIdByEntity(player);
         if (worldObj.isRemote || !player.isEntityAlive() || isDead || isDestroyed()
@@ -5736,18 +5735,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public void updateCamera(double x, double y, double z) {
         if (super.worldObj.isRemote) {
-            if (this.getTVMissile() != null && this.isMissileCameraMode(this.TVmissile.shootingEntity)) {
-                this.camera.setPosition(this.TVmissile.posX, this.TVmissile.posY, this.TVmissile.posZ);
-                this.camera.setCameraZoom(1.0F);
-                this.TVmissile.isSpawnParticle = !this.isMissileCameraMode(this.TVmissile.shootingEntity);
-            } else {
-                this.setTVMissile((MCH_EntityTvMissile) null);
-                MCH_AircraftInfo.CameraPosition cpi = this.getCameraPosInfo();
-                Vec3 cp = cpi != null ? cpi.pos : Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
-                Vec3 v = MCH_Lib.RotVec3(cp, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
-                this.camera.setPosition(x + v.xCoord, y + v.yCoord, z + v.zCoord);
-            }
-
+            MCH_AircraftInfo.CameraPosition cpi = this.getCameraPosInfo();
+            Vec3 cp = cpi != null ? cpi.pos : Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
+            Vec3 v = MCH_Lib.RotVec3(cp, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
+            this.camera.setPosition(x + v.xCoord, y + v.yCoord, z + v.zCoord);
         }
     }
 
@@ -5983,17 +5974,20 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public Vec3 getPredictedImpactPoint(Entity user) {
-        if (this.lastCalcPredictedImpactPointCount != (double)this.getCountOnUpdate()) {
+        MCH_WeaponSet currentWs = user == null ? null : this.getCurrentWeapon(user);
+        MCH_WeaponBase weapon = currentWs == null ? null : currentWs.getCurrentWeapon();
+        if (this.lastCalcPredictedImpactPointCount != (double)this.getCountOnUpdate() || this.lastImpactWeapon != weapon) {
             this.lastCalcPredictedImpactPointCount = this.getCountOnUpdate();
+            this.lastImpactWeapon = weapon;
             this.lastPredictedImpactPoint = null;
             MCH_WeaponParam prm = new MCH_WeaponParam();
             prm.setPosition(super.posX, super.posY, super.posZ);
             prm.entity = this;
             prm.user = user;
             if (prm.user != null) {
-                MCH_WeaponSet currentWs = this.getCurrentWeapon(prm.user);
-                MCH_WeaponInfo info = currentWs == null ? null : currentWs.getInfo();
-                if (info != null && (info.ccip || "rocket".equalsIgnoreCase(info.type)) && isCCIPSupportedType(info.type)) {
+                MCH_WeaponInfo info = weapon == null ? null : weapon.getInfo();
+                if (WeaponHudProfile.usesUnguidedCcip(info)
+                    || (info != null && info.ccip && isCCIPSupportedType(info.type))) {
                     this.lastPredictedImpactPoint = currentWs.getPredictedImpactPoint(prm);
                 }
             }
@@ -6002,12 +5996,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     private boolean isCCIPSupportedType(String type) {
-        if (type == null) {
-            return false;
-        }
-        return type.equalsIgnoreCase("rocket")
-            || type.equalsIgnoreCase("atmissile")
-            || type.equalsIgnoreCase("tvmissile");
+        return "rocket".equalsIgnoreCase(type) || "atmissile".equalsIgnoreCase(type) || "tvmissile".equalsIgnoreCase(type);
     }
 
     public boolean useCurrentWeapon(Entity user) {
@@ -6217,8 +6206,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isMissileCameraMode(Entity entity) {
-        // TV missiles use SACLOS guidance, so the operator must retain the launcher's sight picture.
-        return false;
+        MCH_EntityTvMissile missile = this.getTVMissile();
+        return entity instanceof EntityPlayer && entity.isEntityAlive() && missile != null && missile.isPlayerControlledTv()
+            && missile.shootingEntity == entity && missile.shootingAircraft == this && !this.isDestroyed()
+            && this.getSeatIdByEntity(entity) >= 0;
     }
 
     public boolean isPilotReloading() {
@@ -6898,7 +6889,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public boolean isWeaponAvailableInMode(Entity entity, MCH_WeaponInfo weapon) {
         return !isAirToGroundGunnerMode(entity) || (weapon != null && !weapon.isGun() && !"aamissile".equalsIgnoreCase(weapon.type)
-            && (weapon.isGPSMissile || weapon.laserGuidance));
+            && (weapon.isGPSMissile || weapon.laserGuidance || weapon.isInfraredGroundSeeker()));
     }
 
     public boolean getIsGunnerMode(Entity entity) {

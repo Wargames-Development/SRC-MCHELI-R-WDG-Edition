@@ -2922,7 +2922,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
      * 近炸检测（使用插值计算）
      */
     private void onUpdateProximityFuse() {
-
+        if (this instanceof MCH_EntityTvMissile && ((MCH_EntityTvMissile) this).isPlayerControlledTv()) return;
         if (this.isRadarGuidanceJammed() || getInfo().proximityFuseTick < 0 || ticksExisted <= getInfo().proximityFuseTick) {
             return;
         }

@@ -14,6 +14,7 @@ import mcheli.tank.MCH_EntityTank;
 import mcheli.wrapper.W_Entity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
@@ -82,9 +83,6 @@ public class MCH_WeaponTvMissile extends MCH_WeaponBase {
                 }
             }
 
-            if (super.tick <= 2 && this.lastShotEntity instanceof MCH_EntityAircraft) {
-                ((MCH_EntityAircraft) this.lastShotEntity).setTVMissile(this.lastShotTvMissile);
-            }
         }
 
     }
@@ -119,21 +117,23 @@ public class MCH_WeaponTvMissile extends MCH_WeaponBase {
             pitch = MCH_Lib.RNG(pitch, -90.0F, 90.0F);
         }
         if(!worldObj.isRemote) {
-            double tX = -MathHelper.sin(yaw / 180.0F * 3.1415927F) * MathHelper.cos(pitch / 180.0F * 3.1415927F);
-            double tZ = MathHelper.cos(yaw / 180.0F * 3.1415927F) * MathHelper.cos(pitch / 180.0F * 3.1415927F);
-            double tY = -MathHelper.sin(pitch / 180.0F * 3.1415927F);
             // Runtime mode:
             // mode=0 -> TV guidance
             // mode=1 -> laser guidance when configured, otherwise fixed-mode manual TV guidance
             // Non-laser TV weapons in existing content packs commonly use FixMode=1.
             // Keep those on manual camera guidance; only mode 1 with LaserGuidance is laser-guided.
             this.isTVGuided = prm.option1 == 0 || !getInfo().laserGuidance;
+            if (this.isTVGuided && prm.entity instanceof MCH_EntityAircraft && prm.user instanceof EntityPlayer) {
+                pitch = MathHelper.clamp_float(pitch, 0.0F, 80.0F);
+            }
+            Vec3 direction = MCH_Lib._Rot2Vec3(yaw, pitch, 0.0F);
             float acr = super.acceleration;
             if (prm.option1 != 0) {
                 acr = (float) ((double) acr * 1.5D);
             }
 
-            MCH_EntityTvMissile e = new MCH_EntityTvMissile(super.worldObj, prm.posX, prm.posY, prm.posZ, tX, tY, tZ, yaw, pitch, (double) acr);
+            MCH_EntityTvMissile e = new MCH_EntityTvMissile(super.worldObj, prm.posX, prm.posY, prm.posZ,
+                direction.xCoord, direction.yCoord, direction.zCoord, yaw, pitch, acr);
             e.setInfoByName(super.name);
             e.setTVMissile(isTVGuided);
             e.setParameterFromWeapon(this, prm.entity, prm.user);
@@ -142,6 +142,9 @@ public class MCH_WeaponTvMissile extends MCH_WeaponBase {
             }
             this.lastShotEntity = prm.entity;
             this.lastShotTvMissile = e;
+            if (this.isTVGuided && prm.entity instanceof MCH_EntityAircraft) {
+                ((MCH_EntityAircraft) prm.entity).setTVMissile(e);
+            }
             this.playSound(prm.entity);
         } else {
             super.optionParameter2 = 0;

@@ -34,7 +34,7 @@ public class MCH_RenderCCIP {
     private static final Map<Integer, CcipRenderState> CCIP_RENDER_STATE = new HashMap<Integer, CcipRenderState>();
     private static final int ICON_SIZE_PX = 32;
 
-    public static Vec3 getRocketHudPoint(MCH_EntityAircraft ac, int weaponId, EntityPlayer player) {
+    public static Vec3 getHudImpactPoint(MCH_EntityAircraft ac, int weaponId, EntityPlayer player) {
         CcipRenderState state = CCIP_RENDER_STATE.get(ac.getEntityId());
         return state != null && state.weaponId == weaponId && state.lastSeenTick == player.ticksExisted
             ? Vec3.createVectorHelper(state.x, state.y + 0.2D, state.z) : null;
@@ -60,17 +60,17 @@ public class MCH_RenderCCIP {
             return;
         }
         MCH_WeaponSet currentWs = ac.getCurrentWeapon(player);
-        if (currentWs == null || currentWs.getInfo() == null || currentWs.getInfo().type == null || !isCCIPSupportedType(currentWs.getInfo().type)) {
+        if (currentWs == null || currentWs.getInfo() == null || currentWs.getInfo().type == null) {
             return;
         }
         MCH_WeaponInfo info = currentWs.getInfo();
         int view = mc.gameSettings.thirdPersonView;
-        boolean rocketHud = ac.getAcInfo() != null && !ac.isDestroyed()
+        boolean unguidedHud = ac.getAcInfo() != null && !ac.isDestroyed()
             && (view == 0 || view == 1 && MCH_Config.DisplayHUDThirdPerson.prmBool)
             && !(view == 0 && ac.isMissileCameraMode(player) && ac.getTVMissile() != null)
-            && WeaponHudProfile.isUnguidedRocket(info) && ac.isWeaponAvailableInMode(player, info)
-            && WeaponHudProfile.reticleFor(info, false) == WeaponHudProfile.ROCKET;
-        if (!rocketHud && (!info.ccip || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION)) return;
+            && WeaponHudProfile.usesUnguidedCcip(info) && ac.isWeaponAvailableInMode(player, info);
+        if (!unguidedHud && (!info.ccip || !isCCIPSupportedType(info.type)
+            || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION)) return;
         Vec3 impact = ac.getPredictedImpactPoint(player);
         if (impact == null) {
             CCIP_RENDER_STATE.remove(ac.getEntityId());
@@ -111,7 +111,7 @@ public class MCH_RenderCCIP {
                 }
             }
         }
-        if (rocketHud) return;
+        if (unguidedHud) return;
         boolean hasNearbyEntity = hasEntityAroundImpact(ac, player, impact, 3.0D);
         ResourceLocation ccipTexture = getCCIPTexture(info.ccipTexture);
         RenderManager rm = RenderManager.instance;

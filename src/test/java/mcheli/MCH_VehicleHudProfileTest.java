@@ -9,8 +9,28 @@ import mcheli.weapon.MCH_WeaponInfo;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class MCH_VehicleHudProfileTest {
+    @Test
+    public void infraredAtgmsUseTheSeekerHudAcrossVehicleProfiles() {
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("iratgm_mi28_kh39t");
+        weapon.type = "atmissile";
+        weapon.isHeatSeekerMissile = true;
+        assertTrue(weapon.isInfraredGroundSeeker());
+        assertEquals(WeaponHudProfile.INFRARED, WeaponHudProfile.fighterReticleFor(weapon));
+        assertEquals(WeaponHudProfile.INFRARED, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.HELICOPTER));
+        assertEquals(WeaponHudProfile.INFRARED, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.BRADLEY));
+
+        weapon.activeRadar = true;
+        assertFalse(weapon.isInfraredGroundSeeker());
+        assertEquals(WeaponHudProfile.RADAR, WeaponHudProfile.reticleFor(weapon, false));
+        weapon.activeRadar = false;
+        weapon.isHeatSeekerMissile = false;
+        assertEquals(WeaponHudProfile.HELICOPTER_GUIDED, WeaponHudProfile.reticleFor(weapon, false, VehicleHudProfile.HELICOPTER));
+    }
+
     @Test
     public void fighterDefinitionsGetTheModernProfileAndCanOverrideIt() {
         MCP_PlaneInfo f15 = new MCP_PlaneInfo("f15ex");
@@ -82,6 +102,24 @@ public class MCH_VehicleHudProfileTest {
 
         weapon.hudProfile = WeaponHudProfile.OPTIC;
         assertEquals(WeaponHudProfile.OPTIC, WeaponHudProfile.reticleFor(weapon, false));
+    }
+
+    @Test
+    public void sharedUnguidedCcipIgnoresLegacyHudOverridesAndExcludesGuidedWeapons() {
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("test");
+        weapon.hudProfile = WeaponHudProfile.OPTIC;
+        for (String type : new String[]{"rocket", "bomb"}) {
+            weapon.type = type;
+            assertTrue(WeaponHudProfile.usesUnguidedCcip(weapon));
+            weapon.isGPSMissile = true;
+            assertFalse(WeaponHudProfile.usesUnguidedCcip(weapon));
+            weapon.isGPSMissile = false;
+            weapon.laserGuidance = true;
+            assertFalse(WeaponHudProfile.usesUnguidedCcip(weapon));
+            weapon.laserGuidance = false;
+        }
+        weapon.destruct = true;
+        assertFalse(WeaponHudProfile.usesUnguidedCcip(weapon));
     }
 
     @Test

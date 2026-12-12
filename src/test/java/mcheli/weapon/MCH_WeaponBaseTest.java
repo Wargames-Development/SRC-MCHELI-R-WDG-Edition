@@ -7,6 +7,16 @@ import static org.junit.Assert.*;
 
 public class MCH_WeaponBaseTest {
     @Test
+    public void manualTvSteeringRespectsPerTickAndLaunchLimits() {
+        assertEquals(1.5F, MCH_EntityTvMissile.manualYaw(0.0F, 0.0F, 60.0F), 0.0F);
+        assertEquals(65.0F, MCH_EntityTvMissile.manualYaw(0.0F, 65.0F, 170.0F), 0.0F);
+        assertEquals(180.5F, MCH_EntityTvMissile.manualYaw(175.0F, 179.0F, -175.0F), 0.0F);
+        assertEquals(12.0F, MCH_EntityTvMissile.manualPitch(13.5F, -50.0F), 0.0F);
+        assertEquals(0.0F, MCH_EntityTvMissile.manualPitch(0.0F, -50.0F), 0.0F);
+        assertEquals(80.0F, MCH_EntityTvMissile.manualPitch(80.0F, 89.0F), 0.0F);
+    }
+
+    @Test
     public void gltdSupportWeaponAllowsMissingDefinition() {
         MCH_WeaponCAS weapon = new MCH_WeaponCAS(null,
                 Vec3.createVectorHelper(0.0D, 0.0D, 0.0D), 0.0F, 0.0F, "a10gau8", null);

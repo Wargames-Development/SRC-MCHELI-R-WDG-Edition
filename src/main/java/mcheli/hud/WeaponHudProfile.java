@@ -30,15 +30,23 @@ public enum WeaponHudProfile {
         if (weapon.laserGuidance || weapon.antiRadiationMissile) return AUTO;
         if (usesRadarCircle(weapon)) return RADAR;
         if (isUnguidedRocket(weapon)) return ROCKET;
-        if ("aamissile".equalsIgnoreCase(weapon.type) && weapon.isHeatSeekerMissile) return INFRARED;
+        if (weapon.isInfraredGroundSeeker() || ("aamissile".equalsIgnoreCase(weapon.type) && weapon.isHeatSeekerMissile)) return INFRARED;
         return AUTO;
     }
 
     public static boolean isUnguidedRocket(MCH_WeaponInfo weapon) {
         // The heat-seeker flag defaults to true and is only used by seeker weapons.
-        return weapon != null && "rocket".equalsIgnoreCase(weapon.type) && !weapon.isGPSMissile
-            && !weapon.laserGuidance && !weapon.antiRadiationMissile
-            && !weapon.activeRadar && !weapon.passiveRadar && !weapon.semiActiveRadar;
+        return "rocket".equalsIgnoreCase(weapon == null ? null : weapon.type) && isUnguided(weapon);
+    }
+
+    public static boolean usesUnguidedCcip(MCH_WeaponInfo weapon) {
+        return weapon != null && (isUnguidedRocket(weapon)
+            || ("bomb".equalsIgnoreCase(weapon.type) && !weapon.destruct && isUnguided(weapon)));
+    }
+
+    private static boolean isUnguided(MCH_WeaponInfo weapon) {
+        return !weapon.isGPSMissile && !weapon.laserGuidance && !weapon.antiRadiationMissile
+            && !usesRadarCircle(weapon);
     }
 
     public static WeaponHudProfile reticleFor(MCH_WeaponInfo weapon, boolean fighter) {
@@ -47,6 +55,7 @@ public enum WeaponHudProfile {
         if (weapon.hudProfile != AUTO) return weapon.hudProfile;
         if (weapon.isGPSMissile) return GPS;
         if (usesRadarCircle(weapon)) return RADAR;
+        if (weapon.isInfraredGroundSeeker()) return INFRARED;
         return isUnguidedRocket(weapon) ? ROCKET : AUTO;
     }
 

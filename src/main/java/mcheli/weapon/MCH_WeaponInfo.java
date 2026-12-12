@@ -1629,4 +1629,10 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
         return "machinegun1".equalsIgnoreCase(type) || "machinegun2".equalsIgnoreCase(type)
             || "railgun".equalsIgnoreCase(type);
     }
+
+    public boolean isInfraredGroundSeeker() {
+        return "atmissile".equalsIgnoreCase(this.type) && this.isHeatSeekerMissile
+            && !this.isRadarMissile && !this.activeRadar && !this.passiveRadar && !this.semiActiveRadar
+            && !this.antiRadiationMissile && !this.laserGuidance && !this.isGPSMissile;
+    }
 }

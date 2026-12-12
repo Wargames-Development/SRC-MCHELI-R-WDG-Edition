@@ -13,7 +13,7 @@ import static org.junit.Assert.assertFalse;
 public class MCH_PacketSeatPlayerControlTest {
     @Test
     public void numberedSeatsUseOnlyPreviouslyUnusedBits() {
-        for (int seat = 0; seat < 9; seat++) {
+        for (int seat = 0; seat < 10; seat++) {
             MCH_PacketSeatPlayerControl sent = new MCH_PacketSeatPlayerControl();
             sent.requestedSeat = seat;
             byte[] wire = encode(sent);
@@ -38,7 +38,7 @@ public class MCH_PacketSeatPlayerControlTest {
 
     @Test
     public void rejectsOutOfRangeAndMixedCommands() {
-        for (int command : new int[]{0xa0, 0xf0, 0x18, 0x21, 0x34}) {
+        for (int command : new int[]{0xb0, 0xf0, 0xa1, 0x18, 0x21, 0x34}) {
             MCH_PacketSeatPlayerControl packet = decode(new byte[]{(byte) command});
             assertEquals(-1, packet.requestedSeat);
             assertArrayEquals(new byte[]{0}, encode(packet));

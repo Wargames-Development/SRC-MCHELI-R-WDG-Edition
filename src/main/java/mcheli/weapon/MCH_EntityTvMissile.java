@@ -1,10 +1,13 @@
 package mcheli.weapon;
 
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.MCH_Lib;
 import mcheli.mob.MCH_EntityGunner;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 import java.util.List;
@@ -17,9 +20,11 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
     public boolean isSpawnParticle = true;
     public boolean isTVMissile;
     public boolean targeting = true;
-    private boolean hasTVGuidanceAngles;
-    private float tvGuidanceYaw;
-    private float tvGuidancePitch;
+    private static final float MANUAL_YAW_ARC = 65.0F;
+    private static final float MANUAL_TURN_PER_TICK = 1.5F;
+    private static final int MANUAL_COMMAND_TIMEOUT = 5;
+    private float launchYaw;
+    private volatile ManualAim manualAim;
 
     public MCH_EntityTvMissile(World par1World) {
         super(par1World);
@@ -27,6 +32,7 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
 
     public MCH_EntityTvMissile(World par1World, double posX, double posY, double posZ, double targetX, double targetY, double targetZ, float yaw, float pitch, double acceleration) {
         super(par1World, posX, posY, posZ, targetX, targetY, targetZ, yaw, pitch, acceleration);
+        this.launchYaw = yaw;
     }
 
     public void setMotion(double targetX, double targetY, double targetZ) {
@@ -41,10 +47,52 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
     }
 
     public void setTVGuidanceAngles(float yaw, float pitch) {
-        if (!super.worldObj.isRemote && this.isTVMissile) {
-            this.tvGuidanceYaw = MathHelper.wrapAngleTo180_float(yaw);
-            this.tvGuidancePitch = MathHelper.clamp_float(pitch, -89.9F, 89.9F);
-            this.hasTVGuidanceAngles = true;
+        if (!super.worldObj.isRemote && this.isTVMissile && this.targeting) {
+            this.manualAim = new ManualAim(yaw, pitch, this.ticksExisted);
+        }
+    }
+
+    public boolean isPlayerControlledTv() {
+        return this.isTVMissile && this.shootingEntity instanceof EntityPlayer
+            && this.shootingAircraft instanceof MCH_EntityAircraft;
+    }
+
+    static float manualYaw(float launch, float current, float requested) {
+        float target = launch + MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(requested - launch),
+            -MANUAL_YAW_ARC, MANUAL_YAW_ARC);
+        return current + MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(target - current),
+            -MANUAL_TURN_PER_TICK, MANUAL_TURN_PER_TICK);
+    }
+
+    static float manualPitch(float current, float requested) {
+        float target = MathHelper.clamp_float(requested, 0.0F, 80.0F);
+        return current + MathHelper.clamp_float(target - current, -MANUAL_TURN_PER_TICK, MANUAL_TURN_PER_TICK);
+    }
+
+    private void steerFromMissileView() {
+        ManualAim aim = this.manualAim;
+        if (aim == null || this.ticksExisted - aim.tick > MANUAL_COMMAND_TIMEOUT
+            || (getInfo().tickEndHoming > 0 && this.ticksExisted > getInfo().tickEndHoming)) return;
+        double horizontal = Math.hypot(this.motionX, this.motionZ);
+        double speed = Math.hypot(horizontal, this.motionY);
+        if (!(speed > 1.0E-6D)) return;
+        float yaw = manualYaw(this.launchYaw, (float) Math.toDegrees(Math.atan2(-this.motionX, this.motionZ)), aim.yaw);
+        float pitch = manualPitch((float) -Math.toDegrees(Math.atan2(this.motionY, horizontal)), aim.pitch);
+        Vec3 direction = MCH_Lib._Rot2Vec3(yaw, pitch, 0.0F);
+        this.motionX = direction.xCoord * speed;
+        this.motionY = direction.yCoord * speed;
+        this.motionZ = direction.zCoord * speed;
+        this.setRotation(yaw, pitch);
+    }
+
+    private static final class ManualAim {
+        final float yaw, pitch;
+        final int tick;
+
+        ManualAim(float yaw, float pitch, int tick) {
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.tick = tick;
         }
     }
 
@@ -81,19 +129,20 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
 
         if(!targeting) return;
 
-        // Mode split by runtime missile mode:
-        // - isTVMissile=true  -> SACLOS guidance (follow launcher line of sight)
-        // - isTVMissile=false -> laser guidance/terminal attack (GPS/laser point)
-        // Do not fall back to TV by weapon info flag here, otherwise fixed laser mode can be misrouted.
+        if (isPlayerControlledTv()) {
+            MCH_EntityAircraft ac = MCH_EntityAircraft.getAircraft_RiddenOrControl(e);
+            if (e.isEntityAlive() && ac == this.shootingAircraft && !ac.isDestroyed() && ac.getTVMissile() == this) {
+                steerFromMissileView();
+            }
+            return;
+        }
         boolean treatAsTvGuidance = e instanceof MCH_EntityGunner || this.isTVMissile;
         if (treatAsTvGuidance) {
             if (e != null && !e.isDead) {
                 MCH_EntityAircraft ac = MCH_EntityAircraft.getAircraft_RiddenOrControl(e);
                 if (ac != null) {
                     if (!isTVMissile || ac.getTVMissile() == this) {
-                        float yaw = this.hasTVGuidanceAngles ? this.tvGuidanceYaw : e.rotationYaw;
-                        float pitch = this.hasTVGuidanceAngles ? this.tvGuidancePitch : e.rotationPitch;
-                        this.guidanceToLauncherLineOfSight(e, yaw, pitch);
+                        this.guidanceToLauncherLineOfSight(e, e.rotationYaw, e.rotationPitch);
                     }
                 }
 

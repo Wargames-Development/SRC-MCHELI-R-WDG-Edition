@@ -125,6 +125,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     private static MCH_EntityAircraft cockpitAircraft;
     private static Entity cockpitMount;
     private static EntityLivingBase cockpitView;
+    private static EntityLivingBase beforeTvView;
+    private static MCH_ViewEntityDummy tvView;
+    private static Vec3 beforeTvPosition;
+    private static float beforeTvRoll;
     private static final Map<Entity, RenderPositionSnapshot> riderRenderPositionSnapshots =
         new IdentityHashMap<Entity, RenderPositionSnapshot>();
     private static double prevMouseDeltaX;
@@ -204,6 +208,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onVehicleKeyInput(InputEvent.KeyInputEvent event) {
         MCH_VehicleControls.updateMount(mc);
+        MCH_VehicleControls.handleSeatCycleKey(mc);
         MCH_VehicleControls.suppressVanilla(mc);
     }
 
@@ -605,7 +610,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if (perspective == 0) {
             teardownThirdPersonCamera("first_person");
             EntityLivingBase view = minecraft.renderViewEntity;
-            if ((aircraft instanceof MCP_EntityPlane || aircraft.hasGroundTurret())
+            if ((MCH_VehicleControls.isFlyingVehicle(aircraft) || aircraft.hasGroundTurret())
                 && (view == player || view instanceof MCH_ViewEntityDummy)) {
                 cockpitAircraft = aircraft;
                 cockpitMount = mount;
@@ -658,6 +663,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     }
 
     public static void cleanupClientState(String reason) {
+        endTvView();
         restoreRenderMouse();
         restoreRiderRenderPositions(reason);
         clearCockpitView();
@@ -979,6 +985,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     && isGunnerPointFollowView(controlledAircraft, var17)
                     ? getGunnerLaserPoint(controlledAircraft, var17, partialTicks) : null;
                 boolean flightControl = var19 instanceof MCP_EntityPlane || var19 instanceof MCH_EntityHeli;
+                boolean missileControl = mc.gameSettings.thirdPersonView == 0 && controlledAircraft != null
+                    && controlledAircraft.isMissileCameraMode(var17);
+                if (missileControl) var20 = false;
                 float controlTickDelta = partialTicks - prevTick;
                 if ((flightControl || var19 instanceof MCH_EntityTank) && var19.canMouseRot()) {
                     controlTickDelta = this.getAircraftControlTickDelta(var19);
@@ -999,7 +1008,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                     float var23 = 0.0F;
                     float var25 = 0.0F;
                     MCH_SeatInfo var26 = var19.getSeatInfo(var17);
-                    if (var26 != null && var26.fixRot && var19.getIsGunnerMode(var17) && !var19.isGunnerLookMode(var17)) {
+                    if (!missileControl && var26 != null && var26.fixRot
+                        && var19.getIsGunnerMode(var17) && !var19.isGunnerLookMode(var17)) {
                         var22 = true;
                         var23 = var26.fixYaw;
                         var25 = var26.fixPitch;
@@ -1015,7 +1025,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                         }
                     }
 
-                    if (var19.getAcInfo() == null) {
+                    if (missileControl) {
+                        var17.setAngles((float) mouseDeltaX, (float) mouseDeltaY);
+                        mouseRollDeltaX = mouseRollDeltaY = 0.0D;
+                    } else if (var19.getAcInfo() == null) {
                         var17.setAngles((float) mouseDeltaX, (float) mouseDeltaY);
                     } else {
                         if (var19 instanceof MCH_EntityTank) {
@@ -1076,7 +1089,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                         gunnerSlew = planeLaserPoint == null && resumeGunnerSlew(var19, var17, mouseDeltaX, mouseDeltaY);
                         boolean wi = false;
                         MCH_SeatInfo seatInfo = var19.getSeatInfo(var17);
-                        if (seatInfo != null && seatInfo.fixRot && var19.getIsGunnerMode(var17) && !var19.isGunnerLookMode(var17)) {
+                        if (!missileControl && seatInfo != null && seatInfo.fixRot
+                            && var19.getIsGunnerMode(var17) && !var19.isGunnerLookMode(var17)) {
                             wi = true;
                             mouseRollDeltaX *= 0.0D;
                             mouseRollDeltaY *= 0.0D;
@@ -1201,6 +1215,46 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         if (camera instanceof MCH_3rdCamera) {
             ((MCH_3rdCamera) camera).beginRenderFrame();
         }
+        beginTvView(partialTicks);
+    }
+
+    private void beginTvView(float partialTicks) {
+        EntityPlayer operator = mc.thePlayer;
+        if (mc.gameSettings.thirdPersonView != 0 || operator == null) return;
+        MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(operator);
+        if (aircraft == null || !aircraft.isMissileCameraMode(operator)) return;
+        mcheli.weapon.MCH_EntityTvMissile missile = aircraft.getTVMissile();
+        if (missile == null) return;
+        tvView = MCH_ViewEntityDummy.getInstance(operator.worldObj);
+        if (tvView == null) return;
+        beforeTvView = mc.renderViewEntity;
+        beforeTvPosition = Vec3.createVectorHelper(tvView.posX, tvView.posY, tvView.posZ);
+        beforeTvRoll = W_Reflection.getPrevCameraRoll();
+        float heading = MCH_Lib.smoothRot(missile.rotationYaw, missile.prevRotationYaw, partialTicks);
+        float elevation = MCH_Lib.smooth(missile.rotationPitch, missile.prevRotationPitch, partialTicks);
+        tvView.rotationYaw = tvView.prevRotationYaw = heading
+            + MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(operator.rotationYaw - heading), -35.0F, 35.0F);
+        tvView.rotationPitch = tvView.prevRotationPitch = MathHelper.clamp_float(
+            elevation + MathHelper.clamp_float(operator.rotationPitch - elevation, -35.0F, 35.0F), 0.0F, 80.0F);
+        MCH_ViewEntityDummy.setCameraPosition(
+            missile.lastTickPosX + (missile.posX - missile.lastTickPosX) * partialTicks,
+            missile.lastTickPosY + (missile.posY - missile.lastTickPosY) * partialTicks - (1.62F - tvView.yOffset),
+            missile.lastTickPosZ + (missile.posZ - missile.lastTickPosZ) * partialTicks);
+        mc.renderViewEntity = tvView;
+        W_Reflection.setCameraRoll(0.0F);
+    }
+
+    private static void endTvView() {
+        if (tvView == null) return;
+        Minecraft minecraft = Minecraft.getMinecraft();
+        if (minecraft != null && minecraft.renderViewEntity == tvView) {
+            minecraft.renderViewEntity = beforeTvView;
+            W_Reflection.setCameraRoll(beforeTvRoll);
+        }
+        MCH_ViewEntityDummy.setCameraPosition(beforeTvPosition.xCoord, beforeTvPosition.yCoord, beforeTvPosition.zCoord);
+        beforeTvView = null;
+        beforeTvPosition = null;
+        tvView = null;
     }
 
     private boolean isGunnerPointFollowView(MCH_EntityAircraft aircraft, EntityPlayer player) {
@@ -1350,21 +1404,24 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
     }
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public void renderThermalVehicleHud(RenderGameOverlayEvent.Post event) {
+    public void renderFinalVehicleOverlay(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL || mc.thePlayer == null
-            || mc.gameSettings.hideGUI
-            || MCH_Camera.currentCameraMode != MCH_Camera.MODE_THERMALVISION
-            || !canDrawHud()) {
+            || mc.gameSettings.hideGUI || !canDrawHud()) {
             return;
         }
-        MCH_Gui thermalHud = vehicleHud.isDrawGui(mc.thePlayer) ? vehicleHud : gui_GLTD;
-        if (!thermalHud.isDrawGui(mc.thePlayer)) return;
+        MCH_Gui thermalHud = null;
+        if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) {
+            if (vehicleHud.isDrawGui(mc.thePlayer)) thermalHud = vehicleHud;
+            else if (gui_GLTD.isDrawGui(mc.thePlayer)) thermalHud = gui_GLTD;
+        }
+        if (thermalHud == null && this.vehicleDismountHoldTicks <= 0) return;
         // Keep the vehicle symbology above the thermal scene, including older FMUR clients.
         mc.entityRenderer.setupOverlayRendering();
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         try {
             GL11.glDisable(GL11.GL_LIGHTING);
-            thermalHud.drawOverlay(event.partialTicks, event.resolution.getScaleFactor());
+            if (thermalHud != null) thermalHud.drawOverlay(event.partialTicks, event.resolution.getScaleFactor());
+            this.renderVehicleDismountHoldIndicator(event.resolution.getScaledWidth(), event.resolution.getScaledHeight(), event.partialTicks);
         } finally {
             GL11.glPopAttrib();
         }
@@ -1438,8 +1495,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                         MCH_GuiScoreboard.drawList(this.mc, this.mc.fontRenderer, false);
                     drawGui(this.gui_Title, partialTicks, scaleFactor);
                 }
-
-                this.renderVehicleDismountHoldIndicator(i, j, partialTicks);
 
             } finally {
                 GL11.glPopAttrib();
@@ -1635,6 +1690,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     }
 
     public void onRenderTickPost(float partialTicks) {
+        endTvView();
         if (camera instanceof MCH_3rdCamera) {
             ((MCH_3rdCamera) camera).endRenderFrame();
         }

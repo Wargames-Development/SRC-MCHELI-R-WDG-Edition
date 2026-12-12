@@ -90,7 +90,8 @@ public class MCH_RenderTvMissile extends MCH_RenderBulletBase {
             ac = ((MCH_EntityUavStation) ridingEntity).getControlAircract();
         }
 
-        if (ac == null || ac.isRenderBullet(entity, Minecraft.getMinecraft().thePlayer)) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (ac == null || mc.gameSettings.thirdPersonView != 0 || ac.isRenderBullet(entity, mc.thePlayer)) {
             if (entity instanceof MCH_EntityBaseBullet) {
                 MCH_EntityBaseBullet bullet = (MCH_EntityBaseBullet) entity;
                 GL11.glPushMatrix();
