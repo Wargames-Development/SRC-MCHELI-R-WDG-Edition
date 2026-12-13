@@ -263,6 +263,16 @@ public class PacketUseWeapon extends PacketBase {
         return position;
     }
 
+    // The response's reload field is a double. Its integer part stays compatible
+    // with older clients. Integer-only replies default to a fresh cooling cycle.
+    static double packReloadState(int reload, int speed) {
+        return Math.max(0, reload) + Math.max(0, Math.min(65535, speed - 1)) / 65536.0D;
+    }
+
+    static int unpackCoolingSpeed(double state) {
+        return 1 + (int)((state - (int)state) * 65536.0D);
+    }
+
     public static void sendWeaponState(MCH_EntityAircraft ac, EntityPlayerMP player, int weaponId, MCH_WeaponSet weapon) {
         if (ac == null || player == null || weapon == null || weaponId < 0) {
             return;
@@ -275,7 +285,7 @@ public class PacketUseWeapon extends PacketBase {
             | (((long)weapon.currentHeat & HEAT_MASK) << 30);
         MCH_MOD.getPacketHandler().sendTo(new PacketUseWeapon(
             ac.getEntityId(), packedWeaponState,
-            (double)packedAmmoState, weapon.countWait, weapon.countReloadWait
+            (double)packedAmmoState, weapon.countWait, packReloadState(weapon.countReloadWait, weapon.cooldownSpeed)
         ), player);
     }
 
@@ -336,7 +346,8 @@ public class PacketUseWeapon extends PacketBase {
                 (int)((packedAmmoState >>> 30) & HEAT_MASK),
                 weaponIndex,
                 (int)useWeaponPosY,
-                (int)useWeaponPosZ
+                (int)useWeaponPosZ,
+                unpackCoolingSpeed(useWeaponPosZ)
             );
         }
     }

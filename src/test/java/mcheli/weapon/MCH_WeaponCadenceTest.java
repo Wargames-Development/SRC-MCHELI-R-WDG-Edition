@@ -9,6 +9,26 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCH_WeaponCadenceTest {
+    @Test public void heatBarTracksServerAfterLongBurstsAndPartialCooldown() throws Exception {
+        MCH_WeaponSet client = gun(2);
+        MCH_WeaponSet server = gun(2);
+        server.getCurrentWeapon().getInfo().maxHeatCount = 100;
+        client.getCurrentWeapon().getInfo().maxHeatCount = 100;
+        client.cooldownSpeed = 201;
+        server.currentHeat = 130;
+        client.applyServerUseState(50, 100, 130, 0, 0, 0);
+        for (int tick = 0; tick < 100; tick++) {
+            if (tick == 53) {
+                client.cooldownSpeed = 1;
+                client.applyServerUseState(50, 100, server.currentHeat, 0, 0, 0, server.cooldownSpeed);
+            }
+            server.update(null, true, false);
+            client.update(null, true, false);
+            assertEquals(server.currentHeat, client.currentHeat);
+        }
+        assertEquals(0, client.currentHeat);
+    }
+
     @Test public void delayedShotAcknowledgementDoesNotRestartAnElapsedCooldown() throws Exception {
         MCH_WeaponSet gun = gun(3);
         gun.countWait = 3;

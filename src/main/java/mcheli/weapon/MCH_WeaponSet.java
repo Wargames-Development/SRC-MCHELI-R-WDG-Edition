@@ -642,6 +642,11 @@ public class MCH_WeaponSet {
     }
 
     public void applyServerUseState(int ammo, int restAmmo, int heat, int weaponIndex, int wait, int reloadWait) {
+        applyServerUseState(ammo, restAmmo, heat, weaponIndex, wait, reloadWait, 1);
+    }
+
+    public void applyServerUseState(int ammo, int restAmmo, int heat, int weaponIndex, int wait, int reloadWait, int coolingSpeed) {
+        this.cooldownSpeed = Math.max(1, coolingSpeed);
         this.setAmmoNum(ammo);
         this.setRestAllAmmoNum(restAmmo);
         this.currentHeat = Math.max(0, heat);

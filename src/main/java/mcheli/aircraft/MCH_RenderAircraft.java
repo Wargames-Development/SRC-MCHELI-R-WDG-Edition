@@ -1691,35 +1691,23 @@ public abstract class MCH_RenderAircraft extends W_Render {
         try {
             GL11.glDisable(GL11.GL_LIGHTING);
 
-            // Pass 1: true opaque black base (ignore source texture alpha completely).
-            GL11.glDisable(GL11.GL_TEXTURE_2D);
-            GL11.glDisable(GL11.GL_BLEND);
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(1.0F, 1.0F);
-            GL11.glColor4f(0.0F, 0.0F, 0.0F, 1.0F);
-            renderCachedPart(bodyModel, partName);
-            GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
-
-            // Pass 2: overlay radar dynamic sweep/contacts from enableRadar data source.
             EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-            boolean isJammed = ac.jammingTick > 0;
-            ResourceLocation radarDynamicTex;
-            if (isJammed) {
-                long worldTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
-                radarDynamicTex = MCH_TextureRenderUtil.getSharedJamTexture(worldTick);
+            ResourceLocation display = ac.jammingTick > 0
+                    ? MCH_TextureRenderUtil.getSharedJamTexture(ac.worldObj.getTotalWorldTime())
+                    : MCH_RadarDisplayTextureManager.getTexture(ac, player, tickTime);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glDepthMask(true);
+            if (display == null) {
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glColor4f(0.0F, 0.0F, 0.0F, 1.0F);
             } else {
-                radarDynamicTex = MCH_RadarDisplayTextureManager.getTexture(ac, player, tickTime);
-            }
-            if (radarDynamicTex != null) {
                 GL11.glEnable(GL11.GL_TEXTURE_2D);
-                GL11.glEnable(GL11.GL_BLEND);
-                GL11.glDisable(GL11.GL_ALPHA_TEST);
-                GL11.glDepthMask(false);
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                this.bindTexture(radarDynamicTex);
+                this.bindTexture(display);
                 GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-                renderCachedPart(bodyModel, partName);
             }
+            renderCachedPart(bodyModel, partName);
         } finally {
             GL11.glPopAttrib();
             this.bindAircraftTexture(ac);

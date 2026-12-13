@@ -49,7 +49,14 @@ public final class MCH_AircraftControlMath {
     public static float planeBankYawRate(float roll, float pitch, float speedFactor, float yawMobility) {
         double bank = Math.sin(Math.toRadians(roll));
         double horizontal = Math.max(0.0D, Math.cos(Math.toRadians(pitch)));
-        return (float) (bank * horizontal * speedFactor * Math.min(3.0F, 1.6F * yawMobility));
+        return (float) (bank * horizontal * speedFactor * Math.min(0.6F, 0.4F * yawMobility));
+    }
+
+    // Pitch input already turns a banked plane. Only supply the remaining
+    // passive turn, preserving stronger steering and allowing counter-steering.
+    public static float remainingBankYaw(float bankStep, float steeringStep) {
+        if (bankStep * steeringStep <= 0.0F) return bankStep;
+        return Math.copySign(Math.max(0.0F, Math.abs(bankStep) - Math.abs(steeringStep)), bankStep);
     }
 
     public static double planeLiftAdjustment(float speedFactor, float roll, double throttle) {

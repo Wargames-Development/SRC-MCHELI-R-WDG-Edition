@@ -10,6 +10,8 @@ import mcheli.wrapper.W_Render;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
@@ -195,12 +197,16 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
             st.frame[i] = frame;
             st.tick[i] = t;
 
+            GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT
+                    | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_LIGHTING_BIT);
             this.bindTexture(TEX_EXHAUST_DIR + ef.texturePrefix + frame + ".png");
-
-            GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
             GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(true);
+            GL11.glEnable(GL11.GL_ALPHA_TEST);
+            GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+            GL11.glDisable(GL11.GL_BLEND);
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             RenderHelper.disableStandardItemLighting();
             OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
@@ -220,10 +226,61 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
             // 渲染火焰模型
             String flameModelName = (ef.modelName != null && !ef.modelName.isEmpty()) ? ef.modelName : "Exhaustflame";
             MCH_ModelManager.render("exhaustflames", flameModelName);
+            renderExhaustBacking(flameModelName, ef.texturePrefix);
 
             GL11.glPopMatrix();
             GL11.glPopAttrib();
         }
+    }
+
+    private static ResourceLocation opaqueWhite;
+
+    private static void renderExhaustBacking(String model, String texture) {
+        // Match the eight vertices at the engine end of each stock MQO (units / 100).
+        // The same animation system also draws cockpit screens. Leave other models alone.
+        double rx, ry, z;
+        if ("Exhaustflame".equalsIgnoreCase(model)) {
+            rx = ry = 0.3175;
+            z = 0.0364;
+        } else if ("BIG_Exhaustflame".equalsIgnoreCase(model)) {
+            rx = ry = 0.381;
+            z = -0.00738;
+        } else if ("F119".equalsIgnoreCase(model)) {
+            rx = 0.4337;
+            ry = 0.2337;
+            z = -0.00738;
+        } else if ("F16".equalsIgnoreCase(model)) {
+            rx = ry = 0.4381;
+            z = 0.66395;
+        } else {
+            return;
+        }
+
+        // Use a real opaque texel so shader packs cannot sample the flame's alpha.
+        if (opaqueWhite == null) {
+            DynamicTexture white = new DynamicTexture(1, 1);
+            white.getTextureData()[0] = 0xFFFFFFFF;
+            white.updateDynamicTexture();
+            opaqueWhite = Minecraft.getMinecraft().getTextureManager().getDynamicTextureLocation("mcheli_exhaust_core", white);
+        }
+        Minecraft.getMinecraft().getTextureManager().bindTexture(opaqueWhite);
+        boolean blue = texture.toLowerCase(java.util.Locale.ROOT).contains("blue");
+        GL11.glShadeModel(GL11.GL_SMOOTH);
+        Tessellator tess = Tessellator.instance;
+        tess.startDrawing(GL11.GL_TRIANGLES);
+        tess.setNormal(0.0F, 0.0F, -1.0F);
+        double x = rx, y = 0.0;
+        for (int i = 1; i <= 8; i++) {
+            tess.setColorOpaque_I(blue ? 0xE8F8FF : 0xFFF2C2);
+            tess.addVertexWithUV(0, 0, z, 0.5, 0.5);
+            tess.setColorOpaque_I(blue ? 0x4876C0 : 0xC45628);
+            tess.addVertexWithUV(x, y, z, 0.5, 0.5);
+            double angle = -i * Math.PI / 4.0;
+            x = rx * Math.cos(angle);
+            y = ry * Math.sin(angle);
+            tess.addVertexWithUV(x, y, z, 0.5, 0.5);
+        }
+        tess.draw();
     }
 
     private static float lerp(float prev, float now, float t) {

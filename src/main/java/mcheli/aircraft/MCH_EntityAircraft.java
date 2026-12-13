@@ -1792,6 +1792,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public abstract void onUpdateAngles(float var1);
 
+    protected void onUpdateAngles(float partialTicks, float steeringYaw) {
+        onUpdateAngles(partialTicks);
+    }
+
     public float getControlRotYaw(float mouseX, float mouseY, float tick) {
         return 0.0F;
     }
@@ -1856,10 +1860,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             v.z += 360.0F;
         }
 
+        float steeringYaw = MathHelper.wrapAngleTo180_float(v.y - this.getRotYaw());
         this.setRotYaw(v.y);
         this.setRotPitch(v.x);
         this.setRotRoll(v.z);
-        this.onUpdateAngles(partialTicks);
+        this.onUpdateAngles(partialTicks, steeringYaw);
         if (this.getAcInfo().limitRotation) {
             v.x = MCH_Lib.RNG(this.getRotPitch(), this.getAcInfo().minRotationPitch, this.getAcInfo().maxRotationPitch);
             v.z = MCH_Lib.RNG(this.getRotRoll(), this.getAcInfo().minRotationRoll, this.getAcInfo().maxRotationRoll);
@@ -5964,9 +5969,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.weapons[id];
     }
 
-    public void applyServerWeaponUseState(int weaponId, int ammo, int restAmmo, int heat, int weaponIndex, int wait, int reloadWait) {
+    public void applyServerWeaponUseState(int weaponId, int ammo, int restAmmo, int heat, int weaponIndex, int wait, int reloadWait, int coolingSpeed) {
         if (weaponId >= 0 && weaponId < this.weapons.length) {
-            this.weapons[weaponId].applyServerUseState(ammo, restAmmo, heat, weaponIndex, wait, reloadWait);
+            this.weapons[weaponId].applyServerUseState(ammo, restAmmo, heat, weaponIndex, wait, reloadWait, coolingSpeed);
         }
     }
 

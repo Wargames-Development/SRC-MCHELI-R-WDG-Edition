@@ -451,6 +451,11 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public void onUpdateAngles(float partialTicks) {
+        onUpdateAngles(partialTicks, 0.0F);
+    }
+
+    @Override
+    protected void onUpdateAngles(float partialTicks, float steeringYaw) {
         if (!this.isDestroyed()) {
             if (super.isGunnerMode) {
                 this.setRotPitch(this.getRotPitch() * MCH_AircraftControlMath.retention(0.95F, partialTicks));
@@ -466,7 +471,8 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
                 float turnRate = MCH_AircraftControlMath.planeBankYawRate(this.getRotRoll(), this.getRotPitch(),
                         MCH_AircraftControlMath.planeFlightSpeedFactor(speed, this.getMaxSpeed()),
                         this.getAcInfo().mobilityYaw);
-                this.setRotYaw(this.getRotYaw() + turnRate * partialTicks);
+                this.setRotYaw(this.getRotYaw() + MCH_AircraftControlMath.remainingBankYaw(
+                        turnRate * partialTicks, steeringYaw));
             }
             float rot;
             boolean keyboardRoll = isFly && !this.isFreeLookMode() && !super.isGunnerMode

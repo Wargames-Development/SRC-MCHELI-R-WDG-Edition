@@ -28,11 +28,22 @@ public class MCH_AircraftControlMathTest {
 
     @Test
     public void planeBankTurnsTowardTheLowWingOnlyWithAirspeed() {
-        assertEquals(0.8F, MCH_AircraftControlMath.planeBankYawRate(30.0F, 0.0F, 1.0F, 1.0F), 0.000001F);
-        assertEquals(-0.8F, MCH_AircraftControlMath.planeBankYawRate(-30.0F, 0.0F, 1.0F, 1.0F), 0.000001F);
+        assertEquals(0.2F, MCH_AircraftControlMath.planeBankYawRate(30.0F, 0.0F, 1.0F, 1.0F), 0.000001F);
+        assertEquals(-0.2F, MCH_AircraftControlMath.planeBankYawRate(-30.0F, 0.0F, 1.0F, 1.0F), 0.000001F);
         assertEquals(0.0F, MCH_AircraftControlMath.planeBankYawRate(45.0F, 0.0F, 0.0F, 1.0F), 0.0F);
         assertEquals(0.0F, MCH_AircraftControlMath.planeBankYawRate(45.0F, 0.0F, 1.0F, 0.0F), 0.0F);
         assertEquals(0.0F, MCH_AircraftControlMath.planeBankYawRate(45.0F, 90.0F, 1.0F, 1.0F), 0.000001F);
+    }
+
+    @Test
+    public void bankAssistDoesNotStackWithSteering() {
+        assertEquals(0.6F, MCH_AircraftControlMath.planeBankYawRate(90, 0, 1, 5), 0.00001F);
+        for (float bank : new float[]{0.4F, -0.4F}) {
+            assertEquals(bank, MCH_AircraftControlMath.remainingBankYaw(bank, 0), 0.00001F);
+            assertEquals(bank / 2, MCH_AircraftControlMath.remainingBankYaw(bank, bank / 2), 0.00001F);
+            assertEquals(0, MCH_AircraftControlMath.remainingBankYaw(bank, bank * 2), 0.00001F);
+            assertEquals(bank, MCH_AircraftControlMath.remainingBankYaw(bank, -bank), 0.00001F);
+        }
     }
 
     @Test

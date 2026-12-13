@@ -73,6 +73,14 @@ public final class MCH_RadarDisplayTextureManager {
             state.lastTextTick = worldTick;
             state.lastTextHash = computeTextHash(frame, radarUiColor);
         }
+        // Lines store straight alpha, while the filled areas already blended onto black.
+        for (int i = 0; i < state.pixels.length; i++) {
+            int color = state.pixels[i];
+            if ((color >>> 24) != 255) {
+                state.pixels[i] = 0xFF000000;
+                MCH_TextureRenderUtil.blendPixelByIndex(state.pixels, i, color);
+            }
+        }
         MCH_TextureRenderUtil.overlayTextLayer(state.pixels, state.textPixels);
         uploadIfChanged(state, PIXEL_COMPARISON);
         state.lastUpdateTick = worldTick;
@@ -92,7 +100,7 @@ public final class MCH_RadarDisplayTextureManager {
         int start = state.warmupCursor;
         int end = Math.min(state.pixels.length, start + WARMUP_CHUNK_PIXELS);
         for (int i = start; i < end; i++) {
-            state.pixels[i] = MCH_TextureRenderUtil.CLEAR_COLOR;
+            state.pixels[i] = 0xFF000000;
         }
         state.warmupCursor = end;
         if (end >= state.pixels.length) {
@@ -185,7 +193,7 @@ public final class MCH_RadarDisplayTextureManager {
     }
 
     private static void renderGraphicsFrame(int[] pixels, MCH_RenderRWR.RadarDisplayFrame frame, int radarUiColor) {
-        MCH_TextureRenderUtil.fill(pixels, MCH_TextureRenderUtil.CLEAR_COLOR);
+        MCH_TextureRenderUtil.fill(pixels, 0xFF000000);
         int cx = MCH_TextureRenderUtil.TEX_SIZE / 2;
         int cy = MCH_TextureRenderUtil.TEX_SIZE / 2;
         int radius = (int)(MCH_TextureRenderUtil.TEX_SIZE * (RADAR_UV_DIAMETER_RATIO * 0.5D));

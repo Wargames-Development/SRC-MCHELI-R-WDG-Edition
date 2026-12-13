@@ -155,13 +155,21 @@ public final class MCH_TextureRenderUtil {
     }
 
     public static void fillSector(int[] pixels, int cx, int cy, int radius, double startDeg, double endDeg, int color) {
-        int seg = Math.max(24, (int) Math.ceil(Math.abs(endDeg - startDeg) / 3.0D));
-        for (int i = 0; i <= seg; i++) {
-            double t = (double) i / (double) seg;
-            double deg = startDeg + (endDeg - startDeg) * t;
-            int x = cx + (int) Math.round(Math.cos(Math.toRadians(deg)) * radius);
-            int y = cy + (int) Math.round(Math.sin(Math.toRadians(deg)) * radius);
-            drawLineBlend(pixels, cx, cy, x, y, color);
+        // Rasterize each pixel once. Radial lines leave gaps and overdraw the center.
+        double start = Math.toRadians(startDeg);
+        double end = Math.toRadians(endDeg);
+        double sx = Math.cos(start), sy = Math.sin(start);
+        double ex = Math.cos(end), ey = Math.sin(end);
+        boolean wide = endDeg - startDeg > 180.0D;
+        for (int y = -radius; y <= radius; y++) {
+            int extent = (int) Math.sqrt(radius * radius - y * y);
+            for (int x = -extent; x <= extent; x++) {
+                boolean afterStart = sx * y - sy * x >= -1.0e-9D;
+                boolean beforeEnd = x * ey - y * ex >= -1.0e-9D;
+                if (wide ? afterStart || beforeEnd : afterStart && beforeEnd) {
+                    blendPixel(pixels, cx + x, cy + y, color);
+                }
+            }
         }
     }
 
@@ -348,7 +356,7 @@ public final class MCH_TextureRenderUtil {
         }
         int[] p = jamTex.getTextureData();
         if (worldTick != lastJamTick) {
-            fill(p, CLEAR_COLOR);
+            fill(p, 0xFF000000);
             overlayECMSnow(p, worldTick);
             jamTex.updateDynamicTexture();
             lastJamTick = worldTick;
