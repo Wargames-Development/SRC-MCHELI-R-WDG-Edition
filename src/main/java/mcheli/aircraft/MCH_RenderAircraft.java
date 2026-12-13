@@ -1741,37 +1741,20 @@ public abstract class MCH_RenderAircraft extends W_Render {
             return;
         }
         GL11.glPushMatrix();
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_TEXTURE_BIT);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_TEXTURE_BIT);
         try {
-            GL11.glDisable(GL11.GL_LIGHTING);
-
-            GL11.glDisable(GL11.GL_TEXTURE_2D);
-            GL11.glDisable(GL11.GL_BLEND);
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(1.0F, 1.0F);
-            GL11.glColor4f(0.0F, 0.0F, 0.0F, 1.0F);
-            renderCachedPart(bodyModel, partName);
-            GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
-
             EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-            boolean isJammed = ac.jammingTick > 0;
-            ResourceLocation rwrDynamicTex;
-            if (isJammed) {
-                long worldTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
-                rwrDynamicTex = MCH_TextureRenderUtil.getSharedJamTexture(worldTick);
-            } else {
-                rwrDynamicTex = MCH_RWRDisplayTextureManager.getTexture(ac, player, tickTime);
-            }
-            if (rwrDynamicTex != null) {
-                GL11.glEnable(GL11.GL_TEXTURE_2D);
-                GL11.glEnable(GL11.GL_BLEND);
-                GL11.glDisable(GL11.GL_ALPHA_TEST);
-                GL11.glDepthMask(false);
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                this.bindTexture(rwrDynamicTex);
-                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-                renderCachedPart(bodyModel, partName);
-            }
+            ResourceLocation display = MCH_RWRDisplayTextureManager.getTexture(ac, player, tickTime);
+            if (display == null) return;
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glDepthMask(true);
+            this.bindTexture(display);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            renderCachedPart(bodyModel, partName);
         } finally {
             GL11.glPopAttrib();
             this.bindAircraftTexture(ac);

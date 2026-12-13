@@ -7,6 +7,44 @@ import static org.junit.Assert.assertTrue;
 
 public class MCH_AircraftControlMathTest {
     @Test
+    public void steepPullUpAndDiveRedirectMomentumWithoutChangingSpeed() {
+        assertEquals(0.0D, MCH_AircraftControlMath.planePitchBlend(Math.toRadians(10)), 0.0D);
+        for (int sign : new int[]{-1, 1}) {
+            double forward = 2.0D;
+            double vertical = 0.0D;
+            double angle = sign * Math.PI / 2.0D;
+            double blend = MCH_AircraftControlMath.planePitchBlend(angle);
+            for (int tick = 0; tick < 35; tick++) {
+                double step = MCH_AircraftControlMath.planePitchStep(forward, vertical, angle, blend);
+                double next = forward * Math.cos(step) - vertical * Math.sin(step);
+                vertical = forward * Math.sin(step) + vertical * Math.cos(step);
+                forward = next;
+                assertEquals(2.0D, Math.hypot(forward, vertical), 1.0E-10D);
+            }
+            assertTrue(sign * vertical > 1.99D);
+            assertEquals(0.0D, MCH_AircraftControlMath.planePitchStep(0, sign * 2, angle, blend), 1.0E-10D);
+        }
+    }
+
+    @Test
+    public void planeBankTurnsTowardTheLowWingOnlyWithAirspeed() {
+        assertEquals(0.8F, MCH_AircraftControlMath.planeBankYawRate(30.0F, 0.0F, 1.0F, 1.0F), 0.000001F);
+        assertEquals(-0.8F, MCH_AircraftControlMath.planeBankYawRate(-30.0F, 0.0F, 1.0F, 1.0F), 0.000001F);
+        assertEquals(0.0F, MCH_AircraftControlMath.planeBankYawRate(45.0F, 0.0F, 0.0F, 1.0F), 0.0F);
+        assertEquals(0.0F, MCH_AircraftControlMath.planeBankYawRate(45.0F, 0.0F, 1.0F, 0.0F), 0.0F);
+        assertEquals(0.0F, MCH_AircraftControlMath.planeBankYawRate(45.0F, 90.0F, 1.0F, 1.0F), 0.000001F);
+    }
+
+    @Test
+    public void planeLiftPreservesCruiseTrimAndRewardsAirspeed() {
+        assertEquals(0.0D, MCH_AircraftControlMath.planeFlightSpeedFactor(-0.1D, 0.8F), 0.0D);
+        assertEquals(1.0D, MCH_AircraftControlMath.planeFlightSpeedFactor(0.8D, 0.8F), 0.0D);
+        assertEquals(0.0D, MCH_AircraftControlMath.planeLiftAdjustment(1.0F, 0.0F, 1.0D), 0.0D);
+        assertTrue(MCH_AircraftControlMath.planeLiftAdjustment(0.5F, 0.0F, 1.0D) < 0.0D);
+        assertTrue(MCH_AircraftControlMath.planeLiftAdjustment(1.0F, 60.0F, 1.0D) < 0.0D);
+        assertTrue(MCH_AircraftControlMath.planeLiftAdjustment(1.0F, 0.0F, 0.0D) > 0.0D);
+    }
+    @Test
     public void saturatedControlUsesTheSameMobilityBudgetAtDifferentFrameRates() {
         for (int fps : new int[]{20, 60, 144, 240, 1000}) {
             for (float mobility : new float[]{0.0F, 0.1F, 0.5F, 1.0F, 2.0F}) {

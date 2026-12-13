@@ -32,7 +32,7 @@ public final class MCH_RWRDisplayTextureManager {
     private static final double RWR_INNER_RING_RATIO = 0.22D;
     private static final double RWR_OUTER_RING_RATIO = 0.88D;
     private static final int WARMUP_CHUNK_PIXELS = 8192;
-    private static final int RING_BG_COLOR = 0xE0000000;
+    private static final int SCREEN_BLACK = 0xFF000000;
 
     private static final ResourceLocation RWR_TEX = new ResourceLocation("mcheli", "textures/rwr.png");
     private static final ResourceLocation RWR_HELI_TEX = new ResourceLocation("mcheli", "textures/rwr_heli.png");
@@ -43,6 +43,11 @@ public final class MCH_RWRDisplayTextureManager {
     private static final Map<ResourceLocation, int[]> BACKGROUNDS = new HashMap<>();
     private static final int[] PIXEL_COMPARISON = new int[MCH_TextureRenderUtil.TEX_SIZE * MCH_TextureRenderUtil.TEX_SIZE];
 
+    private static ResourceLocation blackBacking;
+    private static DynamicTexture jamTexture;
+    private static ResourceLocation jamLocation;
+    private static long jamTick = Long.MIN_VALUE;
+
     private MCH_RWRDisplayTextureManager() {
     }
 
@@ -50,24 +55,15 @@ public final class MCH_RWRDisplayTextureManager {
         if (ac == null || ac.getAcInfo() == null || !ac.getAcInfo().hasRWR) {
             return null;
         }
-        RwrTexState state = getOrCreate(ac);
-        long worldTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
-
-        if (!state.ready) {
-            warmupTexture(state);
-            if (!state.ready) {
-                return null;
-            }
-            if (!state.clearUploaded) {
-                state.texture.updateDynamicTexture();
-                state.clearUploaded = true;
-                state.lastUpdateTick = worldTick;
-                return null;
-            }
+        if (ac.jammingTick > 0) {
+            long worldTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
+            return getJammedTexture(worldTick);
         }
 
-        if (ac.jammingTick > 0) {
-            return MCH_TextureRenderUtil.getSharedJamTexture(worldTick);
+        RwrTexState state = getOrCreate(ac);
+        if (!state.ready) {
+            warmupTexture(state);
+            if (!state.ready) return getBlackBacking();
         }
 
         MCH_RenderRWR.RWRDisplayFrame frame = MCH_RenderRWR.buildRWRDisplayFrame(ac, player, partialTicks);
@@ -79,11 +75,11 @@ public final class MCH_RWRDisplayTextureManager {
 
         System.arraycopy(state.pixels, 0, PIXEL_COMPARISON, 0, state.pixels.length);
         renderGraphicsFrame(state.pixels, frame, BACKGROUNDS.get(selectRWRTexture(ac)));
+        if (!state.hasRenderedFrame || !Arrays.equals(state.pixels, PIXEL_COMPARISON)) {
+            state.texture.updateDynamicTexture();
+        }
         state.hasRenderedFrame = true;
         state.lastFrameHadThreats = hasThreats;
-
-        uploadIfChanged(state, PIXEL_COMPARISON);
-        state.lastUpdateTick = worldTick;
         return state.location;
     }
 
@@ -94,12 +90,37 @@ public final class MCH_RWRDisplayTextureManager {
         int start = state.warmupCursor;
         int end = Math.min(state.pixels.length, start + WARMUP_CHUNK_PIXELS);
         for (int i = start; i < end; i++) {
-            state.pixels[i] = MCH_TextureRenderUtil.CLEAR_COLOR;
+            state.pixels[i] = SCREEN_BLACK;
         }
         state.warmupCursor = end;
         if (end >= state.pixels.length) {
             state.ready = true;
         }
+    }
+
+    private static ResourceLocation getBlackBacking() {
+        if (blackBacking == null) {
+            DynamicTexture texture = new DynamicTexture(1, 1);
+            texture.getTextureData()[0] = SCREEN_BLACK;
+            texture.updateDynamicTexture();
+            blackBacking = Minecraft.getMinecraft().getTextureManager().getDynamicTextureLocation("mcheli_rwr_black", texture);
+        }
+        return blackBacking;
+    }
+
+    private static ResourceLocation getJammedTexture(long worldTick) {
+        if (jamTexture == null) {
+            jamTexture = new DynamicTexture(MCH_TextureRenderUtil.TEX_SIZE, MCH_TextureRenderUtil.TEX_SIZE);
+            jamLocation = Minecraft.getMinecraft().getTextureManager().getDynamicTextureLocation("mcheli_rwr_jam", jamTexture);
+        }
+        if (jamTick != worldTick) {
+            int[] pixels = jamTexture.getTextureData();
+            Arrays.fill(pixels, SCREEN_BLACK);
+            MCH_TextureRenderUtil.overlayECMSnow(pixels, worldTick);
+            jamTexture.updateDynamicTexture();
+            jamTick = worldTick;
+        }
+        return jamLocation;
     }
 
     private static RwrTexState getOrCreate(MCH_EntityAircraft ac) {
@@ -157,12 +178,6 @@ public final class MCH_RWRDisplayTextureManager {
         }
     }
 
-    private static void uploadIfChanged(RwrTexState state, int[] previousPixels) {
-        if (!Arrays.equals(state.pixels, previousPixels)) {
-            state.texture.updateDynamicTexture();
-        }
-    }
-
     private static ResourceLocation selectRWRTexture(MCH_EntityAircraft ac) {
         if (ac instanceof MCP_EntityPlane) {
             if (ac.getAcInfo() != null && ac.getAcInfo().isFloat) {
@@ -195,22 +210,28 @@ public final class MCH_RWRDisplayTextureManager {
             try (InputStream input = resource.getInputStream()) {
                 image = ImageIO.read(input);
             }
-            if (image == null) return null;
-            int texSize = MCH_TextureRenderUtil.TEX_SIZE;
-            BufferedImage scaled = new BufferedImage(texSize, texSize, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = scaled.createGraphics();
-            int drawSize = (int) (texSize * RWR_UV_DIAMETER_RATIO);
-            int offset = (texSize - drawSize) / 2;
-            try {
-                g.drawImage(image, offset, offset, drawSize, drawSize, null);
-            } finally {
-                g.dispose();
-            }
-            // Each display copies from this already packed ARGB raster before drawing contacts.
-            return ((DataBufferInt) scaled.getRaster().getDataBuffer()).getData();
+            return image == null ? null : packOpaqueBackground(image);
         } catch (IOException e) {
             return null;
         }
+    }
+
+    static int[] packOpaqueBackground(BufferedImage image) {
+        int texSize = MCH_TextureRenderUtil.TEX_SIZE;
+        BufferedImage scaled = new BufferedImage(texSize, texSize, BufferedImage.TYPE_INT_ARGB);
+        int[] pixels = ((DataBufferInt) scaled.getRaster().getDataBuffer()).getData();
+        Arrays.fill(pixels, SCREEN_BLACK);
+
+        // Flatten the source alpha onto black so the shader always sees opaque screen pixels.
+        Graphics2D g = scaled.createGraphics();
+        int drawSize = (int) (texSize * RWR_UV_DIAMETER_RATIO);
+        int offset = (texSize - drawSize) / 2;
+        try {
+            g.drawImage(image, offset, offset, drawSize, drawSize, null);
+        } finally {
+            g.dispose();
+        }
+        return pixels;
     }
 
     private static void renderGraphicsFrame(int[] pixels, MCH_RenderRWR.RWRDisplayFrame frame, int[] background) {
@@ -220,9 +241,7 @@ public final class MCH_RWRDisplayTextureManager {
         if (background != null) {
             System.arraycopy(background, 0, pixels, 0, pixels.length);
         } else {
-            MCH_TextureRenderUtil.fill(pixels, MCH_TextureRenderUtil.CLEAR_COLOR);
-            int radius = (int) (MCH_TextureRenderUtil.TEX_SIZE * (RWR_UV_DIAMETER_RATIO * 0.5D));
-            MCH_TextureRenderUtil.fillCircle(pixels, cx, cy, (int)(radius * 0.88D), RING_BG_COLOR);
+            Arrays.fill(pixels, SCREEN_BLACK);
         }
 
         if (frame != null && frame.valid) {
@@ -250,10 +269,8 @@ public final class MCH_RWRDisplayTextureManager {
         public int[] pixels;
         public UUID aircraftUuid;
         public World world;
-        public long lastUpdateTick = -1L;
         public int warmupCursor = 0;
         public boolean ready = false;
-        public boolean clearUploaded = false;
         public boolean hasRenderedFrame = false;
         public boolean lastFrameHadThreats = false;
 

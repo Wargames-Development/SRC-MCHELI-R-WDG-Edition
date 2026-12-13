@@ -321,8 +321,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         weaponName = null;
         if (selectedInfo != null) {
             MCH_WeaponInfo currentInfo = selected.getCurrentWeapon().getInfo();
-            String range = currentInfo.getRangeDisplaySuffix();
-            weaponName = currentInfo.displayName + (range.isEmpty() ? " [N/A]" : range);
+            weaponName = currentInfo.displayName + currentInfo.getRangeDisplaySuffix();
         }
         weaponStatus = selectedInfo == null ? null : weaponStatus(ac, player, selected, selectedInfo);
         gpsWaypoints = selectedInfo != null && selectedInfo.isGPSMissile ? sampleGpsWaypoints(player) : Collections.emptyList();

@@ -314,6 +314,54 @@ public class MCH_GunnerEngagementTest {
         assertFalse((Boolean) f.call(guidance, "canLockEntity", new Class[]{Entity.class}, TestPlayer.create(f.world)));
     }
 
+    @Test public void pilotedPlanePassesThroughAirborneEffects() throws Exception {
+        Fixture f = new Fixture(0);
+        Entity plane = (Entity) f.type("mcheli.plane.MCP_EntityPlane").getConstructor(World.class).newInstance(f.world);
+        Object info = f.type("mcheli.plane.MCP_PlaneInfo").getConstructor(String.class).newInstance("flight_test");
+        f.call(plane, "setAcInfo", new Class[]{f.type("mcheli.aircraft.MCH_AircraftInfo")}, info);
+        f.field(plane, "planeInfo").set(plane, info);
+        plane.riddenByEntity = TestPlayer.create(f.world);
+        for (String name : new String[]{"MCH_EntityFlare", "MCH_EntityChaff"}) {
+            Entity effect = (Entity) f.type("mcheli.flare." + name).getConstructor(World.class).newInstance(f.world);
+            plane.setPosition(100, 150, 100);
+            effect.setPosition(100, plane.boundingBox.maxY + 0.75D + effect.yOffset, 100);
+            f.world.loadedEntityList().add(effect);
+            plane.motionY = 2.0D;
+            plane.moveEntity(0, plane.motionY, 0);
+            assertEquals(name, 152.0D, plane.posY, 0.00001D);
+            assertEquals(name, 2.0D, plane.motionY, 0.00001D);
+            plane.riddenByEntity = null;
+            assertSame(effect.boundingBox, plane.getCollisionBox(effect));
+            plane.riddenByEntity = TestPlayer.create(f.world);
+            f.world.loadedEntityList().remove(effect);
+        }
+    }
+
+    @Test public void pilotedPlanePassesThroughOnlyItsOwnOrdnance() throws Exception {
+        Fixture f = new Fixture(0);
+        Entity plane = (Entity) f.type("mcheli.plane.MCP_EntityPlane").getConstructor(World.class).newInstance(f.world);
+        Object info = f.type("mcheli.plane.MCP_PlaneInfo").getConstructor(String.class).newInstance("flight_test");
+        f.call(plane, "setAcInfo", new Class[]{f.type("mcheli.aircraft.MCH_AircraftInfo")}, info);
+        f.field(plane, "planeInfo").set(plane, info);
+        plane.riddenByEntity = TestPlayer.create(f.world);
+
+        for (String name : new String[]{"MCH_EntityBomb", "MCH_EntityAAMissile"}) {
+            Entity projectile = (Entity) f.type("mcheli.weapon." + name).getConstructor(World.class).newInstance(f.world);
+            f.field(projectile, "shootingAircraft").set(projectile, plane);
+            plane.setPosition(100, 150, 100);
+            projectile.setPosition(100, plane.boundingBox.maxY + 0.75D + projectile.yOffset, 100);
+            f.world.loadedEntityList().add(projectile);
+            plane.motionY = 2.0D;
+            plane.moveEntity(0, plane.motionY, 0);
+            assertEquals(name, 152.0D, plane.posY, 0.00001D);
+            assertEquals(name, 2.0D, plane.motionY, 0.00001D);
+
+            f.field(projectile, "shootingAircraft").set(projectile, f.turret);
+            assertSame(projectile.boundingBox, plane.getCollisionBox(projectile));
+            f.world.loadedEntityList().remove(projectile);
+        }
+    }
+
     @Test public void planeTaxisAcrossSlabsAndStopsAtFullBlockLedges() throws Exception {
         Fixture f = new Fixture(0);
         Entity plane = (Entity) f.type("mcheli.plane.MCP_EntityPlane").getConstructor(World.class).newInstance(f.world);
