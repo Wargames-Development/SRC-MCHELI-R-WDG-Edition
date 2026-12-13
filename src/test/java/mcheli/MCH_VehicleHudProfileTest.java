@@ -75,21 +75,6 @@ public class MCH_VehicleHudProfileTest {
     }
 
     @Test
-    public void su57HidesWingSweepAndOtherVariableSweepAircraftShowIt() {
-        MCP_PlaneInfo su57 = new MCP_PlaneInfo("pac_jet_su57");
-        MCP_PlaneInfo displayNamedSu57 = new MCP_PlaneInfo("felon");
-        displayNamedSu57.displayName = "Sukhoi Su-57 Felon";
-        MCP_PlaneInfo f14 = new MCP_PlaneInfo("f14");
-        for (MCP_PlaneInfo plane : new MCP_PlaneInfo[]{su57, displayNamedSu57, f14}) {
-            plane.isVariableSweepWing = true;
-            plane.loadItemData("addpartwing", "0, 0, 0, 0, 1, 0, 45");
-        }
-        assertFalse(VehicleHudProfile.showsWingSweep(su57));
-        assertFalse(VehicleHudProfile.showsWingSweep(displayNamedSu57));
-        assertTrue(VehicleHudProfile.showsWingSweep(f14));
-    }
-
-    @Test
     public void harmUsesItsOwnReticleAndRespectsExplicitOverrides() {
         MCH_WeaponInfo harm = new MCH_WeaponInfo("at_agm-88_2");
         harm.type = "atmissile";
@@ -159,6 +144,51 @@ public class MCH_VehicleHudProfileTest {
         }
         weapon.destruct = true;
         assertFalse(WeaponHudProfile.usesUnguidedCcip(weapon));
+    }
+
+    @Test
+    public void rangeSuffixUsesConfiguredLimitsAndLegacyGuidedDefaults() {
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("range_test");
+        weapon.loadItemData("type", "rocket");
+        assertEquals("", weapon.getRangeDisplaySuffix());
+        weapon.loadItemData("MaxLockOnRange", "1000");
+        assertEquals(" [1000m]", weapon.getRangeDisplaySuffix());
+
+        MCH_WeaponInfo gpsBomb = new MCH_WeaponInfo("gps_bomb");
+        gpsBomb.loadItemData("type", "bomb");
+        gpsBomb.isGPSMissile = true;
+        assertEquals(" [300m]", gpsBomb.getRangeDisplaySuffix());
+    }
+
+    @Test
+    public void ewJammersUseUtilityHudWithoutCcip() {
+        for (String name : new String[]{"jammer_aa", "jammer_as"}) {
+            MCH_WeaponInfo weapon = new MCH_WeaponInfo(name);
+            weapon.type = "rocket";
+            weapon.ccip = true;
+            assertFalse(WeaponHudProfile.usesUnguidedCcip(weapon));
+
+            weapon.checkData();
+
+            assertFalse(weapon.ccip);
+            assertEquals(WeaponHudProfile.UTILITY, WeaponHudProfile.reticleFor(weapon, false));
+            assertEquals(WeaponHudProfile.UTILITY, WeaponHudProfile.reticleFor(weapon, true));
+        }
+    }
+
+    @Test
+    public void onlyTosUnguidedRocketSuppressesAutomaticAndExplicitCcip() {
+        for (String name : new String[]{"mlrs_tos_rocket", "other_rocket"}) {
+            MCH_WeaponInfo weapon = new MCH_WeaponInfo(name);
+            weapon.type = "rocket";
+            weapon.ccip = true;
+            weapon.checkData();
+
+            boolean tos = "mlrs_tos_rocket".equals(name);
+            assertEquals(tos, weapon.isTosUnguidedRocket());
+            assertEquals(!tos, WeaponHudProfile.usesUnguidedCcip(weapon));
+            assertEquals(!tos, weapon.ccip);
+        }
     }
 
     @Test

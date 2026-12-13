@@ -40,6 +40,7 @@ import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.weapon.MCH_GPSPosition;
 import mcheli.weapon.MCH_LaserStateStore;
 import mcheli.weapon.MCH_RenderLaser;
+import mcheli.weapon.MCH_WeaponBase;
 import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.*;
 import net.minecraft.client.Minecraft;
@@ -173,6 +174,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public MCH_Key KeyScoreboard;
     public MCH_Key KeyMultiplayManager;
     private MCH_Key keyMarkGunnerGps;
+    private final MCH_Key middleMouse = new MCH_Key(MCH_Key.MIDDLE_MOUSE);
     // Client-side cache of missile IDs we should keep sending BVR lock packets to
     private static final java.util.HashMap<Integer, Long> BVR_MISSILE_ID_CACHE = new java.util.HashMap<Integer, Long>();
     private static final long BVR_MISSILE_ID_TTL_MS = 30_000L; // keep for 30 seconds
@@ -762,14 +764,31 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         this.lastAppliedCameraMode = mode;
     }
 
+    private boolean setMiddleClickAirburst() {
+        EntityPlayer player = this.mc.thePlayer;
+        if (player == null || player.isDead || this.mc.currentScreen != null || !this.mc.inGameHasFocus) return false;
+        MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
+        MCH_WeaponBase weapon = aircraft == null ? null : aircraft.getManualAirburstWeapon(player);
+        if (weapon == null) return false;
+        // The existing configurable binding already handles the click if it is set to middle mouse.
+        if (MCH_Config.KeyAirburstDistReset.prmInt != MCH_Key.MIDDLE_MOUSE) {
+            aircraft.resetAirburstDistance(player, weapon);
+            MCH_ClientTickHandlerBase.playSoundOK();
+        }
+        return true;
+    }
+
     public void onTickPost() {
         int markKey = MCH_Config.KeyMarkGunnerGPS.prmInt;
         boolean bindingChanged = this.keyMarkGunnerGps == null || this.keyMarkGunnerGps.key != markKey;
         if (bindingChanged) this.keyMarkGunnerGps = new MCH_Key(markKey);
         this.keyMarkGunnerGps.update();
+        this.middleMouse.update();
+        boolean airburstClick = this.middleMouse.isKeyDown() && setMiddleClickAirburst();
         if (Loader.isModLoaded("wgmap")) {
             WGMapGpsClientBridge.tickGunnerWaypoint(this.mc, markKey != 0,
-                    !bindingChanged && this.keyMarkGunnerGps.isKeyDown(),
+                    !bindingChanged && this.keyMarkGunnerGps.isKeyDown()
+                        && !(airburstClick && markKey == MCH_Key.MIDDLE_MOUSE),
                     org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_LCONTROL)
                         || org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_RCONTROL),
                     org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_LSHIFT)

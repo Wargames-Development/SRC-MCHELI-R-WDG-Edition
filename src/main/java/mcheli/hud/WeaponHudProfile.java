@@ -29,6 +29,7 @@ public enum WeaponHudProfile {
     public static WeaponHudProfile fighterReticleFor(MCH_WeaponInfo weapon) {
         if (weapon == null) return AUTO;
         if (weapon.hudProfile != AUTO) return weapon.hudProfile;
+        if (weapon.isEwJammer()) return UTILITY;
         if (HARM_NAME.matcher(weapon.name).find() || HARM_NAME.matcher(weapon.displayName).find()) return HARM;
         if (weapon.isGun()) return GUN;
         if (weapon.isGPSMissile) return GPS;
@@ -45,7 +46,7 @@ public enum WeaponHudProfile {
     }
 
     public static boolean usesUnguidedCcip(MCH_WeaponInfo weapon) {
-        return weapon != null && (isUnguidedRocket(weapon)
+        return weapon != null && !weapon.isTosUnguidedRocket() && !weapon.isEwJammer() && (isUnguidedRocket(weapon)
             || ("bomb".equalsIgnoreCase(weapon.type) && !weapon.destruct && isUnguided(weapon)));
     }
 
@@ -58,6 +59,7 @@ public enum WeaponHudProfile {
         if (fighter) return fighterReticleFor(weapon);
         if (weapon == null) return AUTO;
         if (weapon.hudProfile != AUTO) return weapon.hudProfile;
+        if (weapon.isEwJammer()) return UTILITY;
         if (HARM_NAME.matcher(weapon.name).find() || HARM_NAME.matcher(weapon.displayName).find()) return HARM;
         if (weapon.isGPSMissile) return GPS;
         if (usesRadarCircle(weapon)) return RADAR;

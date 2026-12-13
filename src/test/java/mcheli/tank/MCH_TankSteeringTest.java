@@ -234,6 +234,11 @@ public class MCH_TankSteeringTest {
             assertTrue(tank.canCreateGpsWaypoint(driver));
             assertFalse(tank.canCreateGpsWaypoint(unmounted));
         }
+        tank.info = new MCH_TankInfo("zbd04a");
+        tank.info.nameOnAdvancedAARadar = "IFV";
+        assertTrue(tank.canCreateGpsWaypoint(driver));
+        assertFalse(tank.canCreateGpsWaypoint(unmounted));
+
         for (String role : new String[]{"MBT", "IFV"}) {
             tank.info = new MCH_TankInfo("combat_vehicle");
             tank.info.nameOnAdvancedAARadar = role;
@@ -242,6 +247,20 @@ public class MCH_TankSteeringTest {
             assertTrue(tank.getIsGunnerMode(driver));
             assertFalse(tank.canCreateGpsWaypoint(driver));
         }
+    }
+
+    @Test public void pumaGunnerCannotMarkGpsWaypoints() throws Exception {
+        TestTank tank = tank(true);
+        EntityPlayerMP driver = allocate(EntityPlayerMP.class);
+        driver.setEntityId(1);
+        tank.riddenByEntity = driver;
+        tank.info = new MCH_TankInfo("puma");
+        tank.info.nameOnAdvancedAARadar = "PUM";
+        tank.info.isEnableGunnerMode = true;
+        tank.setGunnerModeForTest();
+
+        assertTrue(tank.getIsGunnerMode(driver));
+        assertFalse(tank.canCreateGpsWaypoint(driver));
     }
 
     @Test public void cockpitOffsetInterpolatesWithTheTurretWhileTheHullTurns() throws Exception {

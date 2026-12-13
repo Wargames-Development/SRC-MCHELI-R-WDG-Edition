@@ -523,9 +523,14 @@ public class MCH_WeaponSet {
         return prm.result;
     }
 
+    public static boolean usesGroundTurretAim(MCH_EntityAircraft ground, MCH_WeaponBase weapon) {
+        return weapon != null && weapon.onTurret
+            && (weapon.getInfo().isGun() || weapon.getInfo().isTosUnguidedRocket()) && ground.hasGroundTurret();
+    }
+
     private void setWeaponRotation(MCH_WeaponParam prm, MCH_WeaponBase weapon) {
-        if (weapon.onTurret && weapon.getInfo().isGun() && prm.user instanceof EntityPlayer
-            && prm.entity instanceof MCH_EntityAircraft && ((MCH_EntityAircraft) prm.entity).hasGroundTurret()) {
+        if (prm.user instanceof EntityPlayer && prm.entity instanceof MCH_EntityAircraft
+            && usesGroundTurretAim((MCH_EntityAircraft) prm.entity, weapon)) {
             Vec3 direction = getTurretDirection((MCH_EntityAircraft) prm.entity, weapon, 1.0F);
             prm.rotYaw = aimYaw(direction);
             prm.rotPitch = aimPitch(direction);

@@ -169,6 +169,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
      * 最大锁定距离
      */
     public int maxLockOnRange = 300;
+    private boolean hasConfiguredMaxLockOnRange;
     /**
      * 机载雷达最大锁定角度
      */
@@ -848,7 +849,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
             this.armCruiseTerminalHeight = 0.0D;
         }
 
-        if (!isCCIPSupportedType(this.type)) {
+        if (!isCCIPSupportedType(this.type) || isTosUnguidedRocket() || isEwJammer()) {
             this.ccip = false;
         }
 
@@ -989,6 +990,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
                 this.isHeatSeekerMissile = this.toBool(data);
             } else if (item.equalsIgnoreCase("MaxLockOnRange")) {
                 this.maxLockOnRange = this.toInt(data, 0, 2000);
+                this.hasConfiguredMaxLockOnRange = true;
             } else if (item.equalsIgnoreCase("MaxLockOnAngle")) {
                 this.maxLockOnAngle = this.toInt(data, 0, 200);
             } else if (item.equalsIgnoreCase("PDHDNMaxDegree")) {
@@ -1521,7 +1523,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     }
 
     public String getRangeDisplaySuffix() {
-        if ("aamissile".equals(this.type) || "atmissile".equals(this.type)
+        if (this.hasConfiguredMaxLockOnRange || "aamissile".equals(this.type) || "atmissile".equals(this.type)
             || "asmissile".equals(this.type) || "tvmissile".equals(this.type)
             || ("bomb".equals(this.type) && this.isGPSMissile)) {
             return " [" + this.maxLockOnRange + "m]";
@@ -1625,6 +1627,14 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
             this.num = num;
         }
     }
+    public boolean isEwJammer() {
+        return "jammer_aa".equalsIgnoreCase(this.name) || "jammer_as".equalsIgnoreCase(this.name);
+    }
+
+    public boolean isTosUnguidedRocket() {
+        return "mlrs_tos_rocket".equalsIgnoreCase(this.name) && WeaponHudProfile.isUnguidedRocket(this);
+    }
+
     public boolean isGun() {
         return "machinegun1".equalsIgnoreCase(type) || "machinegun2".equalsIgnoreCase(type)
             || "railgun".equalsIgnoreCase(type);

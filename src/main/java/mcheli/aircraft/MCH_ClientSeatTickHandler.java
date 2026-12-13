@@ -63,6 +63,7 @@ public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
         MCH_PacketSeatPlayerControl pc = new MCH_PacketSeatPlayerControl();
         boolean send = false;
         if (this.KeyFreeLook.isKeyDown() && ac.canSwitchGunnerFreeLook(player)
+                && (this.KeyFreeLook.key != MCH_Key.MIDDLE_MOUSE || ac.getManualAirburstWeapon(player) == null)
                 && MCH_Config.KeyFreeLook.prmInt != MCH_Config.KeyMarkGunnerGPS.prmInt) {
             ac.switchGunnerFreeLookMode();
         }

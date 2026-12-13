@@ -5081,7 +5081,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     }
 
+    protected boolean canLoadCargoRack() {
+        return true;
+    }
+
     public void mountEntityToRack() {
+        if (!this.canLoadCargoRack()) return;
         MCH_Config var10000 = MCH_MOD.config;
         if (!MCH_Config.EnablePutRackInFlying.prmBool) {
             if (this.getCurrentThrottle() > 0.3D) {
@@ -5222,6 +5227,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canPutToRack() {
+        if (!this.canLoadCargoRack()) return false;
         for (int i = 0; i < this.getSeatNum(); ++i) {
             MCH_EntitySeat seat = this.getSeat(i);
             MCH_SeatInfo seatInfo = this.getSeatInfo(i + 1);
@@ -5285,7 +5291,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canRideAircraft(MCH_EntityAircraft ac, int seatID, MCH_SeatRackInfo info) {
-        if (this.getAcInfo() == null) {
+        if (this.getAcInfo() == null || !ac.canLoadCargoRack()) {
             return false;
         } else if (ac.ridingEntity != null) {
             return false;
@@ -6844,6 +6850,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     @SideOnly(Side.CLIENT)
+    public MCH_WeaponBase getManualAirburstWeapon(EntityPlayer player) {
+        int seat = getSeatIdByEntity(player);
+        if (isDestroyed() || seat < 0 || seat > 1 || isMissileCameraMode(player)) return null;
+        MCH_WeaponSet set = getCurrentWeapon(player);
+        MCH_WeaponBase weapon = set == null ? null : set.getCurrentWeapon();
+        MCH_WeaponInfo info = weapon == null ? null : weapon.getInfo();
+        return info != null && info.canAirburst && isWeaponAvailableInMode(player, info) ? weapon : null;
+    }
+
+    @SideOnly(Side.CLIENT)
     public void resetAirburstDistance(EntityPlayer player, MCH_WeaponBase wb) {
         //MCH_AircraftInfo.CameraPosition cameraPosition = getCameraPosInfo();
         int dist;
@@ -6935,9 +6951,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (this instanceof MCH_EntityTank || this instanceof MCH_EntityVehicle) {
             String name = info.name;
             if ("m109".equalsIgnoreCase(name) || "tos1m".equalsIgnoreCase(name)
-                || "2c35".equalsIgnoreCase(name) || "m142".equalsIgnoreCase(name)) return true;
-            if (info.hudProfile == VehicleHudProfile.ABRAMS || info.hudProfile == VehicleHudProfile.BRADLEY
-                || "MBT".equalsIgnoreCase(info.nameOnAdvancedAARadar) || "IFV".equalsIgnoreCase(info.nameOnAdvancedAARadar)) return false;
+                || "2c35".equalsIgnoreCase(name) || "m142".equalsIgnoreCase(name)
+                || "zbd04a".equalsIgnoreCase(name)) return true;
+            if (VehicleHudProfile.isMbtOrIfv(this)) return false;
         }
         return getIsGunnerMode(player);
     }

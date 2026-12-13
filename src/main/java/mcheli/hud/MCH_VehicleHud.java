@@ -175,8 +175,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 profile = flying ? WeaponHudProfile.HELICOPTER_GUIDED : WeaponHudProfile.TANK_ATGM;
             }
             boolean tankCue = reticle && profile.isTankSight();
-            boolean tankTurretSight = reticle && !missileView && activeWeapon != null && activeWeapon.onTurret
-                && weapon.isGun() && aircraft.hasGroundTurret();
+            boolean tankTurretSight = reticle && !missileView && MCH_WeaponSet.usesGroundTurretAim(aircraft, activeWeapon);
             boolean mbtOptic = tankTurretSight && !thirdPerson && aircraft.camera.getCameraZoom() > 1.001F
                 && MCH_VehicleControls.hasMbtOptic(aircraft, activeId, profile);
             boolean helicopterCue = reticle && profile.isHelicopterSight();
@@ -265,6 +264,11 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                         : profile == WeaponHudProfile.HELICOPTER_LASER ? "LASER" : "MSL";
                     centered(name + " " + activeSet.getAmmoNum(), centerX, centerY + 25, GREEN);
                 }
+                if (reticle && !missileView && activeSet != null && weapon.maxHeatCount > 0
+                    && ("machinegun1".equalsIgnoreCase(weapon.type) || "machinegun2".equalsIgnoreCase(weapon.type))) {
+                    int labelY = centerY + (gunCue ? 44 : helicopterCue ? 25 : 33);
+                    drawWeaponHeat(activeSet.currentHeat, weapon.maxHeatCount, labelY + mc.fontRenderer.FONT_HEIGHT + 3);
+                }
                 if (showHints) {
                     drawControlHints(aircraft, player, dummy ? null : activeWeapon, profile, thirdPerson, gunnerCompass, flightHud);
                 }
@@ -314,7 +318,12 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         boolean hornSelected = isHorn(selectedInfo);
         if (hornSelected) selectedInfo = null;
         if (!ac.isWeaponAvailableInMode(player, selectedInfo)) selectedInfo = null;
-        weaponName = selectedInfo == null ? null : selected.getCurrentWeapon().getInfo().displayName;
+        weaponName = null;
+        if (selectedInfo != null) {
+            MCH_WeaponInfo currentInfo = selected.getCurrentWeapon().getInfo();
+            String range = currentInfo.getRangeDisplaySuffix();
+            weaponName = currentInfo.displayName + (range.isEmpty() ? " [N/A]" : range);
+        }
         weaponStatus = selectedInfo == null ? null : weaponStatus(ac, player, selected, selectedInfo);
         gpsWaypoints = selectedInfo != null && selectedInfo.isGPSMissile ? sampleGpsWaypoints(player) : Collections.emptyList();
         if (gpsProjected.length < gpsWaypoints.size()) gpsProjected = new Vec3[gpsWaypoints.size()];
@@ -405,10 +414,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 int vtol = plane.getVtolMode();
                 system("Flight mode", pilot ? MCH_Config.KeyExtra.prmInt : 0, true,
                     vtol == 2 ? "VTOL" : vtol == 1 ? "TRANSITION" : "FORWARD");
-            }
-            if (VehicleHudProfile.showsWingSweep(plane.getPlaneInfo())) {
-                int control = pilot && !lastGunner && plane.getPlaneInfo().isEnableManualWingControl ? MCH_Config.KeyVehicleHatch.prmInt : 0;
-                system("Wing sweep", control, true, partAngle(plane.getWingRotation()));
             }
         } else if (ac.getTowChainEntity() != null && (ac instanceof MCH_EntityHeli || ac instanceof MCH_EntityVehicle)) {
             system("Detach tow", pilot ? MCH_Config.KeyExtra.prmInt : 0, true, "ATTACHED");
@@ -768,8 +773,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             x += x + padding + labelWidth < width ? padding : -padding - labelWidth;
             text(waypoint.label, x, (int) position.yCoord - 4, waypoint.pinned && !thermalPalette ? GPS_PINNED : GREEN);
         }
-        centered("GPS", centerX - 46, centerY - 42, GREEN);
-        centered(ammo + " LEFT", centerX + 46, centerY - 42, GREEN);
+        if (!(aircraft instanceof MCP_EntityPlane)) {
+            centered("GPS", centerX - 46, centerY - 42, GREEN);
+            centered(ammo + " LEFT", centerX + 46, centerY - 42, GREEN);
+        }
         centered(count + " SELECTED", centerX, centerY + 55, GREEN);
     }
 
@@ -1120,8 +1127,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             if (activeWeapon.numMode > 1 && weapon.fixMode <= 0 && MCH_Config.KeySwWeaponMode.prmInt != 0) {
                 instructions += "  |  " + key(MCH_Config.KeySwWeaponMode) + " Change mode";
             }
-            if (weapon.canAirburst && seat <= 1 && MCH_Config.KeyAirburstDistReset.prmInt != 0) {
-                instructions += "  |  " + key(MCH_Config.KeyAirburstDistReset) + " Set airburst range";
+            if (weapon.canAirburst && seat <= 1) {
+                instructions += "  |  " + MCH_KeyName.getDescOrName(MCH_Key.MIDDLE_MOUSE) + " Set or clear airburst range";
             }
             List<String> lines = mc.fontRenderer.listFormattedStringToWidth(instructions, Math.max(80, width - 24));
             int y = height - 52 - lines.size() * ROW;
@@ -1179,6 +1186,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private static String utilityAction(MCH_WeaponInfo weapon) {
+        if (weapon.isEwJammer()) return "Activate jammer";
         switch (weapon.type) {
             case "targetingpod": return (weapon.target & 64) != 0 ? "Mark aimed point" : "Spot targets";
             case "dispenser": return "Deploy equipment";
@@ -1320,6 +1328,18 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         GL11.glTranslatef(x, 0.0F, 0.0F);
         centered(label, 0, y, GREEN);
         GL11.glPopMatrix();
+    }
+
+    private void drawWeaponHeat(int heat, int maxHeat, int y) {
+        int left = centerX - 24;
+        float fraction = MathHelper.clamp_float((float) heat / maxHeat, 0.0F, 1.0F);
+        int filled = Math.round(48 * fraction);
+        drawRect(left - 1, y - 1, left + 49, y + 4, 0xa0181818);
+        drawRect(left, y, left + 48, y + 3, 0x803e453e);
+        if (filled > 0) {
+            int color = fraction >= 0.75F ? 0xffff5048 : fraction >= 0.50F ? 0xffffb440 : hudColor(GREEN);
+            drawRect(left, y, left + filled, y + 3, color);
+        }
     }
 
     private void centered(String label, int x, int y, int color) {

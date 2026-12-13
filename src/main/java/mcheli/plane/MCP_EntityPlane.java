@@ -1171,12 +1171,26 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         return wing;
     }
 
+    public boolean usesCargoHatchControl() {
+        return this.getPlaneInfo() != null && "c5m".equalsIgnoreCase(this.getPlaneInfo().name);
+    }
+
+    @Override
+    protected boolean canLoadCargoRack() {
+        if (!this.usesCargoHatchControl()) return true;
+        // The C-5M content animates its cargo doors using the wing part.
+        MCH_Parts doors = this.getPlaneInfo().haveHatch() ? this.partHatch : this.partWing;
+        return doors != null && doors.isON();
+    }
+
     public boolean canUseWing() {
-        return this.partWing == null || (this.getPlaneInfo().isVariableSweepWing ? (!(this.getCurrentThrottle() < 0.2D) || this.partWing.isOFF()) : this.partWing.isOFF());
+        return this.usesCargoHatchControl() || this.partWing == null || (this.getPlaneInfo().isVariableSweepWing ? (!(this.getCurrentThrottle() < 0.2D) || this.partWing.isOFF()) : this.partWing.isOFF());
     }
 
     public boolean canFoldWing() {
-        if (this.partWing != null && this.getPlaneInfo().isEnableManualWingControl && this.getModeSwitchCooldown() <= 0) {
+        if (this.partWing != null && this.getModeSwitchCooldown() <= 0) {
+            if (this.usesCargoHatchControl()) return this.partWing.isOFF();
+            if (!this.getPlaneInfo().isEnableManualWingControl) return false;
             if (this.getPlaneInfo().isVariableSweepWing) {
                 if (!super.onGround && MCH_Lib.getBlockIdY(this, 3, -20) == 0) {
                     if (this.getCurrentThrottle() < 0.699999988079071D) {
@@ -1202,7 +1216,8 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public boolean canUnfoldWing() {
-        return this.partWing != null && this.getPlaneInfo().isEnableManualWingControl && this.getModeSwitchCooldown() <= 0 && this.partWing.isON();
+        return this.partWing != null && this.getModeSwitchCooldown() <= 0 && this.partWing.isON()
+            && (this.usesCargoHatchControl() || this.getPlaneInfo().isEnableManualWingControl);
     }
 
     public void foldWing(boolean fold) {

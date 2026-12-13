@@ -253,7 +253,8 @@ public class MCH_RenderRWR {
     }
 
     private static boolean usesLeftRadarPanel(MCH_EntityAircraft ac) {
-        return isStationaryEmplacement(ac) || VehicleHudProfile.usesSpaaHud(ac);
+        return isStationaryEmplacement(ac) || VehicleHudProfile.usesSpaaHud(ac)
+            || (ac instanceof MCH_EntityTank && "s300".equalsIgnoreCase(ac.getAcInfo().name));
     }
 
     private static LegacyRwrLayout leftRadarLayout(int width, int height) {
@@ -3851,7 +3852,9 @@ public class MCH_RenderRWR {
     }
 
     private static boolean showsLegacyRwr(MCH_EntityAircraft ac) {
-        return ac.getAcInfo().hasRWR && !VehicleHudProfile.usesMissileWarningOnly(ac);
+        return ac.getAcInfo().hasRWR && !VehicleHudProfile.usesMissileWarningOnly(ac)
+            && !VehicleHudProfile.isMbtOrIfv(ac)
+            && !"m142".equalsIgnoreCase(ac.getAcInfo().name);
     }
 
     private static List<ContactCandidate> getSelectableCandidates(MCH_EntityAircraft ac, EntityPlayer player, Map<Integer, RadarContact> cache, RadarTrackState state) {

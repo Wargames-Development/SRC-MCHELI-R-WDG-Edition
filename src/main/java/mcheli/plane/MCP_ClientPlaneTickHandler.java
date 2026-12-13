@@ -21,6 +21,7 @@ public class MCP_ClientPlaneTickHandler extends MCH_AircraftClientTickHandler {
     public MCH_Key KeySwitchMode;
     public MCH_Key KeyEjectSeat;
     public MCH_Key KeyHatch;
+    private MCH_Key keyCargoHatch;
     public MCH_Key[] Keys;
 
 
@@ -34,7 +35,8 @@ public class MCP_ClientPlaneTickHandler extends MCH_AircraftClientTickHandler {
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeySwitchMode.prmInt);
         this.KeyEjectSeat = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
         this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyMaintenance, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
+        this.keyCargoHatch = new MCH_Key(MCH_Config.KeyC5mCargoHatch.prmInt);
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, this.keyCargoHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyMaintenance, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
     }
 
     protected void update(EntityPlayer player, MCP_EntityPlane plane) {
@@ -175,7 +177,8 @@ public class MCP_ClientPlaneTickHandler extends MCH_AircraftClientTickHandler {
             }
         }
 
-        if (this.KeyHatch.isKeyDown()) {
+        MCH_Key hatchKey = plane.usesCargoHatchControl() ? this.keyCargoHatch : this.KeyHatch;
+        if (hatchKey.isKeyDown()) {
             isUav = plane.isUAV() && !plane.getAcInfo().haveHatch() && !plane.getPlaneInfo().haveWing();
             if (!plane.getIsGunnerMode(player) && !isUav) {
                 if (isPilot) {

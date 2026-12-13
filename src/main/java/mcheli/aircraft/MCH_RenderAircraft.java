@@ -879,8 +879,13 @@ public abstract class MCH_RenderAircraft extends W_Render {
                             && ((MCH_WeaponAAMissile)weapon).isPureHeatSeeker()) {
                             return;
                         }
-                        MCH_IGuidanceSystem guidanceSystem = weapon.getGuidanceSystem();
                         MCH_WeaponInfo wi = weapon.getInfo();
+                        // The Puma Spike LR already has a seeker cue in the shared vehicle HUD.
+                        if (wi != null && "iragm_puma_spikelr".equalsIgnoreCase(wi.name)
+                            && ac.getAcInfo() != null && "puma".equalsIgnoreCase(ac.getAcInfo().name)) {
+                            return;
+                        }
+                        MCH_IGuidanceSystem guidanceSystem = weapon.getGuidanceSystem();
                         if (guidanceSystem == null) {
                             return;
                         }

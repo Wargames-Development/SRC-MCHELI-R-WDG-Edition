@@ -1,6 +1,10 @@
 package mcheli.tank;
 
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.aircraft.MCH_Parts;
+import mcheli.aircraft.MCH_SeatRackInfo;
+import mcheli.plane.MCP_EntityPlane;
+import mcheli.plane.MCP_PlaneInfo;
 import mcheli.parachute.MCH_EntityParachute;
 import mcheli.wrapper.W_Reflection;
 import net.minecraft.entity.DataWatcher;
@@ -13,6 +17,7 @@ import java.lang.reflect.Field;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class MCH_TankCargoTest {
     @Test public void rackAndParachuteSkipTankMovementAndRestartWheelProbesAtRelease() throws Exception {
@@ -21,6 +26,57 @@ public class MCH_TankCargoTest {
                 checkTransportAndRelease(tank(client, wheeled));
             }
         }
+    }
+
+    @Test public void galaxyRequiresFullyOpenCargoDoorsForLoadingButAllowsClosedDoorRelease() throws Exception {
+        Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        TestCarrier carrier = (TestCarrier) ((sun.misc.Unsafe) singleton.get(null)).allocateInstance(TestCarrier.class);
+        carrier.worldObj = new MCH_WheeledStepTest.StepWorld(100, false);
+        World.class.getField("isRemote").setBoolean(carrier.worldObj, true);
+        carrier.info = new MCP_PlaneInfo("c5m");
+        carrier.watcher = new DataWatcher(carrier);
+        carrier.watcher.addObject(31, 0);
+        carrier.seat = new MCH_EntitySeat(carrier.worldObj);
+        carrier.rack = new MCH_SeatRackInfo(new String[]{"tanks"}, 0, 0, 0,
+            carrier.info.new CameraPosition(Vec3.createVectorHelper(0, 0, 0)), 10, 20, 0, 0, false);
+
+        assertFalse(carrier.canPutToRack());
+        carrier.partWing = new MCH_Parts(carrier, 3, 31, "Wing");
+        assertTrue(carrier.usesCargoHatchControl());
+        assertTrue(carrier.canFoldWing());
+        assertFalse(carrier.canPutToRack());
+
+        carrier.partWing.updateStatusClient(1 << 3);
+        carrier.partWing.rotation = carrier.partWing.rotationMax / 2;
+        assertFalse(carrier.canPutToRack());
+        carrier.partWing.rotation = carrier.partWing.rotationMax;
+        assertTrue(carrier.canPutToRack());
+
+        carrier.partWing.updateStatusClient(0);
+        assertFalse(carrier.canPutToRack());
+        carrier.partWing.rotation = 0;
+        TestTank cargo = tank(false, false);
+        carrier.seat.riddenByEntity = cargo;
+        assertTrue(carrier.canDownFromRack());
+
+        carrier.seat.riddenByEntity = null;
+        carrier.info = new MCP_PlaneInfo("other_aircraft");
+        assertTrue(carrier.canPutToRack());
+    }
+
+    private static final class TestCarrier extends MCP_EntityPlane {
+        MCP_PlaneInfo info;
+        DataWatcher watcher;
+        MCH_EntitySeat seat;
+        MCH_SeatRackInfo rack;
+
+        TestCarrier(World world) { super(world); }
+        @Override public MCP_PlaneInfo getPlaneInfo() { return this.info; }
+        @Override public DataWatcher getDataWatcher() { return this.watcher; }
+        @Override public int getSeatNum() { return 1; }
+        @Override public MCH_EntitySeat getSeat(int index) { return this.seat; }
+        @Override public MCH_SeatRackInfo getSeatInfo(int index) { return this.rack; }
     }
 
     private static void checkTransportAndRelease(TestTank tank) {

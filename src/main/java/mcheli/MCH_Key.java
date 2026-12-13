@@ -7,6 +7,8 @@ import org.lwjgl.input.Mouse;
 
 public class MCH_Key {
 
+    public static final int MIDDLE_MOUSE = -98;
+
     public int key;
     private boolean isPress;
     private boolean isBeforePress;

@@ -4,6 +4,7 @@ import mcheli.MCH_Lib;
 import mcheli.MCH_PlayerViewHandler;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.tank.MCH_EntityTank;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
@@ -24,8 +25,8 @@ public class MCH_WeaponRocket extends MCH_WeaponBase {
 
     public boolean shot(MCH_WeaponParam prm) {
         float yaw, pitch;
-        if (prm.entity instanceof MCH_EntityTank) {
-            MCH_EntityTank tank = (MCH_EntityTank) prm.entity;
+        MCH_EntityTank tank = prm.entity instanceof MCH_EntityTank ? (MCH_EntityTank) prm.entity : null;
+        if (tank != null && !(prm.user instanceof EntityPlayer && MCH_WeaponSet.usesGroundTurretAim(tank, this))) {
             if (getInfo().enableOffAxis) {
                 yaw = prm.user.rotationYaw + super.fixRotationYaw;
                 pitch = prm.user.rotationPitch + super.fixRotationPitch;
