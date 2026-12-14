@@ -196,6 +196,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
     }
 
     public static void beginRenderFrame() {
+        MCH_RenderFarVehicle.clearNativeShaderDraws();
         MCH_ModelDisplayListCache.beginFrame();
     }
 
@@ -1168,6 +1169,9 @@ public abstract class MCH_RenderAircraft extends W_Render {
             boolean externalOwner=mcheli.lod.MCH_ExternalVehicleRenderer.ownsLegacy();
             boolean farRenderOwnsModel = externalOwner?mcheli.lod.MCH_ExternalVehicleRenderer.replaceNative(ac)
                 :MCH_RenderFarVehicle.usesUnifiedRender(ac) && !nestedCarriedRender;
+            boolean nativeShaderDraw = farRenderOwnsModel && !externalOwner && !skipNormalRender
+                && MCH_RenderFarVehicle.useNativeShaderDraw(posX, posY, posZ);
+            if (nativeShaderDraw) farRenderOwnsModel = false;
             if (!skipNormalRender && !farRenderOwnsModel) {
                 boolean terrainSuppressed = !externalOwner && !nestedCarriedRender
                     && MCH_WGMapOcclusion.shouldSuppressAircraft(ac, tickTime);
@@ -1212,6 +1216,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
                 MCH_RenderParachute.renderNativeVehicleCanopy(ac, posX, posY, posZ, yaw);
                 renderLight(posX, posY, posZ, tickTime, ac, info);
                 this.restoreCommonRenderParam();
+                if (nativeShaderDraw) MCH_RenderFarVehicle.recordNativeShaderDraw(ac);
                 if(externalOwner) mcheli.lod.MCH_ExternalVehicleRenderer.observedNative(ac);
             }
 

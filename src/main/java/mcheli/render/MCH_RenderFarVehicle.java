@@ -73,6 +73,8 @@ import java.util.UUID;
 public class MCH_RenderFarVehicle {
     private static MCH_RenderFarVehicle activeRenderer;
     private static Boolean amdOpenGl;
+    private static final java.util.Set<MCH_EntityAircraft> nativeShaderDraws =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<MCH_EntityAircraft, Boolean>());
 
     private static final int DEFAULT_RENDER_DISTANCE_CHUNKS = 8;
     private static final double CHUNK_SIZE = 16.0D;
@@ -433,6 +435,10 @@ public class MCH_RenderFarVehicle {
                 for(int i=0;i<candidateCount;i++) {
                     final RenderCandidate candidate=candidates.get(i);
                     final SmoothedPose pose=candidate.pose;
+                    // RenderGlobal may skip an entity during tracker handoff. Only
+                    // suppress DH geometry after the main entity pass actually drew it.
+                    if (!heatReplay && nativeShaderDraws.contains(candidate.aircraft)
+                            && MCH_DistantVisuals.mainShaderView()) continue;
                     if(heatReplay && candidate.aircraft!=null
                             && MCH_EntityAircraft.getAircraft_RiddenOrControl(mc.thePlayer)==candidate.aircraft) continue;
                     // The DH close-range composite can corrupt coverage on AMD. Give
@@ -896,13 +902,32 @@ public class MCH_RenderFarVehicle {
         }
     }
 
-    private static boolean usesAmdMainFramebuffer(Minecraft mc) {
+    public static void clearNativeShaderDraws() {
+        nativeShaderDraws.clear();
+    }
+
+    public static void recordNativeShaderDraw(MCH_EntityAircraft aircraft) {
+        nativeShaderDraws.add(aircraft);
+    }
+
+    public static boolean useNativeShaderDraw(double x, double y, double z) {
+        if (!canDrawCloseVehicleInMainDepth(true, false, x, y, z)
+                || !MCH_DistantVisuals.ready() || !isAmdOpenGl()) return false;
+        double limit = Math.max(CHUNK_SIZE, getTransitionStart(Minecraft.getMinecraft()) - CHUNK_SIZE);
+        return withinVehicleRenderDistance(x, y, z, limit) && MCH_DistantVisuals.mainShaderView();
+    }
+
+    private static boolean isAmdOpenGl() {
         if (amdOpenGl == null) {
             amdOpenGl = isAmdOpenGlVendor(GL11.glGetString(GL11.GL_VENDOR));
         }
+        return amdOpenGl;
+    }
+
+    private static boolean usesAmdMainFramebuffer(Minecraft mc) {
         // The primary shaderless DH collector runs against Minecraft's main
         // framebuffer. Shader targets and auxiliary views keep their own depth path.
-        return amdOpenGl && OpenGlHelper.isFramebufferEnabled()
+        return isAmdOpenGl() && OpenGlHelper.isFramebufferEnabled()
                 && mc.getFramebuffer().framebufferObject > 0
                 && GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) == mc.getFramebuffer().framebufferObject;
     }

@@ -7,6 +7,33 @@ import java.util.function.DoubleConsumer;
 final class MCH_DistantVisuals {
     private static boolean resolved,supported,failed;
     private static Method register,ready,collecting,submit;
+    private static boolean shaderResolved;
+    private static Object iris;
+    private static Method shaderActive, shadowPass, auxiliaryView;
+
+    // Keep optional shader discovery independent of the DH submission API.
+    static boolean mainShaderView() {
+        try {
+            if (!shaderResolved) {
+                shaderResolved = true;
+                ClassLoader loader = MCH_DistantVisuals.class.getClassLoader();
+                Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi", false, loader);
+                shaderActive = api.getMethod("isShaderPackInUse");
+                shadowPass = api.getMethod("isRenderingShadowPass");
+                if (cpw.mods.fml.common.Loader.isModLoaded("flansmod")) {
+                    auxiliaryView = Class.forName("com.flansmod.client.ThermalRenderApi", false, loader)
+                            .getMethod("isAuxiliaryView");
+                }
+                iris = api.getMethod("getInstance").invoke(null);
+            }
+            return iris != null && Boolean.TRUE.equals(shaderActive.invoke(iris))
+                    && Boolean.FALSE.equals(shadowPass.invoke(iris))
+                    && (auxiliaryView == null || Boolean.FALSE.equals(auxiliaryView.invoke(null)));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            iris = null;
+            return false;
+        }
+    }
     private MCH_DistantVisuals() { }
     static boolean supported() { resolve();return supported; }
     static boolean ready() { return supported() && Boolean.TRUE.equals(call(ready)); }
