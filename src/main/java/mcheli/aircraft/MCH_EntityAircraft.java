@@ -1204,6 +1204,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
                     if (!this.isDestroyed()) {
                         if (!isDamageSourcePlayer && !damageExplosion) {
+                            damage = MCH_FMURUtil.applyMountedHeliDamage(this, damageSource, damage);
                             MCH_AircraftInfo acInfo = this.getAcInfo();
                             if (acInfo != null) {
                                 if (!dmt.equalsIgnoreCase("lava") && !dmt.equalsIgnoreCase("onFire")) {

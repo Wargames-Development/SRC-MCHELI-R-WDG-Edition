@@ -8,6 +8,7 @@ import com.flansmod.common.mob.SoldierType;
 import com.flansmod.common.mob.api.SoldierAPI;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.helicopter.MCH_EntityHeli;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -23,6 +24,14 @@ import mcheli.weapon.MCH_WeaponParam;
 
 public class MCH_FMURUtil {
     private static final Set<String> missingMountedBullets = new HashSet<String>();
+    private static final String MOUNTED_HELI_FACTOR = "MCHRMountedHeliFactor";
+
+    public static float applyMountedHeliDamage(Entity target, DamageSource source, float damage) {
+        if (!(target instanceof MCH_EntityHeli) || !source.isProjectile() || !isFMURLoaded) return damage;
+        Entity round = source.getSourceOfDamage();
+        if (!(round instanceof EntityBullet) || !round.getEntityData().hasKey(MOUNTED_HELI_FACTOR)) return damage;
+        return damage * round.getEntityData().getFloat(MOUNTED_HELI_FACTOR);
+    }
 
     public static void registerMountedBulletHandler() {
         if (isFMURLoaded) net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new MountedBulletHandler());
@@ -62,6 +71,13 @@ public class MCH_FMURUtil {
                 bullet.motionZ *= factor;
             }
             bullet.getEntityData().setString(SOURCE, prm.entity.getUniqueID().toString());
+            // Both ammo variants share the mount's factor. Keep FMUR's base damage intact for other targets.
+            if ("50calammo".equals(weapon.getInfo().fmurBullet) && weapon.getInfo().damageFactor != null) {
+                float factor = weapon.getInfo().damageFactor.damageVsHeli;
+                if (Float.isFinite(factor) && factor >= 0.0F && factor != 1.0F) {
+                    bullet.getEntityData().setFloat(MOUNTED_HELI_FACTOR, factor);
+                }
+            }
             if (!weapon.worldObj.spawnEntityInWorld(bullet)) return false;
             weapon.fmurShotsSinceTracer = interval <= 0 || tracer ? 0 : weapon.fmurShotsSinceTracer + 1;
             return true;
@@ -70,6 +86,12 @@ public class MCH_FMURUtil {
         @cpw.mods.fml.common.eventhandler.SubscribeEvent
         public void onBulletHit(com.flansmod.common.eventhandlers.BulletHitEvent event) {
             EntityBullet bullet = event.getBullet();
+            // FMUR can build player hitboxes for the camera even though it has zero size.
+            // Ignore it before resolving the shooter, which may not yet be synced.
+            if (bullet.worldObj.isRemote && MCH_MOD.proxy.isViewEntityDummy(event.getHitEntity())) {
+                event.setCanceled(true);
+                return;
+            }
             String source = bullet.getEntityData().getString(SOURCE);
             // FMUR also predicts collisions on clients; its spawn packet omits Forge entity data.
             // Infer cosmetic source immunity there, while the server uses only the recorded UUID.

@@ -74,6 +74,11 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
 
 
     @Override
+    public boolean isViewEntityDummy(Entity entity) {
+        return entity instanceof MCH_ViewEntityDummy;
+    }
+
+    @Override
     public boolean isShiftKeyDown() {
         return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
     }

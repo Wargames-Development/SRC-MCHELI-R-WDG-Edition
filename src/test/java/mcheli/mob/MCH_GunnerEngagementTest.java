@@ -18,6 +18,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChunkCoordinates;
+import net.minecraft.util.DamageSource;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
@@ -228,6 +229,31 @@ public class MCH_GunnerEngagementTest {
             f.call(handler, "onBulletHit", new Class[]{eventType}, clientEvent);
             assertTrue("Client prediction must not consume the shot against its own hull",
                 (Boolean) f.call(clientEvent, "isCanceled", new Class[0]));
+            Field proxy = f.type("mcheli.MCH_MOD").getField("proxy");
+            Object commonProxy = proxy.get(null);
+            proxy.set(null, f.type("mcheli.MCH_ClientProxy").newInstance());
+            sun.misc.Unsafe allocator = (sun.misc.Unsafe) singleton.get(null);
+            Object camera = allocator.allocateInstance(f.type("mcheli.MCH_ViewEntityDummy"));
+            Class<?> boxType = f.type("com.flansmod.common.guns.raytracing.PlayerHitbox");
+            Class<?> playerHit = f.type("com.flansmod.common.guns.raytracing.PlayerBulletHit");
+            f.field(bullet, "owner").set(bullet, null);
+            for (Object player : new Object[]{camera, TestPlayer.create(f.world)}) {
+                Object box = allocator.allocateInstance(boxType);
+                boxType.getField("player").set(box, player);
+                Object hit = playerHit.getConstructor(boxType, float.class).newInstance(box, 0.01F);
+                Object event = eventType.getConstructor(bullet.getClass(), hitType).newInstance(bullet, hit);
+                f.call(handler, "onBulletHit", new Class[]{eventType}, event);
+                assertEquals("Only the camera is ignored before owner sync", player == camera,
+                    f.call(event, "isCanceled", new Class[0]));
+                remote.setBoolean(f.world, false);
+                Object serverEvent = eventType.getConstructor(bullet.getClass(), hitType).newInstance(bullet, hit);
+                f.call(handler, "onBulletHit", new Class[]{eventType}, serverEvent);
+                assertFalse("Integrated server must bypass the camera filter",
+                    (Boolean) f.call(serverEvent, "isCanceled", new Class[0]));
+                remote.setBoolean(f.world, true);
+            }
+            proxy.set(null, commonProxy);
+            f.field(bullet, "owner").set(bullet, f.gunner);
             remote.setBoolean(f.world, false);
             f.load(info, "fmurbullet", "missing_ammo");
             assertFalse((Boolean) f.call(gun, "shot", new Class[]{intent.getClass()}, intent));
@@ -261,6 +287,54 @@ public class MCH_GunnerEngagementTest {
                 assertSame("Interval 1 makes every round a tracer", tracerAmmo, f.value(f.world.spawned.get(beforeTracer), "type"));
             }
         }
+    }
+
+    @Test public void mountedFiftyCalUsesHeliFactorOnlyOnDirectHelicopterHits() throws Exception {
+        org.junit.Assume.assumeNotNull(System.getProperty("mcheli.test.fmurClasses"));
+        Fixture f = new Fixture(0);
+        Class<?> bulletType = f.type("com.flansmod.common.guns.type.BulletType");
+        Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        for (String name : new String[]{"50calammo", "50calammoTracer", "762x51100rdbox"}) {
+            Object ammo = ((sun.misc.Unsafe) singleton.get(null)).allocateInstance(bulletType);
+            f.field(ammo, "shortName").set(ammo, name);
+            ((List) bulletType.getField("bullets").get(null)).add(ammo);
+        }
+        Object info = f.type("mcheli.weapon.MCH_WeaponInfo").getConstructor(String.class).newInstance("mounted_50");
+        f.load(info, "type", "machinegun1");
+        f.load(info, "fmurbullet", "50calammo");
+        f.load(info, "fmurtracerbullet", "50calammoTracer");
+        f.load(info, "fmurbulletdamage", "1");
+        Object gun = f.type("mcheli.weapon.MCH_WeaponMachineGun1")
+            .getConstructor(World.class, Vec3.class, float.class, float.class, String.class, info.getClass())
+            .newInstance(f.world, Vec3.createVectorHelper(0, 0, 0), 0F, 0F, "mounted_50", info);
+        f.field(gun, "canPlaySound").setBoolean(gun, false);
+        Object intent = f.type("mcheli.weapon.MCH_WeaponParam").newInstance();
+        f.field(intent, "entity").set(intent, f.turret);
+        f.field(intent, "user").set(intent, f.gunner);
+        Entity heli = f.aircraft("wge_t2", 30, 64, 0);
+        Method apply = f.type("mcheli.MCH_FMURUtil").getMethod("applyMountedHeliDamage",
+            Entity.class, DamageSource.class, float.class);
+        assertMountedDamage(f, gun, intent, heli, apply, 6.5F);
+        f.load(info, "damagefactor", "helicopter,2");
+        assertMountedDamage(f, gun, intent, heli, apply, 13F);
+        f.load(info, "fmurtracerinterval", "1");
+        assertMountedDamage(f, gun, intent, heli, apply, 13F);
+        f.load(info, "damagefactor", "heli,1.9");
+        assertMountedDamage(f, gun, intent, heli, apply, 12.35F);
+        f.load(info, "fmurtracerinterval", "0");
+        f.load(info, "fmurbullet", "762x51100rdbox");
+        assertMountedDamage(f, gun, intent, heli, apply, 6.5F);
+    }
+
+    private void assertMountedDamage(Fixture f, Object gun, Object intent, Entity heli, Method apply,
+                                     float expected) throws Exception {
+        assertTrue((Boolean) f.call(gun, "shot", new Class[]{intent.getClass()}, intent));
+        Entity bullet = f.world.spawned.get(f.world.spawned.size() - 1);
+        DamageSource source = (DamageSource) f.call(bullet, "getBulletDamage", new Class[]{boolean.class}, false);
+        assertEquals(expected, (Float) apply.invoke(null, heli, source, 6.5F), 0.0001F);
+        assertEquals(6.5F, (Float) apply.invoke(null, f.turret, source, 6.5F), 0F);
+        assertEquals(1F, f.field(bullet, "damage").getFloat(bullet), 0F);
     }
 
     @Test public void harmRecognizesRadarAaWithEmptyPlayerOrGunnerCrew() throws Exception {
