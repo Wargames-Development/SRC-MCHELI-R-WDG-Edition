@@ -4,6 +4,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Config;
 import mcheli.MCH_Lib;
+import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_AircraftControlMath;
 import mcheli.aircraft.MCH_EntityAircraft;
@@ -44,6 +45,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     public float addkeyRotValue;
     private MCP_PlaneInfo planeInfo = null;
     private boolean clientFixedWingGrounded;
+    private MCP_PlaneInterpolation pilotInterpolation;
     private int lastFlightCatchTraceTick = -20;
 
     public float prevRotationExhaustFlameX;
@@ -830,7 +832,23 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             this.getRiddenByEntity().rotationPitch = this.getRiddenByEntity().prevRotationPitch;
         }
 
-        if (super.aircraftPosRotInc > 0) {
+        boolean smoothFlight = W_Lib.isClientPlayer(this.getDirectRiddenByEntity())
+                && !MCH_MOD.proxy.isSinglePlayer() && this.isPilotedFixedWingAirborne();
+        if (smoothFlight) {
+            if (this.pilotInterpolation == null) this.pilotInterpolation = new MCP_PlaneInterpolation();
+        } else {
+            this.pilotInterpolation = null;
+        }
+        if (this.pilotInterpolation != null && this.pilotInterpolation.step(
+                this.aircraftX - this.posX, this.aircraftY - this.posY, this.aircraftZ - this.posZ,
+                this.aircraftPosRotInc, this.getMaxSpeed())) {
+            this.setPosition(this.posX + this.pilotInterpolation.x, this.posY + this.pilotInterpolation.y,
+                    this.posZ + this.pilotInterpolation.z);
+            if (this.aircraftPosRotInc > 0) {
+                this.setRotation(this.getRotYaw(), this.getRotPitch());
+                --this.aircraftPosRotInc;
+            }
+        } else if (super.aircraftPosRotInc > 0) {
             this.applyServerPositionAndRotation();
         } else {
             this.setPosition(super.posX + super.motionX, super.posY + super.motionY, super.posZ + super.motionZ);

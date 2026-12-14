@@ -94,7 +94,8 @@ public final class Integrations {
             return true;
         }
 
-        if (world == null) {
+        // Client collision prediction also runs in replays, where no server world exists.
+        if (world == null || world.isRemote) {
             return false;
         }
 

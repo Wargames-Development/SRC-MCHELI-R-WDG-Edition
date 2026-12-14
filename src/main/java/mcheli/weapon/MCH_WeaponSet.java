@@ -52,6 +52,7 @@ public class MCH_WeaponSet {
     private int pendingServerUseOption1;
     private int pendingServerUseOption2;
     private MCH_GPSPosition pendingServerGpsTarget;
+    private boolean pendingServerRepeat;
 
 
     public MCH_WeaponSet(MCH_WeaponBase[] weapon) {
@@ -180,8 +181,23 @@ public class MCH_WeaponSet {
         return this.pendingServerUseUser == user;
     }
 
+    private boolean isOneTickGun() {
+        MCH_WeaponBase gun = this.getCurrentWeapon();
+        return (gun instanceof MCH_WeaponMachineGun1 || gun instanceof MCH_WeaponMachineGun2)
+            && gun.interval >= 0 && gun.interval <= 1;
+    }
+
     public synchronized void queueServerUse(MCH_WeaponParam prm) {
-        if (prm == null || prm.user == null || this.pendingServerUseUser != null) {
+        if (prm == null || prm.user == null) return;
+        if (this.pendingServerUseUser != null) {
+            // Up to two ticks of identical, already received requests. Never turn a
+            // single press into held fire or replay an unbounded backlog after a stall.
+            if (this.countWait == 1 && this.countReloadWait == 0 && isOneTickGun()
+                && this.pendingServerUseUser == prm.user && this.pendingServerUseOption1 == prm.option1
+                && this.pendingServerUseOption2 == prm.option2 && this.pendingServerGpsTarget == null
+                && prm.gpsTarget == null) {
+                this.pendingServerRepeat = true;
+            }
             return;
         }
         this.pendingServerUseUser = prm.user;
@@ -201,11 +217,20 @@ public class MCH_WeaponSet {
         prm.option2 = this.pendingServerUseOption2;
         prm.gpsTarget = this.pendingServerGpsTarget;
         prm.setPosition(shooter.posX, shooter.posY, shooter.posZ);
+        if (this.pendingServerRepeat) {
+            this.pendingServerRepeat = false;
+        } else {
+            clearPendingServerUse();
+        }
+        return prm;
+    }
+
+    public synchronized void clearPendingServerUse() {
+        this.pendingServerRepeat = false;
         this.pendingServerUseUser = null;
         this.pendingServerUseOption1 = 0;
         this.pendingServerUseOption2 = 0;
         this.pendingServerGpsTarget = null;
-        return prm;
     }
 
     public boolean isLongDelayWeapon() {
@@ -263,6 +288,7 @@ public class MCH_WeaponSet {
     }
 
     public void onSwitchWeapon() {
+        if (hasPendingServerUse() && isOneTickGun()) clearPendingServerUse();
         int cntSwitch = getCurrentWeapon().getInfo().weaponSwitchCount;
         if (this.countWait >= -cntSwitch) {
             if (this.countWait > cntSwitch) {
@@ -287,6 +313,9 @@ public class MCH_WeaponSet {
 
     public void update(Entity shooter, boolean canContinueReload, boolean isUsed) {
         if (this.getCurrentWeapon().getInfo() != null) {
+            if (hasPendingServerUse() && isOneTickGun() && (this.countWait != 1 || this.countReloadWait != 0)) {
+                clearPendingServerUse();
+            }
             if (canContinueReload && this.countReloadWait > 0) {
                 --this.countReloadWait;
                 if (this.countReloadWait == 0 && !this.getFirstWeapon().worldObj.isRemote) {
@@ -489,8 +518,10 @@ public class MCH_WeaponSet {
                             this.lastUsedCount[this.currentWeaponIndex] = crtWpn.getReloadCount() - 10;
                         }
 
+                        // Delay=0 still represents at most one player request per game tick.
+                        this.countWait = crtWpn.interval == 0 && prm.user instanceof EntityPlayer && isOneTickGun()
+                            ? 1 : crtWpn.interval;
                         this.currentWeaponIndex = (this.currentWeaponIndex + 1) % this.weapons.length;
-                        this.countWait = crtWpn.interval;
                         if (usesStoredAmmo && !prm.entity.worldObj.isRemote) {
                             this.setAmmoNum(this.getAmmoNum() - prm.roundsFired);
                             if (this.getAmmoNum() == 0 && (!(prm.entity instanceof MCH_EntityAircraft)

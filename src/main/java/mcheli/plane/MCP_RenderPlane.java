@@ -16,6 +16,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -199,37 +200,42 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
 
             GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT
                     | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_LIGHTING_BIT);
-            this.bindTexture(TEX_EXHAUST_DIR + ef.texturePrefix + frame + ".png");
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glDisable(GL11.GL_CULL_FACE);
-            GL11.glEnable(GL11.GL_DEPTH_TEST);
-            GL11.glDepthMask(true);
-            GL11.glEnable(GL11.GL_ALPHA_TEST);
-            GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
-            GL11.glDisable(GL11.GL_BLEND);
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            RenderHelper.disableStandardItemLighting();
-            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
-
-            // 计算旋转角度
-            float yawDeg = clamp(yawFactor * ef.degreeYaw, -ef.degreeYaw, ef.degreeYaw);
-
             GL11.glPushMatrix();
+            try {
+                GL11.glDisable(GL11.GL_LIGHTING);
+                GL11.glDisable(GL11.GL_CULL_FACE);
+                GL11.glEnable(GL11.GL_DEPTH_TEST);
+                GL11.glDepthMask(true);
+                GL11.glEnable(GL11.GL_ALPHA_TEST);
+                GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+                GL11.glDisable(GL11.GL_BLEND);
+                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+                RenderHelper.disableStandardItemLighting();
+                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
 
-            // 将火焰平移到飞机上的相对位置
-            GL11.glTranslated(ef.pos.xCoord, ef.pos.yCoord, ef.pos.zCoord);
+                float yawDeg = clamp(yawFactor * ef.degreeYaw, -ef.degreeYaw, ef.degreeYaw);
+                GL11.glTranslated(ef.pos.xCoord, ef.pos.yCoord, ef.pos.zCoord);
+                GL11.glRotated(-yawDeg, ef.rot.xCoord, ef.rot.yCoord, ef.rot.zCoord);
+                GL11.glScalef(1.0F, 1.0F, scaleZ);
 
-            GL11.glRotated(-yawDeg, ef.rot.xCoord, ef.rot.yCoord, ef.rot.zCoord);
-
-            GL11.glScalef(1.0F, 1.0F, scaleZ);
-
-            // 渲染火焰模型
-            String flameModelName = (ef.modelName != null && !ef.modelName.isEmpty()) ? ef.modelName : "Exhaustflame";
-            MCH_ModelManager.render("exhaustflames", flameModelName);
-            renderExhaustBacking(flameModelName, ef.texturePrefix);
-
-            GL11.glPopMatrix();
-            GL11.glPopAttrib();
+                String model = ef.modelName != null && !ef.modelName.isEmpty() ? ef.modelName : "Exhaustflame";
+                renderExhaustBacking(model, ef.texturePrefix);
+                this.bindTexture(TEX_EXHAUST_DIR + ef.texturePrefix + frame + ".png");
+                if (!"radar".equalsIgnoreCase(model)) {
+                    // Composite over the solid engine and airframe. Replacing their alpha
+                    // with the plume's low alpha punches holes in vehicle captures.
+                    GL11.glDepthMask(false);
+                    GL11.glAlphaFunc(GL11.GL_GREATER, 0.0F);
+                    GL11.glEnable(GL11.GL_BLEND);
+                    GL14.glBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                            GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+                }
+                MCH_ModelManager.render("exhaustflames", model);
+            } finally {
+                GL11.glPopMatrix();
+                GL11.glPopAttrib();
+            }
         }
     }
 

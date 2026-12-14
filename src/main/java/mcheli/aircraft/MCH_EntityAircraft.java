@@ -3633,19 +3633,28 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
                 for (int k1 = 0; k1 < 2; ++k1) {
                     int l1 = MathHelper.floor_double(super.posY) + k1;
-                    Block block = W_WorldFunc.getBlock(super.worldObj, i1, l1, j1);
-                    if (!W_Block.isNull(block)) {
-                        if (block == W_Block.getSnowLayer()) {
-                            super.worldObj.setBlockToAir(i1, l1, j1);
-                        }
-
-                        if (block == Blocks.waterlily || block == Blocks.cake) {
-                            W_WorldFunc.destroyBlock(super.worldObj, i1, l1, j1, false);
-                        }
-                    }
+                    this.clearCollisionBlock(i1, l1, j1);
                 }
             }
 
+        }
+    }
+
+    public void clearCollisionBlock(int x, int y, int z) {
+        Block block = this.worldObj.getBlock(x, y, z);
+        boolean snow = block == W_Block.getSnowLayer();
+        if (!snow && block != Blocks.waterlily && block != Blocks.cake) {
+            return;
+        }
+        if (this instanceof MCH_EntityTank && (this.worldObj.isRemote ||
+                !Integrations.canVehicleDamageBlockWGC(this.worldObj, this.getRiddenByEntity(),
+                        x, y, z, "mcheli:vehicle_collision"))) {
+            return;
+        }
+        if (snow) {
+            this.worldObj.setBlockToAir(x, y, z);
+        } else {
+            W_WorldFunc.destroyBlock(this.worldObj, x, y, z, false);
         }
     }
 
@@ -6371,8 +6380,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     }
                     if (!this.worldObj.isRemote && w.hasPendingServerUse() && w.canUse()) {
                         MCH_WeaponParam pendingUse = w.consumePendingServerUse(this);
-                        if (pendingUse != null && this.getCurrentWeapon(pendingUse.user) == w) {
-                            this.useCurrentWeapon(pendingUse);
+                        boolean valid = pendingUse != null && !this.isDead && !this.isDestroyed()
+                            && !pendingUse.user.isDead && pendingUse.user.worldObj == this.worldObj
+                            && this.getCurrentWeapon(pendingUse.user) == w && this.canSelectWeapon(pendingUse.user, wid);
+                        boolean fired = valid && this.useCurrentWeapon(pendingUse);
+                        if (!fired || w.countReloadWait > 0) {
+                            w.clearPendingServerUse();
                         }
                         if (pendingUse != null && pendingUse.user instanceof EntityPlayerMP) {
                             PacketUseWeapon.sendWeaponState(this, (EntityPlayerMP)pendingUse.user, wid, w);

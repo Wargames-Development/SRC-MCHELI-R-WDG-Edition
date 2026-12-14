@@ -92,7 +92,7 @@ public class MCH_WeaponMachineGun2 extends MCH_WeaponBase {
         if (!super.worldObj.isRemote) {
             if (!getInfo().fmurBullet.isEmpty()) {
                 if (!MCH_FMURUtil.spawnMountedBullet(this, prm, yaw, pitch)) return false;
-                this.playSound(prm.entity);
+                this.playMachineGunSound(prm);
                 return true;
             }
             int rounds = Math.min(getInfo().roundsPerShot, Math.max(1, prm.roundsFired));
@@ -122,12 +122,12 @@ public class MCH_WeaponMachineGun2 extends MCH_WeaponBase {
                 if (super.worldObj.spawnEntityInWorld(e)) ++prm.roundsFired;
             }
             if (prm.roundsFired == 0) return false;
-            this.playSound(prm.entity);
         } else {
             super.optionParameter1 = this.getCurrentMode();
             MCH_PlayerViewHandler.applyRecoil(getInfo().getRecoilPitch(), getInfo().getRecoilYaw(), getInfo().recoilRecoverFactor);
             spawnMuzzleFlash(worldObj, prm, getInfo(), yaw, pitch, prm.muzzleFlashPosX, prm.muzzleFlashPosY, prm.muzzleFlashPosZ);
         }
+        this.playMachineGunSound(prm);
 
         return true;
     }

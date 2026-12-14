@@ -82,7 +82,7 @@ public class MCH_WeaponMachineGun1 extends MCH_WeaponBase {
         if (!super.worldObj.isRemote) {
             if (!getInfo().fmurBullet.isEmpty()) {
                 if (!MCH_FMURUtil.spawnMountedBullet(this, prm, yaw, pitch)) return false;
-                this.playSound(prm.entity);
+                this.playMachineGunSound(prm);
                 return true;
             }
             double baseTXX = -MathHelper.sin(yaw / 180.0F * (float) Math.PI) * MathHelper.cos(pitch / 180.0F * (float) Math.PI);
@@ -102,7 +102,7 @@ public class MCH_WeaponMachineGun1 extends MCH_WeaponBase {
                 e.posY += e.motionY * 0.5D;
                 e.posZ += e.motionZ * 0.5D;
                 super.worldObj.spawnEntityInWorld(e);
-                this.playSound(prm.entity);
+                this.playMachineGunSound(prm);
                 return true;
             }
 
@@ -158,12 +158,11 @@ public class MCH_WeaponMachineGun1 extends MCH_WeaponBase {
                 e.posZ += e.motionZ * 0.5D;
                 super.worldObj.spawnEntityInWorld(e);
             }
-
-            this.playSound(prm.entity);
         } else {
             MCH_PlayerViewHandler.applyRecoil(getInfo().getRecoilPitch(), getInfo().getRecoilYaw(), getInfo().recoilRecoverFactor);
             spawnMuzzleFlash(worldObj, prm, getInfo(), yaw, pitch, prm.muzzleFlashPosX, prm.muzzleFlashPosY, prm.muzzleFlashPosZ);
         }
+        this.playMachineGunSound(prm);
         return true;
     }
 

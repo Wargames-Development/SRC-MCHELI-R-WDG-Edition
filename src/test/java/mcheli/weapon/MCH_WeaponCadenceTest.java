@@ -2,13 +2,95 @@ package mcheli.weapon;
 
 import java.util.ArrayDeque;
 import java.util.Queue;
+import mcheli.plane.MCP_EntityPlane;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCH_WeaponCadenceTest {
+    @Test public void batchedIntentsDrainOncePerTickAtCurrentPositionAndStop() throws Exception {
+        MCH_WeaponSet gun = gun(1);
+        MCH_WeaponParam request = new MCH_WeaponParam();
+        request.user = allocate(EntityPlayerMP.class);
+        MCP_EntityPlane plane = allocate(MCP_EntityPlane.class);
+        gun.countWait = 1;
+        for (int i = 0; i < 10; ++i) gun.queueServerUse(request);
+        for (int tick = 1; tick <= 2; ++tick) {
+            assertFalse(gun.canUse());
+            gun.update(plane, false, false);
+            assertTrue(gun.canUse());
+            plane.posX = 5.0D * tick;
+            MCH_WeaponParam next = gun.consumePendingServerUse(plane);
+            assertSame(request.user, next.user);
+            assertEquals(plane.posX, next.posX, 0.0D);
+            gun.countWait = 1;
+        }
+        assertNull(gun.consumePendingServerUse(plane));
+    }
+
+    @Test public void noRepeatAcrossOperatorsOptionsReloadsSwitchesOrSlowWeapons() throws Exception {
+        MCH_WeaponParam request = new MCH_WeaponParam();
+        request.user = allocate(EntityPlayerMP.class);
+        MCH_WeaponParam other = new MCH_WeaponParam();
+        other.user = allocate(EntityPlayerMP.class);
+        MCH_WeaponSet gun = gun(1);
+        gun.countWait = 1;
+        gun.queueServerUse(request);
+        gun.queueServerUse(other);
+        other.user = request.user;
+        other.option1 = 1;
+        gun.queueServerUse(other);
+        assertSame(request.user, gun.consumePendingServerUse(request.user).user);
+        assertFalse(gun.hasPendingServerUse());
+        gun.queueServerUse(request);
+        gun.queueServerUse(request);
+        gun.onSwitchWeapon();
+        assertFalse(gun.hasPendingServerUse());
+        gun.countWait = 1;
+        gun.queueServerUse(request);
+        gun.countReloadWait = 2;
+        gun.update(null, false, false);
+        assertFalse(gun.hasPendingServerUse());
+        MCH_WeaponSet slow = gun(5);
+        slow.countWait = 1;
+        slow.queueServerUse(request);
+        slow.queueServerUse(request);
+        assertNotNull(slow.consumePendingServerUse(request.user));
+        assertFalse(slow.hasPendingServerUse());
+    }
+
+    @Test public void operatorHearsRapidFireLocallyWithSoundDelayRespected() throws Exception {
+        MCH_WeaponBase weapon = gun(1).getCurrentWeapon();
+        SoundWorld world = allocate(SoundWorld.class);
+        World.class.getField("isRemote").setBoolean(world, true);
+        MCH_WeaponParam shot = new MCH_WeaponParam();
+        shot.entity = allocate(MCP_EntityPlane.class);
+        shot.entity.worldObj = world;
+        shot.user = allocate(EntityPlayerMP.class);
+        weapon.getInfo().delay = 1;
+        weapon.playMachineGunSound(shot);
+        assertEquals(1, world.sounds);
+        weapon.canPlaySound = false;
+        weapon.playMachineGunSound(shot);
+        weapon.canPlaySound = true;
+        weapon.getInfo().delay = 10;
+        weapon.playMachineGunSound(shot);
+        assertEquals(1, world.sounds);
+    }
+
+    private static class SoundWorld extends WorldClient {
+        int sounds;
+        SoundWorld() { super(null, null, 0, null, null); }
+        @Override public void playSound(double x, double y, double z, String name, float volume, float pitch, boolean delay) {
+            assertFalse(delay);
+            assertTrue(name.startsWith("mcheli:"));
+            ++sounds;
+        }
+    }
+
     @Test public void heatBarTracksServerAfterLongBurstsAndPartialCooldown() throws Exception {
         MCH_WeaponSet client = gun(2);
         MCH_WeaponSet server = gun(2);
@@ -119,9 +201,13 @@ public class MCH_WeaponCadenceTest {
     }
 
     private static World allocateWorld() throws Exception {
+        return allocate(WorldClient.class);
+    }
+
+    private static <T> T allocate(Class<T> type) throws Exception {
         java.lang.reflect.Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         singleton.setAccessible(true);
-        return (World) ((sun.misc.Unsafe) singleton.get(null)).allocateInstance(WorldClient.class);
+        return type.cast(((sun.misc.Unsafe) singleton.get(null)).allocateInstance(type));
     }
 
     private static MCH_WeaponSet gun(int interval) throws Exception {

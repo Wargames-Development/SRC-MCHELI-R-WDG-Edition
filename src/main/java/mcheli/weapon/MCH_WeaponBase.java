@@ -3,8 +3,12 @@ package mcheli.weapon;
 import mcheli.MCH_Lib;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.wrapper.W_McClient;
+import mcheli.wrapper.W_MOD;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.server.S29PacketSoundEffect;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.MovingObjectPosition.MovingObjectType;
@@ -219,6 +223,31 @@ public abstract class MCH_WeaponBase {
             Vec3 v = Vec3.createVectorHelper(muzzlePos.xCoord, muzzlePos.yCoord, muzzlePos.zCoord);
             float roll = entity instanceof MCH_EntityAircraft ? ((MCH_EntityAircraft) entity).getRotRoll() : 0.0F;
             return MCH_Lib.RotVec3(v, -entity.rotationYaw, -entity.rotationPitch, -roll);
+        }
+    }
+
+    protected void playMachineGunSound(MCH_WeaponParam prm) {
+        if (!this.canPlaySound) return;
+        Entity source = prm.entity;
+        MCH_WeaponInfo info = this.getInfo();
+        if (!(source instanceof MCH_EntityAircraft) || !(prm.user instanceof EntityPlayer) || info.delay > 4
+            || (!source.worldObj.isRemote && !(prm.user instanceof EntityPlayerMP))) {
+            this.playSound(source);
+            return;
+        }
+
+        // The operator already predicts recoil and flash. Waiting for S29 batches the sound
+        // behind chunk traffic. Keep the vanilla broadcast origin and radius for everyone else.
+        String sound = W_MOD.DOMAIN + ":" + info.soundFileName;
+        float volume = info.soundVolume;
+        float pitch = info.soundPitch * (1.0F - info.soundPitchRandom) + rand.nextFloat() * info.soundPitchRandom;
+        if (source.worldObj.isRemote) {
+            source.worldObj.playSound(source.posX, source.posY, source.posZ, sound, volume, pitch, false);
+        } else {
+            EntityPlayerMP operator = (EntityPlayerMP)prm.user;
+            operator.mcServer.getConfigurationManager().sendToAllNearExcept(operator,
+                source.posX, source.posY, source.posZ, 16.0D * Math.max(1.0F, volume), source.dimension,
+                new S29PacketSoundEffect(sound, source.posX, source.posY, source.posZ, volume, pitch));
         }
     }
 

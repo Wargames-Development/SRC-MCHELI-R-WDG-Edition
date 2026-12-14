@@ -6,9 +6,7 @@ import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.particles.MCH_ParticlesUtil;
-import mcheli.wrapper.W_Block;
 import mcheli.wrapper.W_Lib;
-import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.MathHelper;
@@ -254,7 +252,7 @@ public class MCH_WheelManager {
 
     public void updateBlock() {
         MCH_Config var10000 = MCH_MOD.config;
-        if (MCH_Config.Collision_DestroyBlock.prmBool) {
+        if (!this.parent.worldObj.isRemote && MCH_Config.Collision_DestroyBlock.prmBool) {
             MCH_EntityAircraft ac = this.parent;
             MCH_EntityWheel[] arr$ = this.wheels;
             int len$ = arr$.length;
@@ -265,14 +263,7 @@ public class MCH_WheelManager {
                 int x = (int) (v.xCoord + 0.5D);
                 int y = (int) (v.yCoord + 0.5D);
                 int z = (int) (v.zCoord + 0.5D);
-                Block block = ac.worldObj.getBlock(x, y, z);
-                if (block == W_Block.getSnowLayer()) {
-                    ac.worldObj.setBlockToAir(x, y, z);
-                }
-
-                if (block == Blocks.waterlily || block == Blocks.cake) {
-                    W_WorldFunc.destroyBlock(ac.worldObj, x, y, z, false);
-                }
+                ac.clearCollisionBlock(x, y, z);
             }
 
         }
