@@ -39,6 +39,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.multiplayer.ChunkProviderClient;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -1029,8 +1030,14 @@ public class MCH_RenderRWR {
         boolean followTurretYaw = (ac instanceof MCH_EntityTank) && ac.getAcInfo().radarFollowTurretYaw;
         double adjustedCy = planeAdaptiveLayout ? sy + radius
             : computeRadarPanelCenterY(sy, radius, scanAngleDeg, elevationDeg, elevationRef, elevationCoverage);
-        // Keep radar UI orientation fixed on screen; do not rotate with aircraft attitude.
+        boolean cameraUp = leftAligned && isTwsLikeMode(searchType);
+        double cameraYaw = RenderManager.instance.playerViewY;
         double axisDeg = -90.0D;
+        if (cameraUp) {
+            // Cancel the reference already subtracted from contact bearings. AIRCRAFT uses hull yaw.
+            boolean turretReference = followTurretYaw && !"AIRCRAFT".equalsIgnoreCase(elevationRef);
+            axisDeg += getRadarReferenceYawDeg(ac, partialTicks, turretReference) - cameraYaw;
+        }
         int scanTick = Math.max(1, ac.getAcInfo().radarScanTick);
         long t = ac.worldObj.getTotalWorldTime();
         int aircraftId = ac.getEntityId();
@@ -1087,6 +1094,13 @@ public class MCH_RenderRWR {
             drawAcmScanOverlay(sc, acmFovDeg, radarUiColor, ac.ticksExisted, followTurretYaw);
         }
         drawDataLinkFovRing(ac, player, trackState, sc);
+        if (cameraUp) {
+            // Minecraft yaw 180 is north. Screen angles start at the right and increase clockwise.
+            double north = Math.toRadians(90.0D - cameraYaw);
+            double insetRadius = radius - 7.0D;
+            drawRadarText(mc, sc, "N", sx + Math.cos(north) * insetRadius,
+                adjustedCy + Math.sin(north) * insetRadius - 4.0D, radarUiColor, true, 0.9F);
+        }
         int modeY = radarPanelTitleY(adjustedCy, radius, leftAligned);
         int scaleY = Math.max(modeY + RADAR_RANGE_GAP, radarPanelScaleY(adjustedCy, radius));
         drawRadarText(mc, sc, title, sx, modeY, radarUiColor, true, 1.00F);
