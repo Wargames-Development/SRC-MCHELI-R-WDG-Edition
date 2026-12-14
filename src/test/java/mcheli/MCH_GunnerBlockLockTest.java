@@ -9,6 +9,25 @@ import static org.junit.Assert.assertSame;
 
 public class MCH_GunnerBlockLockTest {
     @Test
+    public void helicopterWaitsForContinuousIdleAndReacquiresOnce() {
+        MCH_GunnerBlockLock lock = new MCH_GunnerBlockLock();
+        Vec3 direction = Vec3.createVectorHelper(0, -1, 0);
+        Vec3 eye = Vec3.createVectorHelper(35, 100, 0);
+        org.junit.Assert.assertFalse(lock.manualHelicopterLook(false, 0));
+        assertSame(eye, lock.aimToTrace(eye, direction, false).eye);
+        org.junit.Assert.assertTrue(lock.manualHelicopterLook(true, 0));
+        org.junit.Assert.assertTrue(lock.manualHelicopterLook(false, 50_000_000L));
+        org.junit.Assert.assertTrue(lock.manualHelicopterLook(true, 90_000_000L));
+        org.junit.Assert.assertTrue(lock.manualHelicopterLook(false, 209_000_000L));
+        org.junit.Assert.assertFalse(lock.manualHelicopterLook(false, 210_000_000L));
+        assertSame(eye, lock.aimToTrace(eye, direction, false).eye);
+        assertNull(lock.aimToTrace(eye, direction, false));
+        lock.manualHelicopterLook(true, 220_000_000L);
+        lock.reset();
+        org.junit.Assert.assertFalse(lock.manualHelicopterLook(false, 221_000_000L));
+    }
+
+    @Test
     public void firstStillFrameUsesTheLastSteeredRayFromBeforeTheAircraftMoved() {
         MCH_GunnerBlockLock lock = new MCH_GunnerBlockLock();
         Vec3 direction = Vec3.createVectorHelper(0, -1, 0);

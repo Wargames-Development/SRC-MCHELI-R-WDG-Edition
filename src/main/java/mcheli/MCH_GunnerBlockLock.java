@@ -16,6 +16,7 @@ import net.minecraft.world.World;
 
 /** Client camera stabilization on terrain or a laser-tracked vehicle. */
 final class MCH_GunnerBlockLock {
+    private static final long HELI_IDLE_NANOS = 120_000_000L;
     private static final int TRACE_RANGE = 800;
     private static final long DH_RETRY_NANOS = 50_000_000L;
     private static final long DH_WAIT_NANOS = 1_500_000_000L;
@@ -32,6 +33,8 @@ final class MCH_GunnerBlockLock {
     private long nextDhQuery;
     private AimRay lastSteeredAim;
     private boolean awaitingAim = true;
+    private boolean waitingForIdle;
+    private long lastMouseInput;
     private boolean followingVehicle;
     private boolean hasAim;
     private long lastAimFrame;
@@ -39,6 +42,7 @@ final class MCH_GunnerBlockLock {
     private float pitch;
 
     void reset() {
+        waitingForIdle = false;
         aircraft = null;
         player = null;
         mount = null;
@@ -74,6 +78,7 @@ final class MCH_GunnerBlockLock {
             view.rotationPitch = limitGunPitch(currentAircraft, currentPlayer, gun, view.rotationPitch);
             view.prevRotationPitch = limitGunPitch(currentAircraft, currentPlayer, gun, view.prevRotationPitch);
         }
+        if (helicopter) mouseMoving = manualHelicopterLook(mouseMoving, System.nanoTime());
         boolean follow = !mouseMoving && vehicleTarget != null;
         if (follow) {
             if (!followingVehicle) {
@@ -93,8 +98,8 @@ final class MCH_GunnerBlockLock {
             // Manual helicopter aim is already sampled per render frame. Trace from the
             // current optic when the mouse stops so aircraft motion can't shift the lock.
             Vec3 direction = view.getLook(helicopter ? 1.0F : partialTicks);
-            AimRay aim = aimToTrace(eye, direction, mouseMoving);
-            if (helicopter && aim != null) aim = new AimRay(eye, direction);
+            AimRay aim = helicopter && mouseMoving ? null : aimToTrace(eye, direction, mouseMoving);
+
             if (aim != null) acquire(world, aim);
             if (pendingAim != null) updateDhAim(world, System.nanoTime());
         }
@@ -169,6 +174,18 @@ final class MCH_GunnerBlockLock {
     static float smoothAngle(float current, float target, double seconds) {
         return current + MathHelper.wrapAngleTo180_float(target - current)
             * (float) -Math.expm1(-VEHICLE_FOLLOW_RESPONSE * seconds);
+    }
+
+    // Slow mouse movement can leave several render frames between input samples.
+    boolean manualHelicopterLook(boolean moved, long now) {
+        if (moved) {
+            lastMouseInput = now;
+            waitingForIdle = true;
+            awaitingAim = true;
+        } else if (waitingForIdle && now - lastMouseInput >= HELI_IDLE_NANOS) {
+            waitingForIdle = false;
+        }
+        return waitingForIdle;
     }
 
     AimRay aimToTrace(Vec3 eye, Vec3 direction, boolean mouseMoving) {
