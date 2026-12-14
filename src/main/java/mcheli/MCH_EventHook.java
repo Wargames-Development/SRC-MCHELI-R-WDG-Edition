@@ -7,6 +7,7 @@ import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.aircraft.MCH_ItemAircraft;
 import mcheli.chain.MCH_ItemChain;
 import mcheli.command.MCH_Command;
+import mcheli.lweapon.MCH_ItemLightWeaponBase;
 import mcheli.mob.MCH_EntityGunner;
 import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.wrapper.W_Entity;
@@ -29,6 +30,7 @@ import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingSetAttackTargetEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.entity.player.EntityInteractEvent;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 
 import java.util.List;
 import java.util.UUID;
@@ -36,6 +38,14 @@ import java.util.UUID;
 public class MCH_EventHook extends W_EventHook {
     private static final double MONSTER_GUNNER_TARGET_RANGE_H = 24.0D;
     private static final double MONSTER_GUNNER_TARGET_RANGE_V = 8.0D;
+
+    @SubscribeEvent
+    public void onLauncherPickup(EntityItemPickupEvent event) {
+        if (!event.entityPlayer.worldObj.isRemote && MCH_ItemLightWeaponBase.isLimitedLauncher(event.item.getEntityItem())
+                && MCH_ItemLightWeaponBase.launcherCount(event.entityPlayer) > 0) {
+            event.setCanceled(true);
+        }
+    }
 
     public void commandEvent(CommandEvent event) {
         MCH_Command.onCommandEvent(event);

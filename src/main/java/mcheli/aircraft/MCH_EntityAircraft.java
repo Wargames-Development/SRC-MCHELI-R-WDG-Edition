@@ -3198,10 +3198,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (this.worldObj.isRemote) {
             return !this.getCommonStatus(CMN_ID_MOVING);
         }
-        // Friction can leave residual motion too small to change the stored position.
-        return this.posX + this.motionX == this.posX
-            && this.posY + this.motionY == this.posY
-            && this.posZ + this.motionZ == this.posZ;
+        // Ignore residual drift after braking, independent of the vehicle's world coordinates.
+        double speedSq = this.motionX * this.motionX + this.motionY * this.motionY + this.motionZ * this.motionZ;
+        return speedSq < 0.01D * 0.01D;
     }
 
     private boolean canReloadWeaponsHere() {
@@ -5848,6 +5847,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 }
             }
 
+            if ("m2a3".equalsIgnoreCase(this.getAcInfo().name)) {
+                MCH_WeaponSet cannon = null;
+                for (MCH_WeaponSet set : var7) {
+                    if (set != null && (set.isEqual("ac_m2a3_m919") || set.isEqual("ac_m2a3_m792"))) {
+                        if (cannon == null) cannon = set;
+                        else set.shareHeatWith(cannon);
+                    }
+                }
+            }
             return var7;
         } else {
             return new MCH_WeaponSet[]{this.dummyWeapon};

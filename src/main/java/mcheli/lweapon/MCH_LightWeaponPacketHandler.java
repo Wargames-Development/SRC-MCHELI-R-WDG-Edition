@@ -25,6 +25,7 @@ public class MCH_LightWeaponPacketHandler {
             //}
 
             ItemStack is = player.getHeldItem();
+            if (MCH_ItemLightWeaponBase.isLimitedLauncher(is) && MCH_ItemLightWeaponBase.launcherCount(player) > 1) return;
             if (is != null) {
                 if (is.getItem() instanceof MCH_ItemLightWeaponBase) {
                     MCH_ItemLightWeaponBase lweapon = (MCH_ItemLightWeaponBase) is.getItem();

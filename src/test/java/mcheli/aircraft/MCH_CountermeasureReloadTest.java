@@ -184,7 +184,13 @@ public class MCH_CountermeasureReloadTest {
             assertEquals(2, player.inventory.mainInventory[5].stackSize);
             assertEquals(0, aircraft.syncs);
 
-            aircraft.motionZ = 0.0D;
+            aircraft.motionX = 0.008D;
+            aircraft.motionZ = -0.008D;
+            assertFalse(aircraft.isStationaryForReload());
+
+            aircraft.motionX = 0.003D;
+            aircraft.motionY = -0.001D;
+            aircraft.motionZ = 0.004D;
             assertTrue(aircraft.rearmCountermeasures(player));
             assertEquals(1, player.inventory.mainInventory[5].stackSize);
         }

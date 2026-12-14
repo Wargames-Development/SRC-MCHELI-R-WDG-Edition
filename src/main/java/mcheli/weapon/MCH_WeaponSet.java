@@ -32,6 +32,7 @@ public class MCH_WeaponSet {
     public float rotBay;
     public float prevRotBay;
     public MCH_WeaponSet.Recoil[] recoilBuf;
+    private MCH_WeaponSet heatOwner = this;
     public int currentHeat;
     public int cooldownSpeed;
     public int countWait;
@@ -111,6 +112,18 @@ public class MCH_WeaponSet {
                 ((MCH_WeaponTvMissile) weapon).guidanceSystem = designator;
             }
         }
+    }
+
+    public void shareHeatWith(MCH_WeaponSet cannon) {
+        heatOwner = cannon.heatOwner;
+    }
+
+    public int getCurrentHeat() {
+        return heatOwner.currentHeat;
+    }
+
+    public int getCooldownSpeed() {
+        return heatOwner.cooldownSpeed;
     }
 
     public boolean isEqual(String s) {
@@ -335,7 +348,7 @@ public class MCH_WeaponSet {
                 }
             }
 
-            if (this.currentHeat > 0) {
+            if (heatOwner == this && this.currentHeat > 0) {
                 if (this.currentHeat < this.getCurrentWeapon().getInfo().maxHeatCount) {
                     ++this.cooldownSpeed;
                 }
@@ -475,7 +488,7 @@ public class MCH_WeaponSet {
             }
 
             boolean usesStoredAmmo = this.getAmmoNumMax() > 0 && !prm.isInfinity;
-            if ((!usesStoredAmmo || this.getAmmoNum() > 0) && (info.maxHeatCount <= 0 || this.currentHeat < info.maxHeatCount)) {
+            if ((!usesStoredAmmo || this.getAmmoNum() > 0) && (info.maxHeatCount <= 0 || heatOwner.currentHeat < info.maxHeatCount)) {
                 crtWpn.canPlaySound = this.soundWait == 0;
                 setWeaponRotation(prm, crtWpn);
                 if (info.accuracy > 0.0F && info.roundsPerShot == 1) {
@@ -489,8 +502,8 @@ public class MCH_WeaponSet {
 
                 prm.rotYaw = MathHelper.wrapAngleTo180_float(prm.rotYaw);
                 prm.rotPitch = MathHelper.wrapAngleTo180_float(prm.rotPitch);
-                int heatBeforeClientPrediction = this.currentHeat;
-                int cooldownSpeedBeforeClientPrediction = this.cooldownSpeed;
+                int heatBeforeClientPrediction = heatOwner.currentHeat;
+                int cooldownSpeedBeforeClientPrediction = heatOwner.cooldownSpeed;
                 prm.roundsFired = usesStoredAmmo ? Math.min(info.roundsPerShot, this.getAmmoNum()) : info.roundsPerShot;
                 if (crtWpn.use(prm)) {
                     // Predict timing and visuals locally, but keep ammo and heat unchanged until
@@ -500,10 +513,10 @@ public class MCH_WeaponSet {
                         || prm.user instanceof MCH_EntityGunner;
                     if (applyShotState) {
                         if (info.maxHeatCount > 0) {
-                            this.cooldownSpeed = 1;
-                            this.currentHeat += crtWpn.heatCount * prm.roundsFired;
-                            if (this.currentHeat >= info.maxHeatCount) {
-                                this.currentHeat += 30;
+                            heatOwner.cooldownSpeed = 1;
+                            heatOwner.currentHeat += crtWpn.heatCount * prm.roundsFired;
+                            if (heatOwner.currentHeat >= info.maxHeatCount) {
+                                heatOwner.currentHeat += 30;
                             }
                         }
 
@@ -532,8 +545,8 @@ public class MCH_WeaponSet {
 
                         prm.result = true;
                         if (prm.entity.worldObj.isRemote) {
-                            this.currentHeat = heatBeforeClientPrediction;
-                            this.cooldownSpeed = cooldownSpeedBeforeClientPrediction;
+                            heatOwner.currentHeat = heatBeforeClientPrediction;
+                            heatOwner.cooldownSpeed = cooldownSpeedBeforeClientPrediction;
                         }
                     } else {
                         if (prm.user instanceof EntityPlayer) {
@@ -677,10 +690,10 @@ public class MCH_WeaponSet {
     }
 
     public void applyServerUseState(int ammo, int restAmmo, int heat, int weaponIndex, int wait, int reloadWait, int coolingSpeed) {
-        this.cooldownSpeed = Math.max(1, coolingSpeed);
+        heatOwner.cooldownSpeed = Math.max(1, coolingSpeed);
         this.setAmmoNum(ammo);
         this.setRestAllAmmoNum(restAmmo);
-        this.currentHeat = Math.max(0, heat);
+        heatOwner.currentHeat = Math.max(0, heat);
         // This acknowledges an earlier predicted shot. Reapplying its full positive
         // cooldown on arrival makes automatic fire depend on round-trip latency.
         // Reload/switch delays still reconcile exactly; the server validates every shot.

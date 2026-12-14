@@ -1697,12 +1697,7 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
     }
 
     public void destroyBlock(int bx, int by, int bz) {
-        if (super.rand.nextInt(8) == 0) {
-            W_WorldFunc.destroyBlock(super.worldObj, bx, by, bz, true);
-        } else {
-            super.worldObj.setBlockToAir(bx, by, bz);
-        }
-
+        super.worldObj.setBlockToAir(bx, by, bz);
     }
 
     private void updateWheeledMotion(boolean canMove, boolean grounded, boolean floating) {

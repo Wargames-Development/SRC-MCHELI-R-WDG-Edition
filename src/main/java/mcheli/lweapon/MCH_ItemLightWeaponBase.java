@@ -1,6 +1,9 @@
 package mcheli.lweapon;
 
+import mcheli.MCH_MOD;
 import mcheli.wrapper.W_Item;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.EnumAction;
@@ -58,6 +61,45 @@ public class MCH_ItemLightWeaponBase extends W_Item {
             return name;
         } else {
             return "";
+        }
+    }
+
+    public static boolean isLimitedLauncher(ItemStack stack) {
+        return stack != null && stack.getItem() instanceof MCH_ItemLightWeaponBase
+            && (stack.getItem() == MCH_MOD.itemStinger || stack.getItem() == MCH_MOD.itemJavelin);
+    }
+
+    public static int launcherCount(EntityPlayer player) {
+        int count = 0;
+        for (ItemStack stack : player.inventory.mainInventory) {
+            if (isLimitedLauncher(stack)) count += stack.stackSize;
+        }
+        return count;
+    }
+
+    @Override
+    public void onUpdate(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
+        if (world.isRemote || !(entity instanceof EntityPlayer) || !isLimitedLauncher(stack)) return;
+        EntityPlayer player = (EntityPlayer) entity;
+        ItemStack[] slots = player.inventory.mainInventory;
+        if (slot < 0 || slot >= slots.length || slots[slot] != stack) return;
+
+        // Chest transfers and existing saves bypass pickup. Keep the first inventory slot.
+        int keep = 1;
+        for (int i = 0; i < slot; ++i) {
+            if (isLimitedLauncher(slots[i])) {
+                keep = 0;
+                break;
+            }
+        }
+        if (stack.stackSize <= keep) return;
+        ItemStack extra = stack.copy();
+        extra.stackSize -= keep;
+        EntityItem drop = new EntityItem(world, player.posX, player.posY, player.posZ, extra);
+        drop.delayBeforeCanPickup = 20;
+        if (world.spawnEntityInWorld(drop)) {
+            player.inventory.decrStackSize(slot, extra.stackSize);
+            player.inventory.markDirty();
         }
     }
 

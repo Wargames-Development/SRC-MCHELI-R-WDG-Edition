@@ -91,6 +91,23 @@ public class MCH_WeaponCadenceTest {
         }
     }
 
+    @Test public void sharedBarrelCoolsOnceAndKeepsSeparateAmmo() throws Exception {
+        MCH_WeaponSet ap = gun(2);
+        MCH_WeaponSet he = gun(2);
+        ap.getInfo().maxHeatCount = he.getInfo().maxHeatCount = 400;
+        he.shareHeatWith(ap);
+        ap.applyServerUseState(10, 0, 80, 0, 0, 0, 19);
+        assertEquals(80, he.getCurrentHeat());
+        he.update(null, true, false);
+        ap.update(null, true, false);
+        assertEquals(78, he.getCurrentHeat());
+        assertEquals(20, he.getCooldownSpeed());
+        he.applyServerUseState(5, 0, 120, 0, 0, 0, 1);
+        assertEquals(120, ap.getCurrentHeat());
+        assertEquals(10, ap.getAmmoNum());
+        assertEquals(5, he.getAmmoNum());
+    }
+
     @Test public void heatBarTracksServerAfterLongBurstsAndPartialCooldown() throws Exception {
         MCH_WeaponSet client = gun(2);
         MCH_WeaponSet server = gun(2);

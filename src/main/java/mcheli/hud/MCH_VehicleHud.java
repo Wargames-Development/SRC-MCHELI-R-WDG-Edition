@@ -275,7 +275,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 if (reticle && !missileView && activeSet != null && weapon.maxHeatCount > 0
                     && ("machinegun1".equalsIgnoreCase(weapon.type) || "machinegun2".equalsIgnoreCase(weapon.type))) {
                     int labelY = centerY + (gunCue ? 44 : helicopterCue ? 25 : 33);
-                    drawWeaponHeat(activeSet.currentHeat, weapon.maxHeatCount, labelY + mc.fontRenderer.FONT_HEIGHT + 3);
+                    drawWeaponHeat(activeSet.getCurrentHeat(), weapon.maxHeatCount, labelY + mc.fontRenderer.FONT_HEIGHT + 3);
                 }
                 if (showHints) {
                     drawControlHints(aircraft, player, dummy ? null : activeWeapon, profile, thirdPerson, gunnerCompass, flightHud);

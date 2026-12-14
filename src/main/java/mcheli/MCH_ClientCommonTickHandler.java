@@ -1450,6 +1450,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 return;
             }
             if ((event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS
+                || event.type == RenderGameOverlayEvent.ElementType.HEALTH
+                || event.type == RenderGameOverlayEvent.ElementType.FOOD
+                || event.type == RenderGameOverlayEvent.ElementType.EXPERIENCE
                 || event.type == RenderGameOverlayEvent.ElementType.HOTBAR)
                 && MCH_VehicleControls.occupied(mc) != null) {
                 event.setCanceled(true);

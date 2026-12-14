@@ -154,7 +154,7 @@ public class MCH_EntityGunner extends EntityLivingBase {
                 targetEntity == null ? -1 : targetEntity.getEntityId(),
                 scannedMissiles, interceptableMissiles, eligibleTargets,
                 rejectedTeam, rejectedSight, rejectedTraverse, rejectedIntercept, fireYawError, firePitchError,
-                ws == null ? -1 : ws.getAmmoNum(), ws == null ? -1 : ws.currentHeat);
+                ws == null ? -1 : ws.getAmmoNum(), ws == null ? -1 : ws.getCurrentHeat());
             if (ac != null && ac.getAcInfo() != null && ws != null && ws.getInfo() != null && ws.getCurrentWeapon() != null) {
                 MCH_AircraftInfo.Weapon mount = ac.getAcInfo().getWeaponById(ac.getCurrentWeaponID(this));
                 if (mount != null) MCH_Lib.Log(worldObj,

@@ -312,7 +312,7 @@ public class MCH_EntityContainer extends W_EntityContainer implements MCH_IEntit
                             if (W_WorldFunc.isEqualBlock(super.worldObj, var24, l1, j1, W_Block.getSnowLayer())) {
                                 super.worldObj.setBlockToAir(var24, l1, j1);
                             } else if (W_WorldFunc.isEqualBlock(super.worldObj, var24, l1, j1, Blocks.waterlily)) {
-                                W_WorldFunc.destroyBlock(super.worldObj, var24, l1, j1, true);
+                                W_WorldFunc.destroyBlock(super.worldObj, var24, l1, j1, false);
                             }
                         }
                     }

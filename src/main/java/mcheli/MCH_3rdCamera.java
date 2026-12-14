@@ -21,6 +21,7 @@ import net.minecraft.world.World;
 @SideOnly(Side.CLIENT)
 public class MCH_3rdCamera extends EntityLivingBase {
 
+    private static final double CHASE_HEIGHT_RATIO = 0.235D;
     private static final float VANILLA_EYE_OFFSET = 1.62F;
     private static final double ROTATION_HALF_LIFE = 0.025D;
     private static final long COCKPIT_EXIT_NANOS = 380_000_000L;
@@ -261,7 +262,7 @@ public class MCH_3rdCamera extends EntityLivingBase {
 
     static Vec3 planeFramingOffset(Quaternion rotation, double distance) {
         Vec3 nose = forward(rotation, false);
-        double height = distance * 0.235D;
+        double height = distance * CHASE_HEIGHT_RATIO;
         // Project vertical onto the view plane. This keeps the cockpit below the
         // reticle at every bank angle and fades the offset during vertical flight.
         return Vec3.createVectorHelper(-height * nose.yCoord * nose.xCoord,
@@ -280,7 +281,6 @@ public class MCH_3rdCamera extends EntityLivingBase {
         interpolate(chaseRotation, vehicleRotation, chase ? follow : 1.0F);
         double x = chaseRotation.x, y = chaseRotation.y, z = chaseRotation.z, w = chaseRotation.w;
         boolean planeChase = chase && entity instanceof MCP_EntityPlane;
-        double height = chase ? pivotHeight * 0.5D : pivotHeight;
         aircraftX = entity.lastTickPosX + dx * positionFraction;
         aircraftY = entity.lastTickPosY + dy * positionFraction;
         aircraftZ = entity.lastTickPosZ + dz * positionFraction;
@@ -293,6 +293,8 @@ public class MCH_3rdCamera extends EntityLivingBase {
             pivotY += offset.yCoord;
             pivotZ += offset.zCoord;
         } else {
+            // Helicopters bank with the camera. Keep the sight above the model even at close zoom.
+            double height = chase ? Math.max(pivotHeight, distance * CHASE_HEIGHT_RATIO) : pivotHeight;
             pivotX += 2.0D * (x * y - z * w) * height;
             pivotY += (1.0D - 2.0D * (x * x + z * z)) * height;
             pivotZ += 2.0D * (y * z + x * w) * height;

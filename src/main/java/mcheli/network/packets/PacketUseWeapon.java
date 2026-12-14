@@ -282,10 +282,10 @@ public class PacketUseWeapon extends PacketBase {
         int packedWeaponState = (weaponId & 0xFFFF) | ((weapon.getCurrentWeaponIndex() & 0xFFFF) << 16);
         long packedAmmoState = ((long)weapon.getAmmoNum() & AMMO_MASK)
             | (((long)weapon.getRestAllAmmoNum() & AMMO_MASK) << 15)
-            | (((long)weapon.currentHeat & HEAT_MASK) << 30);
+            | (((long)weapon.getCurrentHeat() & HEAT_MASK) << 30);
         MCH_MOD.getPacketHandler().sendTo(new PacketUseWeapon(
             ac.getEntityId(), packedWeaponState,
-            (double)packedAmmoState, weapon.countWait, packReloadState(weapon.countReloadWait, weapon.cooldownSpeed)
+            (double)packedAmmoState, weapon.countWait, packReloadState(weapon.countReloadWait, weapon.getCooldownSpeed())
         ), player);
     }
 

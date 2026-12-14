@@ -206,8 +206,10 @@ public final class MCH_VehicleControls {
             lastOpticalZoom = 1.0F;
         }
         if (aircraft == null && current != null) vanillaDistance = W_Reflection.getThirdPersonDistance();
-        if (current == null) W_Reflection.setThirdPersonDistance(vanillaDistance);
-        else {
+        if (current == null) {
+            Minecraft.getMinecraft().gameSettings.thirdPersonView = 0;
+            W_Reflection.setThirdPersonDistance(vanillaDistance);
+        } else {
             chaseDistance = targetChaseDistance = MCH_3rdCamera.defaultDistance(current);
             W_Reflection.setThirdPersonDistance(chaseDistance);
         }

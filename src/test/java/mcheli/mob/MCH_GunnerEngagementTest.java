@@ -1040,7 +1040,7 @@ public class MCH_GunnerEngagementTest {
         f.world.floorY = 63;
         pilot.inventory.mainInventory[0].stackSize = 8;
         turret.onGround = true;
-        for (double[] motion : new double[][]{{0.1D, 0.0D, 0.0D}, {0.0D, 0.01D, 0.0D}, {0.0D, 0.0D, -0.001D}}) {
+        for (double[] motion : new double[][]{{0.1D, 0.0D, 0.0D}, {0.0D, 0.01D, 0.0D}, {0.0D, 0.0D, -0.01D}}) {
             turret.motionX = motion[0];
             turret.motionY = motion[1];
             turret.motionZ = motion[2];
@@ -1049,7 +1049,7 @@ public class MCH_GunnerEngagementTest {
             assertEquals("Moving vehicles cannot spend reload items", 8, pilot.inventory.mainInventory[0].stackSize);
             assertEquals(0, f.call(weapon, "getRestAllAmmoNum", new Class[0]));
         }
-        turret.motionZ = 0.0D;
+        turret.motionZ = -0.001D; // Residual drift after stopping must allow reloads.
         turret.onGround = false;
         f.call(turret, "requestWeaponReload", requestArgs, pilot, 0);
         f.call(turret, "updateSupplyAmmo", new Class[0]);
