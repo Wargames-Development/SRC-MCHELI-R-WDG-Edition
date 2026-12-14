@@ -13,12 +13,12 @@ import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.hud.VehicleHudViewport;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.W_MOD;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -86,12 +86,12 @@ public class MCH_RenderMortarRadar {
             ? ac.getLandInDistance(player)
             : -1.0D;
 
-        ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+        VehicleHudViewport resolution = new VehicleHudViewport(mc.displayWidth, mc.displayHeight, event.resolution.getScaleFactor());
         double radarSize = radarSize(resolution);
         if (radarSize <= 0.0D) return;
         double radarRadius = radarSize / 2.0D;
         double centerX = LEFT_MARGIN + radarRadius;
-        double centerY = resolution.getScaledHeight_double() / 2.0D;
+        double centerY = resolution.height / 2.0D;
         double radarTop = centerY - radarRadius;
         double crossSize = radarSize * CROSS_SIZE_RATIO;
         double targetSize = Math.max(1.0D, radarSize * TARGET_SIZE_RATIO);
@@ -103,6 +103,7 @@ public class MCH_RenderMortarRadar {
         double maxDistanceSq = maxDistance * maxDistance;
 
         GL11.glPushMatrix();
+        resolution.applyScale();
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
@@ -189,9 +190,9 @@ public class MCH_RenderMortarRadar {
         GL11.glPopMatrix();
     }
 
-    public static int rightEdge(MCH_EntityAircraft ac, EntityPlayer player, ScaledResolution resolution, int top, int bottom) {
+    public static int rightEdge(MCH_EntityAircraft ac, EntityPlayer player, VehicleHudViewport resolution, int top, int bottom) {
         double size = radarSize(resolution);
-        double centerY = resolution.getScaledHeight_double() / 2.0D;
+        double centerY = resolution.height / 2.0D;
         int labelY = rangeLabelY(centerY - size / 2.0D, Minecraft.getMinecraft().fontRenderer.FONT_HEIGHT);
         if (size <= 0.0D || top >= bottom || top >= centerY + size / 2.0D || bottom <= labelY) return 0;
         MCH_WeaponInfo weapon = getSelectedWeaponInfo(ac, player);
@@ -199,9 +200,9 @@ public class MCH_RenderMortarRadar {
         return (int)Math.ceil(LEFT_MARGIN + size);
     }
 
-    private static double radarSize(ScaledResolution resolution) {
-        return Math.min(resolution.getScaledHeight_double() * RADAR_SIZE / SCREEN_HEIGHT_REFERENCE,
-            resolution.getScaledWidth_double() / 3.0D - LEFT_MARGIN);
+    private static double radarSize(VehicleHudViewport resolution) {
+        return Math.min(resolution.height * RADAR_SIZE / SCREEN_HEIGHT_REFERENCE,
+            resolution.width / 3.0D - LEFT_MARGIN);
     }
 
     private static int rangeLabelY(double radarTop, int fontHeight) {

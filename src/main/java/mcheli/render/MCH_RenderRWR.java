@@ -12,6 +12,7 @@ import mcheli.MCH_RWRThreatTable;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.hud.VehicleHudViewport;
 import mcheli.helicopter.MCH_HeliInfoManager;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.network.packets.PacketRadarLockState;
@@ -36,7 +37,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.Gui;
-import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.multiplayer.ChunkProviderClient;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.entity.RenderManager;
@@ -54,6 +54,7 @@ import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -139,7 +140,6 @@ public class MCH_RenderRWR {
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
         World world = mc.theWorld;
-        ScaledResolution sc = new ScaledResolution(Minecraft.getMinecraft(), Minecraft.getMinecraft().displayWidth, Minecraft.getMinecraft().displayHeight);
         if (player == null || world == null) return;
 
         //获取玩家机载武器
@@ -155,6 +155,18 @@ public class MCH_RenderRWR {
         if (ac == null || ac.getAcInfo() == null) {
             return;
         }
+        VehicleHudViewport sc = new VehicleHudViewport(mc.displayWidth, mc.displayHeight, event.resolution.getScaleFactor());
+        GL11.glPushMatrix();
+        try {
+            sc.applyScale();
+            renderPanels(mc, sc, ac, player, world, event.partialTicks);
+        } finally {
+            GL11.glPopMatrix();
+        }
+    }
+
+    private void renderPanels(Minecraft mc, VehicleHudViewport sc, MCH_EntityAircraft ac, EntityPlayer player,
+                              World world, float partialTicks) {
         boolean tank = ac instanceof MCH_EntityTank;
         boolean hasLegacyRwr = showsLegacyRwr(ac);
         boolean enableRadarPanel = ac.getAcInfo().enableRadar;
@@ -168,7 +180,7 @@ public class MCH_RenderRWR {
             return;
         }
         if (enableRadarPanel && ac.isRadarEnabledRuntime()) {
-            renderRadarScanPanel(mc, sc, player, ac, event.partialTicks);
+            renderRadarScanPanel(mc, sc, player, ac, partialTicks);
             if (isStationaryEmplacement(ac)) {
                 if (hasLegacyRwr) updateRwrHudState(ac, world.getTotalWorldTime());
                 return;
@@ -181,7 +193,7 @@ public class MCH_RenderRWR {
             return;
         }
 
-        LegacyRwrLayout layout = legacyRwrLayout(ac, sc.getScaledWidth(), sc.getScaledHeight());
+        LegacyRwrLayout layout = legacyRwrLayout(ac, sc.layoutWidth, sc.layoutHeight);
         if (layout == null) return;
         ResourceLocation rwr = tank ? RWR_TANK : ac instanceof MCH_EntityHeli ? RWR_HELI
             : ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat ? RWR_FAC : RWR;
@@ -193,7 +205,7 @@ public class MCH_RenderRWR {
             }
             long nowTick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
             RwrHudState hudState = updateRwrHudState(ac, nowTick);
-            renderRwrThreatRing(mc, sc, ac, player, layout.x, layout.y, layout.size, event.partialTicks, hudState, nowTick);
+            renderRwrThreatRing(mc, sc, ac, player, layout.x, layout.y, layout.size, partialTicks, hudState, nowTick);
             if (layout.hasIndicators) {
                 drawLockIndicators(mc, layout.x, layout.y + layout.radius, layout.radius, hasOutgoingLock(ac, player),
                     hudState.ownMissileTracking, hudState.lockUntilTick >= nowTick, hudState.missileUntilTick >= nowTick, nowTick);
@@ -230,14 +242,14 @@ public class MCH_RenderRWR {
         return new LegacyRwrLayout(x, y, radius, size, hasIndicators);
     }
 
-    public static int legacyRwrRightEdge(MCH_EntityAircraft ac, EntityPlayer player, ScaledResolution resolution, int top, int bottom) {
+    public static int legacyRwrRightEdge(MCH_EntityAircraft ac, EntityPlayer player, VehicleHudViewport resolution, int top, int bottom) {
         if (top >= bottom || MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION
             || ac.isAirToGroundGunnerMode(player)) return 0;
         boolean leftScan = ac.getAcInfo().enableRadar && ac.isRadarEnabledRuntime() && usesLeftRadarPanel(ac);
         if (leftScan) return leftScanRightEdge(ac, resolution, top, bottom);
         if ((ac instanceof MCH_EntityTank && ac.getAcInfo().enableRadar) || !showsLegacyRwr(ac)) return 0;
-        int width = resolution.getScaledWidth();
-        int height = resolution.getScaledHeight();
+        int width = resolution.layoutWidth;
+        int height = resolution.layoutHeight;
         LegacyRwrLayout layout = legacyRwrLayout(ac, width, height);
         if (layout == null || layout.size <= 0) return 0;
         double right = 0;
@@ -271,7 +283,7 @@ public class MCH_RenderRWR {
         return new LegacyRwrLayout(centerX, height / 2.0D, radius, size, true);
     }
 
-    private static int leftScanRightEdge(MCH_EntityAircraft ac, ScaledResolution resolution, int top, int bottom) {
+    private static int leftScanRightEdge(MCH_EntityAircraft ac, VehicleHudViewport resolution, int top, int bottom) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.fontRenderer == null) return 0;
         RadarTrackState state = radarTrackStateMap.get(ac.getEntityId());
@@ -282,7 +294,7 @@ public class MCH_RenderRWR {
         String title = radarPanelTitle(getRadarSearchType(ac), acmMode, tracking);
         String scaleText = radarPanelRangeText(mc, ac.getAcInfo().radarScanAzimuthDeg, range);
         int headerWidth = radarHeaderWidth(mc, title, scaleText);
-        LegacyRwrLayout layout = leftRadarLayout(resolution.getScaledWidth(), resolution.getScaledHeight(), headerWidth);
+        LegacyRwrLayout layout = leftRadarLayout(resolution.layoutWidth, resolution.layoutHeight, headerWidth);
         int titleY = radarPanelTitleY(layout.y, layout.radius, true);
         return top < layout.y + layout.radius && bottom > titleY ? EMPLACEMENT_RADAR_MARGIN + headerWidth : 0;
     }
@@ -352,12 +364,12 @@ public class MCH_RenderRWR {
         mc.fontRenderer.drawStringWithShadow(label, x + (width - mc.fontRenderer.getStringWidth(label)) / 2, y + 3, color);
     }
 
-    private void renderRwrThreatRing(Minecraft mc, ScaledResolution sc, MCH_EntityAircraft ac, EntityPlayer player,
+    private void renderRwrThreatRing(Minecraft mc, VehicleHudViewport sc, MCH_EntityAircraft ac, EntityPlayer player,
                                      double centerX, double centerY, int rwrSize, float partialTicks, RwrHudState state, long nowTick) {
         if (mc == null || sc == null || ac == null || player == null || ac.worldObj == null) {
             return;
         }
-        double halfSize = sc.getScaledHeight() * (rwrSize / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
+        double halfSize = sc.layoutHeight * (rwrSize / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
         double outerRadius = halfSize * 0.88D;
         double innerRadius = Math.max(10.0D, outerRadius * 0.22D);
         double minDistance = _MIN_DISTANCE;
@@ -673,7 +685,7 @@ public class MCH_RenderRWR {
         return n.isEmpty() ? "?" : n;
     }
 
-    private void drawRwrHudAlerts(Minecraft mc, ScaledResolution sc, MCH_EntityAircraft ac, double centerX, double centerY, int rwrSize, RwrHudState state, long nowTick) {
+    private void drawRwrHudAlerts(Minecraft mc, VehicleHudViewport sc, MCH_EntityAircraft ac, double centerX, double centerY, int rwrSize, RwrHudState state, long nowTick) {
         if (mc == null || sc == null || state == null) {
             return;
         }
@@ -735,8 +747,8 @@ public class MCH_RenderRWR {
         return false;
     }
 
-    private static RwrHudLayout resolveRwrHudLayout(MCH_EntityAircraft ac, int rwrSize, ScaledResolution sc) {
-        double halfSize = sc.getScaledHeight() * (rwrSize / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
+    private static RwrHudLayout resolveRwrHudLayout(MCH_EntityAircraft ac, int rwrSize, VehicleHudViewport sc) {
+        double halfSize = sc.layoutHeight * (rwrSize / SCREEN_HEIGHT_ADAPT_CONSTANT) * 0.5D;
         RwrHudLayout layout = new RwrHudLayout();
         if (ac instanceof MCP_EntityPlane && ac.getAcInfo().isFloat) {
             layout.offsetX = -halfSize * 0.75D;
@@ -819,12 +831,12 @@ public class MCH_RenderRWR {
         return ((alpha & 0xFF) << 24) | (rgb & 0x00FFFFFF);
     }
 
-    private ScissorState beginScissor(Minecraft mc, ScaledResolution sc, double x, double y, double w, double h) {
+    private ScissorState beginScissor(Minecraft mc, VehicleHudViewport sc, double x, double y, double w, double h) {
         ScissorState state = new ScissorState();
         state.wasEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
-        int scale = sc.getScaleFactor();
+        double scale = sc.pixelsPerUnit;
         int sx = (int) Math.floor(x * scale);
-        int sy = (int) Math.floor((sc.getScaledHeight_double() - (y + h)) * scale);
+        int sy = (int) Math.floor((sc.height - (y + h)) * scale);
         int sw = Math.max(1, (int) Math.ceil(w * scale));
         int sh = Math.max(1, (int) Math.ceil(h * scale));
         GL11.glEnable(GL11.GL_SCISSOR_TEST);
@@ -898,13 +910,13 @@ public class MCH_RenderRWR {
     }
 
 
-    private void drawRWRCircle(double x, double y, ScaledResolution sc, ResourceLocation rwr, int size) {
+    private void drawRWRCircle(double x, double y, VehicleHudViewport sc, ResourceLocation rwr, int size) {
         if (!W_TextureUtil.textureReady(Minecraft.getMinecraft().getTextureManager(), rwr)) return;
         prepareRenderState();
         Minecraft.getMinecraft().renderEngine.bindTexture(rwr);
         Tessellator tess = Tessellator.instance;
         tess.startDrawingQuads();
-        double halfSize = sc.getScaledHeight() * (size / SCREEN_HEIGHT_ADAPT_CONSTANT) / 2.0;
+        double halfSize = sc.layoutHeight * (size / SCREEN_HEIGHT_ADAPT_CONSTANT) / 2.0;
         tess.addVertexWithUV(x - halfSize, y + halfSize, 0, 0, 1);
         tess.addVertexWithUV(x + halfSize, y + halfSize, 0, 1, 1);
         tess.addVertexWithUV(x + halfSize, y - halfSize, 0, 1, 0);
@@ -963,7 +975,7 @@ public class MCH_RenderRWR {
             || className.contains("MCH_EntityTvMissile");
     }
 
-    private void renderRadarScanPanel(Minecraft mc, ScaledResolution sc, EntityPlayer player, MCH_EntityAircraft ac, float partialTicks) {
+    private void renderRadarScanPanel(Minecraft mc, VehicleHudViewport sc, EntityPlayer player, MCH_EntityAircraft ac, float partialTicks) {
         int panelSize = _RWR_SIZE;
         int panelCenterX = _RWR_CENTER_X;
         int panelCenterY = _RWR_CENTER_Y;
@@ -1005,16 +1017,16 @@ public class MCH_RenderRWR {
         double sy;
         double radius;
         if (planeAdaptiveLayout) {
-            sx = sc.getScaledWidth_double() * (panelCenterX / PLANE_UI_BASE_WIDTH);
+            sx = sc.width * (panelCenterX / PLANE_UI_BASE_WIDTH);
             sy = RADAR_TITLE_Y + RADAR_RANGE_GAP + RADAR_SWEEP_GAP;
-            double sw = sc.getScaledWidth_double() / PLANE_UI_BASE_WIDTH;
-            double sh = sc.getScaledHeight_double() / PLANE_UI_BASE_HEIGHT;
+            double sw = sc.width / PLANE_UI_BASE_WIDTH;
+            double sh = sc.height / PLANE_UI_BASE_HEIGHT;
             double scale = Math.min(sw, sh);
             radius = panelSize * scale * 0.5D;
         } else {
-            sx = sc.getScaledHeight() * (panelCenterX / SCREEN_HEIGHT_ADAPT_CONSTANT);
-            sy = sc.getScaledHeight() * (panelCenterY / SCREEN_HEIGHT_ADAPT_CONSTANT);
-            radius = sc.getScaledHeight() * (panelSize / SCREEN_HEIGHT_ADAPT_CONSTANT) / 2.0D;
+            sx = sc.layoutHeight * (panelCenterX / SCREEN_HEIGHT_ADAPT_CONSTANT);
+            sy = sc.layoutHeight * (panelCenterY / SCREEN_HEIGHT_ADAPT_CONSTANT);
+            radius = sc.layoutHeight * (panelSize / SCREEN_HEIGHT_ADAPT_CONSTANT) / 2.0D;
         }
         double maxDistance = radarPanelMaxDistance(ac);
         double minDistance = radarPanelMinDistance(ac, maxDistance);
@@ -1076,7 +1088,7 @@ public class MCH_RenderRWR {
         String scaleText = radarPanelRangeText(mc, scanAngleDeg, renderMaxDistance);
         if (leftAligned) {
             int headerWidth = radarHeaderWidth(mc, title, scaleText);
-            LegacyRwrLayout layout = leftRadarLayout(sc.getScaledWidth(), sc.getScaledHeight(), headerWidth);
+            LegacyRwrLayout layout = leftRadarLayout(sc.layoutWidth, sc.layoutHeight, headerWidth);
             panelSize = layout.size;
             radius = layout.radius;
             sx = layout.x;
@@ -1257,7 +1269,7 @@ public class MCH_RenderRWR {
         }
     }
 
-    private void drawDataLinkFovRing(MCH_EntityAircraft ac, EntityPlayer player, RadarTrackState state, ScaledResolution sc) {
+    private void drawDataLinkFovRing(MCH_EntityAircraft ac, EntityPlayer player, RadarTrackState state, VehicleHudViewport sc) {
         if (ac == null || player == null || state == null || sc == null) {
             return;
         }
@@ -1286,14 +1298,14 @@ public class MCH_RenderRWR {
         long tick = ac.worldObj != null ? ac.worldObj.getTotalWorldTime() : 0L;
         float blinkAlpha = ((tick / 5L) % 2L == 0L) ? 1.0F : 0.45F;
         // Draw around the mouse lock position (crosshair/screen center).
-        double cx = sc.getScaledWidth_double() * 0.5D;
-        double cy = sc.getScaledHeight_double() * 0.5D;
+        double cx = sc.width * 0.5D;
+        double cy = sc.height * 0.5D;
         Minecraft mc = Minecraft.getMinecraft();
         float cameraFovDeg = mc != null && mc.gameSettings != null ? mc.gameSettings.fovSetting : 70.0F;
         cameraFovDeg = Math.max(20.0F, Math.min(170.0F, cameraFovDeg));
-        double baseRadius = Math.min(sc.getScaledWidth_double(), sc.getScaledHeight_double()) * 0.5D;
+        double baseRadius = Math.min(sc.width, sc.height) * 0.5D;
         double ringRadius = baseRadius * Math.tan(Math.toRadians(halfFovDeg)) / Math.tan(Math.toRadians(cameraFovDeg * 0.5D));
-        double maxScreenRadius = Math.hypot(sc.getScaledWidth_double() * 0.5D, sc.getScaledHeight_double() * 0.5D);
+        double maxScreenRadius = Math.hypot(sc.width * 0.5D, sc.height * 0.5D);
         ringRadius = Math.max(12.0D, Math.min(maxScreenRadius, ringRadius));
         prepareShapeRenderState(0xFFFFFF, blinkAlpha);
         GL11.glLineWidth(2.0F);
@@ -1309,17 +1321,17 @@ public class MCH_RenderRWR {
         restoreShapeRenderState();
     }
 
-    private void drawAcmScanOverlay(ScaledResolution sc, float acmFovDeg, int radarUiColor, int ticks, boolean followTurretYaw) {
+    private void drawAcmScanOverlay(VehicleHudViewport sc, float acmFovDeg, int radarUiColor, int ticks, boolean followTurretYaw) {
         if (sc == null) {
             return;
         }
         // Keep ACM box centered on current view direction (crosshair).
-        double cx = sc.getScaledWidth_double() * 0.5D;
-        double cy = sc.getScaledHeight_double() * 0.5D;
+        double cx = sc.width * 0.5D;
+        double cy = sc.height * 0.5D;
         Minecraft mc = Minecraft.getMinecraft();
         float cameraFovDeg = mc != null && mc.gameSettings != null ? mc.gameSettings.fovSetting : 70.0F;
         cameraFovDeg = Math.max(20.0F, Math.min(170.0F, cameraFovDeg));
-        double baseRadius = Math.min(sc.getScaledWidth_double(), sc.getScaledHeight_double()) * 0.5D;
+        double baseRadius = Math.min(sc.width, sc.height) * 0.5D;
         double acmRadius = baseRadius
             * Math.tan(Math.toRadians(acmFovDeg * 0.5D))
             / Math.tan(Math.toRadians(cameraFovDeg * 0.5D));
@@ -1343,9 +1355,9 @@ public class MCH_RenderRWR {
         restoreShapeRenderState();
     }
 
-    private static double[] getMouseScreenPosStatic(ScaledResolution sc) {
-        double sw = sc.getScaledWidth_double();
-        double sh = sc.getScaledHeight_double();
+    private static double[] getMouseScreenPosStatic(VehicleHudViewport sc) {
+        double sw = sc.width;
+        double sh = sc.height;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.displayWidth <= 0 || mc.displayHeight <= 0) {
             return new double[]{sw * 0.5D, sh * 0.5D};
@@ -1489,7 +1501,7 @@ public class MCH_RenderRWR {
         GL11.glPopAttrib();
     }
 
-    private void renderRadarContacts(Minecraft mc, ScaledResolution sc, MCH_EntityAircraft ac, EntityPlayer player, int aircraftId, double cx, double cy, double radius, int minRadius, double axisDeg, float partialTicks, String elevationRef, boolean followTurretYaw, double minDistance, double maxDistance, int radarUiColor) {
+    private void renderRadarContacts(Minecraft mc, VehicleHudViewport sc, MCH_EntityAircraft ac, EntityPlayer player, int aircraftId, double cx, double cy, double radius, int minRadius, double axisDeg, float partialTicks, String elevationRef, boolean followTurretYaw, double minDistance, double maxDistance, int radarUiColor) {
         float scanAzClamp = Math.max(0.0F, Math.min(360.0F, ac.getAcInfo().radarScanAzimuthDeg));
         float scanElClamp = Math.max(0.0F, Math.min(180.0F, ac.getAcInfo().radarScanElevationDeg));
         float minAltitude = ac.getAcInfo() != null ? ac.getAcInfo().radarMinScanAltitude : 10.0F;
@@ -1528,13 +1540,13 @@ public class MCH_RenderRWR {
         if (twsLikeMode && state.selectedTargetId > 0 && state.selectedTargetId != state.trackingTargetId) {
             RadarRenderPoint sp = renderSingleContact(mc, sc, ac, player, state.selectedTargetId, cx, cy, radius, minRadius, axisDeg, partialTicks, elevationRef, followTurretYaw, minDistance, maxDistance, scanAzClamp, scanElClamp, elevationCoverage, minAltitude, maxAltitude, searchType, false, radarUiColor);
             if (sp != null) {
-                drawTrackingLinkDashed(cx, cy, sp.x, sp.y, 0xFF4040);
+                drawContactLink(aircraftId, state.selectedTargetId, cx, cy, sp, true);
             }
         }
         if (twsLikeMode && state.trackingTargetId > 0) {
             RadarRenderPoint tp = renderSingleContact(mc, sc, ac, player, state.trackingTargetId, cx, cy, radius, minRadius, axisDeg, partialTicks, elevationRef, followTurretYaw, minDistance, maxDistance, scanAzClamp, scanElClamp, elevationCoverage, minAltitude, maxAltitude, searchType, true, radarUiColor);
             if (tp != null) {
-                drawTrackingLink(cx, cy, tp.x, tp.y, 0xFF4040);
+                drawContactLink(aircraftId, state.trackingTargetId, cx, cy, tp, false);
             }
         }
         renderRadarMissileOverlays(ac, player, cx, cy, radius, minRadius, axisDeg, partialTicks, elevationRef, followTurretYaw, minDistance, maxDistance, scanAzClamp, scanElClamp, elevationCoverage, minAltitude, maxAltitude, searchType, radarUiColor, state);
@@ -1593,14 +1605,14 @@ public class MCH_RenderRWR {
             if (wi.passiveRadar || wi.semiActiveRadar) {
                 // Passive/Semi-active relay line is valid only while aircraft radar keeps tracking the same target.
                 if (state != null && state.trackingTargetId > 0 && target.getEntityId() == state.trackingTargetId) {
-                    drawTrackingLinkDashed(mp.x, mp.y, tp.x, tp.y, 0xFF4040);
+                    drawContactLink(ac.getEntityId(), target.getEntityId(), mp.x, mp.y, tp, true);
                 }
             } else if (wi.activeRadar) {
                 boolean relayPhase = missile.isDataLinkRelayMode() && !missile.isActiveRadarCaptured();
                 if (relayPhase) {
                     boolean radarHasLink = state != null && (target.getEntityId() == state.trackingTargetId || target.getEntityId() == state.selectedTargetId);
                     if (radarHasLink) {
-                        drawTrackingLinkDashed(mp.x, mp.y, tp.x, tp.y, 0xFF4040);
+                        drawContactLink(ac.getEntityId(), target.getEntityId(), mp.x, mp.y, tp, true);
                     }
                 } else {
                     boolean seekerJammed = false;
@@ -1609,14 +1621,14 @@ public class MCH_RenderRWR {
                         seekerJammed = tac.isChaffUsing() || tac.isECMJammerUsing() || tac.jammingTick > 0;
                     }
                     if (!seekerJammed) {
-                        drawTrackingLink(mp.x, mp.y, tp.x, tp.y, 0xFF4040);
+                        drawContactLink(ac.getEntityId(), target.getEntityId(), mp.x, mp.y, tp, false);
                     }
                 }
             }
         }
     }
 
-    private RadarRenderPoint renderSingleContact(Minecraft mc, ScaledResolution sc, MCH_EntityAircraft ac, EntityPlayer player, int entityId,
+    private RadarRenderPoint renderSingleContact(Minecraft mc, VehicleHudViewport sc, MCH_EntityAircraft ac, EntityPlayer player, int entityId,
                                                  double cx, double cy, double radius, int minRadius, double axisDeg, float partialTicks,
                                                  String elevationRef, boolean followTurretYaw, double minDistance, double maxDistance,
                                                  float scanAzClamp, float scanElClamp, String elevationCoverage, float minAltitude, float maxAltitude, String searchType,
@@ -1649,14 +1661,31 @@ public class MCH_RenderRWR {
         int color = highlight ? 0xFF4040 : radarUiColor;
         int pointSize = isMissile(entity.entityClassName) ? 1 : (isVehicle(entity.entityClassName) ? 3 : 2);
         String radarName = rwrResult != null && rwrResult.name != null ? rwrResult.name : "";
-        drawRadarContactPoint(mc, sc, px, py, color, pointSize, isSelected, isTracking, radarName);
-        if (isVehicle(entity.entityClassName)) {
-            drawVehicleVelocityVector(ac, player, entity, px, py, cx, cy, radius, minRadius, axisDeg, minDistance, maxDistance, elevationRef, followTurretYaw, color, partialTicks);
+        int query = MCH_DhMarkerOverlay.query(ac.getEntityId(), entityId);
+        if (query < 0) return null;
+        // Conditional drawing keeps the same-frame visibility decision on the GPU.
+        if (query > 0) GL30.glBeginConditionalRender(query, GL30.GL_QUERY_WAIT);
+        try {
+            drawRadarContactPoint(mc, sc, px, py, color, pointSize, isSelected, isTracking, radarName);
+            if (isVehicle(entity.entityClassName)) {
+                drawVehicleVelocityVector(ac, player, entity, px, py, cx, cy, radius, minRadius, axisDeg, minDistance, maxDistance, elevationRef, followTurretYaw, color, partialTicks);
+            }
+        } finally {
+            if (query > 0) GL30.glEndConditionalRender();
         }
-        RadarRenderPoint p = new RadarRenderPoint();
-        p.x = px;
-        p.y = py;
-        return p;
+        return panelPoint;
+    }
+
+    private void drawContactLink(int aircraftId, int targetId, double x, double y, RadarRenderPoint point, boolean dashed) {
+        int query = MCH_DhMarkerOverlay.query(aircraftId, targetId);
+        if (query < 0) return;
+        if (query > 0) GL30.glBeginConditionalRender(query, GL30.GL_QUERY_WAIT);
+        try {
+            if (dashed) drawTrackingLinkDashed(x, y, point.x, point.y, 0xFF4040);
+            else drawTrackingLink(x, y, point.x, point.y, 0xFF4040);
+        } finally {
+            if (query > 0) GL30.glEndConditionalRender();
+        }
     }
 
     private RadarRenderPoint projectToPanelPoint(RadarProjection projection, double cx, double cy, double radius, int minRadius, double axisDeg, double minDistance, double maxDistance) {
@@ -1762,7 +1791,7 @@ public class MCH_RenderRWR {
         }
     }
 
-    private void drawRadarContactPoint(Minecraft mc, ScaledResolution sc, double x, double y, int rgb, int pointSize, boolean isSelected, boolean isTracking, String radarName) {
+    private void drawRadarContactPoint(Minecraft mc, VehicleHudViewport sc, double x, double y, int rgb, int pointSize, boolean isSelected, boolean isTracking, String radarName) {
         prepareShapeRenderState(rgb, 1.0F);
         double half = Math.max(0.5D, pointSize * 0.5D);
         Tessellator tess = Tessellator.instance;
@@ -1795,7 +1824,7 @@ public class MCH_RenderRWR {
         }
     }
 
-    private void drawRadarText(Minecraft mc, ScaledResolution sc, String text, double x, double y, int rgb, boolean center, float baseScale) {
+    private void drawRadarText(Minecraft mc, VehicleHudViewport sc, String text, double x, double y, int rgb, boolean center, float baseScale) {
         if (mc == null || mc.fontRenderer == null || text == null || text.isEmpty()) {
             return;
         }
@@ -2931,7 +2960,7 @@ public class MCH_RenderRWR {
         return "SRC".equals(searchType) || "GMTI_SRC".equals(searchType) || "MULTI_SRC".equals(searchType);
     }
 
-    private static boolean isTwsLikeMode(String searchType) {
+    static boolean isTwsLikeMode(String searchType) {
         return "TWS".equals(searchType) || "GMTI_TWS".equals(searchType) || "MULTI_TWS".equals(searchType);
     }
 

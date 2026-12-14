@@ -1,6 +1,9 @@
 package mcheli.render;
 
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.IntConsumer;
 import mcheli.MCH_EntityInfo;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_VisualModelBounds;
@@ -10,20 +13,49 @@ import net.minecraft.client.Minecraft;
 final class MCH_DhMarkerOverlay {
     private static boolean resolved;
     private static Method enqueue;
+    private static Method enqueueWithVisibility;
+    private static final Map<Integer, Integer> queries = new HashMap<>();
+    private static int twsAircraft = -1;
+
+    static void beginFrame(int aircraftId) {
+        queries.clear();
+        twsAircraft = aircraftId;
+    }
+
+    // Query handles belong to DH for this world frame only. Never use them for tracking.
+    static int query(int aircraftId, int targetId) {
+        return aircraftId == twsAircraft ? queries.getOrDefault(targetId, 0) : 0;
+    }
+
     private MCH_DhMarkerOverlay() { }
-    static boolean enqueue(double x,double y,double z,double radius,int left,int bottom,int right,int top,Runnable draw) {
+    static boolean enqueue(int targetId,double x,double y,double z,double radius,int left,int bottom,int right,int top,Runnable draw) {
         if(!resolved) {
             resolved=true;
             try {
                 Class<?> api=Class.forName("com.seibel.distanthorizons.forge17.effects.MarkerOverlayApi",false,MCH_DhMarkerOverlay.class.getClassLoader());
-                if(api.getField("API_VERSION").getInt(null)==1)
+                if(api.getField("API_VERSION").getInt(null)==1) {
                     enqueue=api.getMethod("enqueue",Object.class,double.class,double.class,double.class,double.class,int.class,int.class,int.class,int.class,Runnable.class);
+                    try {
+                        enqueueWithVisibility=api.getMethod("enqueueWithVisibility",Object.class,double.class,double.class,
+                            double.class,double.class,int.class,int.class,int.class,int.class,Runnable.class,IntConsumer.class);
+                    } catch (NoSuchMethodException legacy) {
+                        // Older DH builds support boxes without sharing their visibility.
+                    }
+                }
             } catch(ClassNotFoundException absent) { }
             catch(ReflectiveOperationException | LinkageError unsupported) { mcheli.MCH_Lib.Log("[BVR] DH marker API unavailable: %s",unsupported.toString()); }
         }
         if(enqueue==null) return false;
-        try { return Boolean.TRUE.equals(enqueue.invoke(null,Minecraft.getMinecraft().theWorld,x,y,z,radius,left,bottom,right,top,draw)); }
+        try {
+            if (enqueueWithVisibility != null && twsAircraft >= 0 && targetId >= 0) {
+                IntConsumer visibility = query -> queries.put(targetId, query);
+                return Boolean.TRUE.equals(enqueueWithVisibility.invoke(null,Minecraft.getMinecraft().theWorld,
+                    x,y,z,radius,left,bottom,right,top,draw,visibility));
+            }
+            return Boolean.TRUE.equals(enqueue.invoke(null,Minecraft.getMinecraft().theWorld,x,y,z,radius,left,bottom,right,top,draw));
+        }
         catch(ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            queries.remove(targetId);
             enqueue=null;mcheli.MCH_Lib.Log("[BVR] DH marker handoff failed: %s",failure.toString());return false;
         }
     }

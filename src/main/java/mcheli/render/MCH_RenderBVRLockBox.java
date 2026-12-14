@@ -22,7 +22,7 @@ import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.W_MOD;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityClientPlayerMP;
-import net.minecraft.client.gui.ScaledResolution;
+import mcheli.hud.VehicleHudViewport;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.entity.RenderManager;
@@ -83,14 +83,14 @@ public class MCH_RenderBVRLockBox {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL) return;
     }
 
-    private double[] worldToScreen(Vector3f pos, float partialTicks) {
+    private double[] worldToScreen(Vector3f pos, float partialTicks, VehicleHudViewport sc) {
         Minecraft mc = Minecraft.getMinecraft();
         EntityLivingBase viewer = mc.renderViewEntity instanceof EntityLivingBase
             ? (EntityLivingBase) mc.renderViewEntity
             : mc.thePlayer;
         if (viewer == null) return new double[]{-1, -1, -1, -1, -1};
 
-        double[] activeCameraProjection = this.projectWithActiveCamera(pos, mc);
+        double[] activeCameraProjection = this.projectWithActiveCamera(pos, mc, sc);
         if (activeCameraProjection != null) {
             return activeCameraProjection;
         }
@@ -165,9 +165,8 @@ public class MCH_RenderBVRLockBox {
         double aspect = (double) mc.displayWidth / (double) mc.displayHeight;
         double ndcX = (dx / projectionDepth) / (aspect * tanHalfFov);
         double ndcY = (dy / projectionDepth) / (tanHalfFov);
-        ScaledResolution sc = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        double cx = sc.getScaledWidth() * 0.5;
-        double cy = sc.getScaledHeight() * 0.5;
+        double cx = sc.width * 0.5;
+        double cy = sc.height * 0.5;
         double screenX = cx + ndcX * cx;
         double screenY = cy - ndcY * cy;
         return new double[]{
@@ -194,7 +193,7 @@ public class MCH_RenderBVRLockBox {
             && Math.abs(this.activeProjection[0]) > 1.0E-6F && Math.abs(this.activeProjection[5]) > 1.0E-6F;
     }
 
-    private double[] projectWithActiveCamera(Vector3f worldPos, Minecraft mc) {
+    private double[] projectWithActiveCamera(Vector3f worldPos, Minecraft mc, VehicleHudViewport sc) {
         if (!this.activeProjectionValid || worldPos == null || mc == null) {
             return null;
         }
@@ -215,9 +214,8 @@ public class MCH_RenderBVRLockBox {
         double divisor = Math.abs(clipW);
         double pixelX = this.activeViewport[0] + (clipX / divisor + 1.0D) * this.activeViewport[2] * 0.5D;
         double pixelY = this.activeViewport[1] + (clipY / divisor + 1.0D) * this.activeViewport[3] * 0.5D;
-        ScaledResolution scaled = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        double screenW = scaled.getScaledWidth_double();
-        double screenH = scaled.getScaledHeight_double();
+        double screenW = sc.width;
+        double screenH = sc.height;
         double screenX = pixelX * screenW / mc.displayWidth;
         double screenY = screenH - pixelY * screenH / mc.displayHeight;
         return new double[]{screenX, screenY, screenX - screenW * 0.5D, screenY - screenH * 0.5D, clipW};
@@ -254,6 +252,7 @@ public class MCH_RenderBVRLockBox {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         this.activeProjectionValid = false;
+        MCH_DhMarkerOverlay.beginFrame(-1);
         if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) return;
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
@@ -274,6 +273,9 @@ public class MCH_RenderBVRLockBox {
         MCH_AircraftInfo acInfo = ac.getAcInfo();
         if (wi == null || acInfo == null || (!acInfo.enableBVR && !isGroundTrackMode(acInfo))) return;
         if (!acInfo.enableRadar || !ac.isRadarEnabledRuntime()) return;
+        if (MCH_RenderRWR.isTwsLikeMode(MCH_RenderRWR.getRadarSearchType(ac))) {
+            MCH_DhMarkerOverlay.beginFrame(ac.getEntityId());
+        }
         this.captureActiveProjection(mc);
         if (wi.antiRadiationMissile) {
             renderArmNarrowBandBoxes(mc, player, ac, event.partialTicks);
@@ -283,7 +285,7 @@ public class MCH_RenderBVRLockBox {
         final double camY = rm.viewerPosY;
         final double camZ = rm.viewerPosZ;
         float partialTicks = event.partialTicks;
-        ScaledResolution sc = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+        VehicleHudViewport sc = new VehicleHudViewport(mc.displayWidth, mc.displayHeight, 1);
         List<MCH_EntityInfo> entities = getServerLoadedEntity();
         currentLockedEntities.clear();
         int fireControlLockedId = MCH_RenderLeadCircle.getLeadLockedTargetId(ac);
@@ -424,12 +426,12 @@ public class MCH_RenderBVRLockBox {
             int markerColor = hardLock ? 0xFF2020 : (selected ? 0xFFC000 : (isMSL ? 0xFF4040 : 0x00FF00));
             int markerSize = hardLock ? LOCKED_BOX_SIZE : (selected ? SELECTED_BOX_SIZE : DEFAULT_BOX_SIZE);
             color = highlight ? markerColor : color;
-            HudProjection projection = projectRelativeToHud((float)gx, (float)(gy + 0.2D), (float)gz, sc, mc, partialTicks);
+            HudProjection projection = projectRelativeToHud((float)gx, (float)(gy + 0.2D), (float)gz, sc, partialTicks);
             float effectiveHudAlpha = alpha;
             if (projection != null && effectiveHudAlpha > 0.01F) {
                 int heatSeekerRingColor = isHeatSeekerDatalink ? (dist <= 350.0D ? 0xFF0000 : 0xFFFFFF) : 0;
                 projection = avoidHudOverlap(projection, occupiedHudRects, mc, markerSize, stateText, text, detailText, drawText);
-                drawHudMarker(gx,gy+0.2D,gz,MCH_DhMarkerOverlay.radius(entity),mc, projection, isMSL, markerColor, highlight, hardLock, markerSize, showDataLinkRings, isHeatSeekerDatalink, heatSeekerRingColor, stateText, text, detailText, color, drawText, effectiveHudAlpha);
+                drawHudMarker(entity.entityId,gx,gy+0.2D,gz,MCH_DhMarkerOverlay.radius(entity),mc, projection, isMSL, markerColor, highlight, hardLock, markerSize, showDataLinkRings, isHeatSeekerDatalink, heatSeekerRingColor, stateText, text, detailText, color, drawText, effectiveHudAlpha);
             }
         }
         if (MCH_RadarDebug.isEnabled() && MCH_RadarDebug.isVerbose() && ac.worldObj != null && ac.worldObj.getTotalWorldTime() % 10L == 0L) {
@@ -448,7 +450,7 @@ public class MCH_RenderBVRLockBox {
     }
 
     private void renderArmNarrowBandBoxes(Minecraft mc, EntityPlayer player, MCH_EntityAircraft ac, float partialTicks) {
-        ScaledResolution sc = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+        VehicleHudViewport sc = new VehicleHudViewport(mc.displayWidth, mc.displayHeight, 1);
         RenderManager rm = RenderManager.instance;
         MCH_WeaponSet ws = ac.getCurrentWeapon(player);
         MCH_WeaponInfo wi = ws != null ? ws.getInfo() : null;
@@ -506,11 +508,11 @@ public class MCH_RenderBVRLockBox {
             int textColor = highlight ? markerColor : contact.color;
             int markerSize = hardLock ? LOCKED_BOX_SIZE : (selected ? SELECTED_BOX_SIZE : DEFAULT_BOX_SIZE);
             boolean showArmLockRings = armNarrowBandMode && contact.tracking;
-            HudProjection projection = projectRelativeToHud((float)gx, (float)(gy + 0.2D), (float)gz, sc, mc, partialTicks);
+            HudProjection projection = projectRelativeToHud((float)gx, (float)(gy + 0.2D), (float)gz, sc, partialTicks);
             float effectiveHudAlpha = alpha;
             if (projection != null && effectiveHudAlpha > 0.01F) {
                 projection = avoidHudOverlap(projection, occupiedHudRects, mc, markerSize, stateText, text, detailText, true);
-                drawHudMarker(gx,gy+0.2D,gz,MCH_DhMarkerOverlay.radius(targetInfo),mc, projection, false, markerColor, highlight, hardLock, markerSize, showArmLockRings, false, 0, stateText, text, detailText, textColor, true, effectiveHudAlpha);
+                drawHudMarker(-1,gx,gy+0.2D,gz,MCH_DhMarkerOverlay.radius(targetInfo),mc, projection, false, markerColor, highlight, hardLock, markerSize, showArmLockRings, false, 0, stateText, text, detailText, textColor, true, effectiveHudAlpha);
             }
         }
     }
@@ -529,14 +531,14 @@ public class MCH_RenderBVRLockBox {
         return true;
     }
 
-    private void drawHudMarker(double worldX,double worldY,double worldZ,double radius,Minecraft mc, HudProjection projection, boolean isMSL, int markerColor, boolean highlight, boolean hardLock, int markerSize, boolean showDataLinkRings, boolean isHeatSeekerDatalink, int heatSeekerRingColor,
+    private void drawHudMarker(int targetId,double worldX,double worldY,double worldZ,double radius,Minecraft mc, HudProjection projection, boolean isMSL, int markerColor, boolean highlight, boolean hardLock, int markerSize, boolean showDataLinkRings, boolean isHeatSeekerDatalink, int heatSeekerRingColor,
                                String stateText, String text, String detailText, int textColor, boolean drawText, float alpha) {
         Runnable draw=()->drawHudMarkerNow(mc,projection,isMSL,markerColor,highlight,hardLock,markerSize,showDataLinkRings,isHeatSeekerDatalink,heatSeekerRingColor,stateText,text,detailText,textColor,drawText,alpha);
         HudRect rect=buildHudRect(projection,mc,markerSize,stateText,text,detailText,drawText);
         double sx=mc.displayWidth/projection.screenW,sy=mc.displayHeight/projection.screenH;
         int left=(int)Math.floor((rect.left-16)*sx),right=(int)Math.ceil((rect.right+16)*sx);
         int bottom=(int)Math.floor((projection.screenH-rect.bottom-16)*sy),top=(int)Math.ceil((projection.screenH-rect.top+16)*sy);
-        if(!projection.edgeClamped && MCH_DhMarkerOverlay.enqueue(worldX,worldY,worldZ,radius,left,bottom,right,top,draw)) return;
+        if(!projection.edgeClamped && MCH_DhMarkerOverlay.enqueue(targetId,worldX,worldY,worldZ,radius,left,bottom,right,top,draw)) return;
         draw.run();
     }
 
@@ -644,10 +646,10 @@ public class MCH_RenderBVRLockBox {
         GL11.glColor4f(1F, 1F, 1F, 1F);
     }
 
-    private HudProjection projectRelativeToHud(float worldX, float worldY, float worldZ, ScaledResolution sc, Minecraft mc, float partialTicks) {
-        double[] projected = worldToScreen(new Vector3f(worldX, worldY, worldZ), partialTicks);
-        double screenW = sc.getScaledWidth_double();
-        double screenH = sc.getScaledHeight_double();
+    private HudProjection projectRelativeToHud(float worldX, float worldY, float worldZ, VehicleHudViewport sc, float partialTicks) {
+        double[] projected = worldToScreen(new Vector3f(worldX, worldY, worldZ), partialTicks, sc);
+        double screenW = sc.width;
+        double screenH = sc.height;
         double cx = screenW * 0.5D;
         double cy = screenH * 0.5D;
         double sx = projected[0];

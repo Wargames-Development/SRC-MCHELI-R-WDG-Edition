@@ -66,8 +66,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private static final int ROW = 11;
     private static final int CREW_TOP = 58;
     private static final int RING_STEPS = 48;
-    private static final float IR_SEEKER_RADIUS = 8.0F;
-    private static final float IR_LOCK_TICK = 3.0F;
+    private static final float IR_SEEKER_RADIUS = 11.0F;
+    private static final float IR_LOCK_TICK = 4.0F;
     private static final float[] RING_X = new float[RING_STEPS + 1];
     private static final float[] RING_Y = new float[RING_STEPS + 1];
     private static final String[] HEADINGS = new String[360];
@@ -94,6 +94,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private final String[] slotAmmo = new String[9];
     private List<HudWaypoint> gpsWaypoints = Collections.emptyList();
     private Vec3[] gpsProjected = new Vec3[0];
+    private VehicleHudViewport viewport;
     private String[] crew = new String[0];
     private int seat, percent, crewFirst, crewCount, slotCount, slotWidth;
     private int dataTick = Integer.MIN_VALUE;
@@ -110,7 +111,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private final int[] systemBindings = new int[systems.length];
     private final int[] systemColors = new int[systems.length];
     private int systemCount, countermeasureCount;
-    private int playerListLeft, playerListRight, playerListBottom, nextDisplacedTipY;
+    private int playerListLeft, playerListRight, playerListTop, playerListBottom, nextDisplacedTipY;
     private final Tessellator mesh = Tessellator.instance;
 
     public MCH_VehicleHud(Minecraft mc) {
@@ -129,7 +130,13 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         long total = HudProfiler.begin("mchr.hud.vehicle");
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LINE_BIT);
         try {
-            GL11.glLineWidth(scaleFactor);
+            viewport = new VehicleHudViewport(mc.displayWidth, mc.displayHeight, scaleFactor);
+            viewport.applyScale();
+            width = viewport.layoutWidth;
+            height = viewport.layoutHeight;
+            centerX = width / 2;
+            centerY = height / 2;
+            GL11.glLineWidth((float) viewport.pixelsPerUnit);
             boolean missileView = !thirdPerson && aircraft.isMissileCameraMode(player) && aircraft.getTVMissile() != null;
             if (!thirdPerson && aircraft.getCameraMode(player) == 1) drawNightVisionNoise();
             if (missileView) drawTvMissileNoise(aircraft, aircraft.getTVMissile());
@@ -195,8 +202,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 Math.min(weapon.maxLockOnAngle, weapon.getEffectiveMaxDegreeOfMissile(0))) : null;
             float irRadius = 0.0F;
             if (irBoundary != null) {
-                float halfWidth = mc.displayWidth / (2.0F * scaleFactor);
-                float halfHeight = mc.displayHeight / (2.0F * scaleFactor);
+                float halfWidth = (float) viewport.width * 0.5F;
+                float halfHeight = (float) viewport.height * 0.5F;
                 double projectedRadius = Math.min(irBoundary.xCoord * halfWidth, irBoundary.yCoord * halfHeight);
                 // Leave room around wide-angle sights for the other HUD symbology.
                 irRadius = (float) Math.min(projectedRadius, Math.min(halfWidth, halfHeight) * 0.82F);
@@ -228,8 +235,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             int crewX = MARGIN;
             if (crewCount > 0) {
                 int crewBottom = Math.min(crewRowsEnd(statusBottom(aircraft)), CREW_TOP + (crewCount - 1) * ROW + mc.fontRenderer.FONT_HEIGHT);
-                ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-                crewX += MCH_RenderMortarRadar.rightEdge(aircraft, player, resolution, CREW_TOP, crewBottom);
+                // Include the text shadow and a small gap above the panel rim.
+                crewX += panelRightEdge(aircraft, player, CREW_TOP, crewBottom + 4);
             }
             long geometry = HudProfiler.begin("mchr.hud.geometry");
             try {
@@ -251,7 +258,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 } else if (irCue) {
                     String state = seekerLocked ? "LOCKED" : seekerPoint == null ? "SEARCH" : "ACQUIRING";
                     int belowBoundary = centerY + Math.round(irRadius) + 7;
-                    centered(state, centerX, Math.max(centerY + 19, Math.min(belowBoundary, height - (showHints ? 86 : 62))), GREEN);
+                    int belowSeeker = centerY + Math.round(IR_SEEKER_RADIUS + IR_LOCK_TICK) + 7;
+                    centered(state, centerX, Math.max(belowSeeker, Math.min(belowBoundary, height - (showHints ? 86 : 62))), GREEN);
                 } else if (radarCue) {
                     String state = MCH_RenderRWR.getRadarTrackingTargetId(aircraft) > 0 ? "TRACK" : "SEARCH";
                     centered(state, centerX, centerY + Math.round(lockCircleRadius(weapon.maxLockOnAngle)) + 7, GREEN);
@@ -507,14 +515,14 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             if (weaponSlots[i] == active) quad(x, height - 8, x + slotWidth - 2, height - 6, GREEN);
         }
         if (thermalGunner) {
-            float cx = mc.displayWidth / (2.0F * scaleFactor);
-            float cy = mc.displayHeight / (2.0F * scaleFactor);
+            float cx = (float) viewport.width * 0.5F;
+            float cy = (float) viewport.height * 0.5F;
             thermalCrosshair(cx, cy, 1.5F, 0xff141414);
             thermalCrosshair(cx, cy, 0.5F, 0xfff5f5f5);
         }
         mesh.draw();
         mesh.startDrawing(GL11.GL_LINES);
-        if (crewCount > 0 && crewFirst == 0 && CREW_TOP + 1 < crewRowsEnd(statusBottom(ac))) {
+        if (crewCount > 0 && crewFirst == 0 && CREW_TOP + mc.fontRenderer.FONT_HEIGHT <= crewRowsEnd(statusBottom(ac))) {
             // The font's width includes the trailing pixel between glyphs.
             float seatNumberCenter = crewX + (mc.fontRenderer.getStringWidth("2") - 1) / 2.0F;
             drawSteeringWheel(seatNumberCenter, CREW_TOP + 4.5F);
@@ -531,16 +539,16 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         line(centerX - 3, headingY + 5, centerX, headingY + 1, GREEN);
         line(centerX, headingY + 1, centerX + 3, headingY + 5, GREEN);
         if (flightLadder) {
-            float cx = mc.displayWidth / (2.0F * scaleFactor);
-            float cy = mc.displayHeight / (2.0F * scaleFactor);
+            float cx = (float) viewport.width * 0.5F;
+            float cy = (float) viewport.height * 0.5F;
             flightBox(cx - flightReadoutOffset(), cy - 14);
             flightBox(cx + flightReadoutOffset(), cy - 14);
             pitchLadder(ac, cx, cy, false);
         }
         if (reticle && !thermalGunner) {
             // Half-pixel coordinates keep opposite strokes symmetric in the scaled viewport.
-            float cx = mc.displayWidth / (2.0F * scaleFactor);
-            float cy = mc.displayHeight / (2.0F * scaleFactor);
+            float cx = (float) viewport.width * 0.5F;
+            float cy = (float) viewport.height * 0.5F;
             if (tankSight != null) {
                 MCH_TankSight.drawTurretAim(mesh, ac, player, tankSight, cx, cy, smoothCamPartialTicks, mbtOptic, hudColor(GREEN));
             } else if (flightLadder && profile == WeaponHudProfile.GUN) {
@@ -726,8 +734,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void drawGpsHud(MCH_EntityAircraft aircraft, int ammo, boolean gunnerCrosshair) {
-        float cx = mc.displayWidth / (2.0F * scaleFactor);
-        float cy = mc.displayHeight / (2.0F * scaleFactor);
+        float cx = (float) viewport.width * 0.5F;
+        float cy = (float) viewport.height * 0.5F;
         int count = 0;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         mesh.startDrawing(GL11.GL_LINES);
@@ -787,8 +795,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private void drawUnguidedCcip(MCH_EntityAircraft aircraft, EntityPlayer player, int weaponId, int ammo, boolean rocket) {
-        float cx = mc.displayWidth / (2.0F * scaleFactor);
-        float cy = mc.displayHeight / (2.0F * scaleFactor);
+        float cx = (float) viewport.width * 0.5F;
+        float cy = (float) viewport.height * 0.5F;
         Vec3 impact = MCH_RenderCCIP.getHudImpactPoint(aircraft, weaponId, player);
         Vec3 offset = MCH_RenderGPSPosition.projectHudOffset(aircraft.worldObj, impact);
         float x = cx + (offset == null ? 0.0F : (float) offset.xCoord * cx);
@@ -899,7 +907,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         if (flightHud) {
             centered(speedReadout, centerX - flightReadoutOffset(), centerY - 18, GREEN);
             centered(altitudeReadout, centerX + flightReadoutOffset(), centerY - 18, GREEN);
-            pitchLadder(ac, mc.displayWidth / (2.0F * scaleFactor), mc.displayHeight / (2.0F * scaleFactor), true);
+            pitchLadder(ac, (float) viewport.width * 0.5F, (float) viewport.height * 0.5F, true);
             if (helicopter) {
                 centered(climbReadout, centerX + flightReadoutOffset(), centerY + 1, GREEN);
                 if (ac.isHoveringMode()) centered("HOVER", centerX - flightReadoutOffset(), centerY + 1, GREEN);
@@ -908,7 +916,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         int statusBottom = statusBottom(ac);
         int statusTop = statusBottom - (systemCount - countermeasureCount) * ROW;
         int crewEnd = crewRowsEnd(statusBottom);
-        for (int i = 0; i < crewCount && CREW_TOP + 1 + i * ROW < crewEnd; i++) {
+        for (int i = 0; i < crewCount && CREW_TOP + i * ROW + mc.fontRenderer.FONT_HEIGHT <= crewEnd; i++) {
             int iconSpace = crewFirst + i == 0 ? mc.fontRenderer.getStringWidth("1  ") : 0;
             int textWidth = Math.max(0, Math.min(110, width / 4) - iconSpace);
             text(mc.fontRenderer.trimStringToWidth(crew[i], textWidth), crewX + iconSpace, CREW_TOP + i * ROW, GREEN);
@@ -929,11 +937,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         int statusX = MARGIN;
         if (countermeasureCount < systemCount) {
-            ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-            int visibleStatusTop = Math.max(55, statusTop);
-            int rwrRight = MCH_RenderRWR.legacyRwrRightEdge(ac, mc.thePlayer, resolution, visibleStatusTop, statusBottom);
-            int mortarRight = MCH_RenderMortarRadar.rightEdge(ac, mc.thePlayer, resolution, visibleStatusTop, statusBottom);
-            statusX = Math.max(rwrRight, mortarRight) + MARGIN;
+            statusX += panelRightEdge(ac, mc.thePlayer, Math.max(55, statusTop), statusBottom);
         }
         for (int i = countermeasureCount; i < systemCount; i++) {
             int y = statusTop + (i - countermeasureCount) * ROW;
@@ -1022,14 +1026,16 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         int rows = (maxPlayers + columns - 1) / columns;
         int listWidth = Math.min(150, 300 / columns) * columns;
         ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        playerListLeft = (resolution.getScaledWidth() - listWidth) / 2 - 1;
-        playerListRight = playerListLeft + listWidth + 1;
-        playerListBottom = 10 + 9 * rows;
+        int left = (resolution.getScaledWidth() - listWidth) / 2 - 1;
+        playerListLeft = (int) Math.floor(left / viewport.guiUnitsPerUnit);
+        playerListRight = (int) Math.ceil((left + listWidth + 1) / viewport.guiUnitsPerUnit);
+        playerListTop = (int) Math.floor(9 / viewport.guiUnitsPerUnit);
+        playerListBottom = (int) Math.ceil((10 + 9 * rows) / viewport.guiUnitsPerUnit);
         nextDisplacedTipY = playerListBottom + 4;
     }
 
     private boolean intersectsPlayerList(int x, int y, int textWidth) {
-        return playerListBottom > 0 && y < playerListBottom && y + mc.fontRenderer.FONT_HEIGHT + 1 > 9
+        return playerListBottom > 0 && y < playerListBottom && y + mc.fontRenderer.FONT_HEIGHT + 1 > playerListTop
             && x < playerListRight && x + textWidth + 1 > playerListLeft;
     }
 
@@ -1199,6 +1205,11 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     private int statusBottom(MCH_EntityAircraft aircraft) {
         if (stationary) return gaugesTop() - 15;
         return flying || aircraft instanceof MCH_EntityTank ? gaugesTop() - 43 : instrumentTop() - (hasTurret ? 48 : 3);
+    }
+
+    private int panelRightEdge(MCH_EntityAircraft ac, EntityPlayer player, int top, int bottom) {
+        return Math.max(MCH_RenderRWR.legacyRwrRightEdge(ac, player, viewport, top, bottom),
+            MCH_RenderMortarRadar.rightEdge(ac, player, viewport, top, bottom));
     }
 
     private int crewRowsEnd(int statusBottom) {
