@@ -2,35 +2,52 @@ package mcheli;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_VehicleZoomInputTest {
     @Test
-    public void buttonTogglesOnlyOnRelease() {
+    public void tapForChaseSightDoesNotChangeZoom() {
         MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
         assertFalse(zoom.update(true));
         assertFalse(zoom.update(true));
         assertTrue(zoom.update(false));
         assertFalse(zoom.update(false));
+        assertEquals(1.0F, zoom.adjust(0), 0.0F);
     }
 
     @Test
-    public void anyScrollDuringTheHoldSuppressesTheReleaseToggle() {
+    public void firstHoldZoomsImmediatelyAndReleaseKeepsMagnification() {
         MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
         assertFalse(zoom.consumeWheel());
         zoom.update(true);
         assertTrue(zoom.consumeWheel());
+        assertEquals(1.5F, zoom.adjust(1), 0.0F);
         assertTrue(zoom.consumeWheel());
+        assertEquals(3.0F, zoom.adjust(3), 0.0F);
         assertFalse(zoom.update(false));
         assertFalse(zoom.consumeWheel());
-
+        assertEquals(3.0F, zoom.adjust(0), 0.0F);
         zoom.update(true);
-        assertTrue(zoom.update(false));
+        assertTrue(zoom.consumeWheel());
+        assertEquals(1.0F, zoom.adjust(-4), 0.0F);
+        assertFalse(zoom.update(false));
     }
 
     @Test
-    public void cancelingTheGestureDiscardsItsPendingToggle() {
+    public void zoomIsBoundedAndOnlyMountChangesResetSelection() {
+        MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
+        assertEquals(1.0F, zoom.adjust(-120), 0.0F);
+        assertEquals(12.0F, zoom.adjust(120), 0.0F);
+        zoom.cancel();
+        assertEquals(11.5F, zoom.adjust(-1), 0.0F);
+        zoom.reset();
+        assertEquals(1.0F, zoom.adjust(0), 0.0F);
+    }
+
+    @Test
+    public void cancelingTheGestureDiscardsItsPendingTap() {
         MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
         zoom.update(true);
         zoom.cancel();

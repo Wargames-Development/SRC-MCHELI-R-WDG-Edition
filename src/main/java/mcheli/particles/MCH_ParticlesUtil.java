@@ -12,12 +12,15 @@ import mcheli.wrapper.W_Particle;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ChunkProviderClient;
 import net.minecraft.client.particle.*;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
+import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 
 public class MCH_ParticlesUtil {
@@ -42,7 +45,11 @@ public class MCH_ParticlesUtil {
         double distanceSq = eye.getDistanceSq(effect.posX, effect.posY, effect.posZ);
         float scale = projectionScale(distanceSq, mc.gameSettings.renderDistanceChunks);
         if (scale == 0) return false;
-        if (scale == 1 && distanceSq <= 40000.0D) return true;
+        // Client chunkExists always returns true in 1.7.10, even outside server view distance.
+        if (scale == 1 && distanceSq <= 40000.0D
+                && player.worldObj.getChunkProvider() instanceof ChunkProviderClient
+                && !(player.worldObj.getChunkProvider().provideChunk(MathHelper.floor_double(effect.posX) >> 4,
+                    MathHelper.floor_double(effect.posZ) >> 4) instanceof EmptyChunk)) return true;
         // Avoid sampling terrain and spawning debris in missing client chunks.
         float size = Math.max(1, Math.min(32, effect.size));
         spawnParticleExplode(player.worldObj, effect.posX, effect.posY, effect.posZ, size, 1, 1, 1, 1, 12);

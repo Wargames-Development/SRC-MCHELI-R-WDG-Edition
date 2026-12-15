@@ -225,6 +225,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             mc.gameSettings.thirdPersonView = 0;
         }
         MCH_VehicleControls.updateMount(mc);
+        int zoomKey = MCH_Config.KeyVehicleZoom.prmInt;
+        if (zoomKey > 0 && org.lwjgl.input.Keyboard.getEventKey() == zoomKey && !org.lwjgl.input.Keyboard.isRepeatEvent()) {
+            MCH_VehicleControls.handleZoomButton(mc, org.lwjgl.input.Keyboard.getEventKeyState());
+        }
         if (org.lwjgl.input.Keyboard.getEventKeyState() && !org.lwjgl.input.Keyboard.isRepeatEvent())
             MCH_VehicleControls.handleSeatCycleKey(mc, org.lwjgl.input.Keyboard.getEventKey());
         MCH_VehicleControls.suppressVanilla(mc);

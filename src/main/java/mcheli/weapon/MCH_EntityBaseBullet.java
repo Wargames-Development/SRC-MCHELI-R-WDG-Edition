@@ -2409,6 +2409,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     );
                 }
                 if (hbmExplosionHandled) {
+                    // HBM handles the local effect and bypasses MCH_Explosion's visual packet.
+                    MCH_PacketEffectExplosion.sendOutsideTracking(worldObj, x, y, z, hbmExplosionSize, getEntityId());
                     if (composeHbmVisualEffect && this.getInfo().explosionType.contains("_Bomb")) {
                         MCH_HBMUtil.ExplosionCreator_composeEffect(worldObj, x + 0.5, y + 1, z + 0.5, hbmEffectYield);
                     } else if (composeHbmVisualEffect && this.getInfo().explosionType.contains("_Shell")) {

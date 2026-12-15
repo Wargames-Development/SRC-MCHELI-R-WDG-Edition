@@ -38,11 +38,8 @@ public final class MCH_VehicleControls {
     private static final double CHASE_RESPONSE = 10.0D;
     private static MCH_EntityAircraft aircraft;
     private static Entity mount;
-    private static final int ZOOM_BUTTON = 1;
     private static final ZoomInput zoomInput = new ZoomInput();
-    private static boolean zoomEnabled;
     private static boolean returnToChaseAfterOptic;
-    private static float selectedZoom;
     private static float lastOpticalZoom = 1.0F;
     private static float vanillaDistance;
     private static float chaseDistance;
@@ -218,9 +215,7 @@ public final class MCH_VehicleControls {
         MCH_CountermeasureProgram.reset();
         aircraft = current;
         mount = currentMount;
-        selectedZoom = current == null ? 1.0F : minZoom(current);
-        zoomInput.cancel();
-        zoomEnabled = false;
+        zoomInput.reset();
         requestedSlot = -1;
     }
 
@@ -232,26 +227,20 @@ public final class MCH_VehicleControls {
         }
         updateMount(mc);
         int button = event.button - 100;
-        boolean zoomButton = event.button == ZOOM_BUTTON;
-        if (zoomButton && zoomInput.update(event.buttonstate)) {
-            if (mc.gameSettings.thirdPersonView == 0) {
-                zoomEnabled = !zoomEnabled;
-                if (!zoomEnabled) restoreChaseAfterOptic(mc);
-            } else if (mc.gameSettings.thirdPersonView == 1 && hasSelectedMbtOptic(current, mc.thePlayer)) {
-                mc.gameSettings.thirdPersonView = 0;
-                zoomEnabled = true;
-                returnToChaseAfterOptic = true;
-            }
-        }
+        int binding = MCH_Config.KeyVehicleZoom.prmInt;
+        boolean zoomButton = event.button >= 0 && button == binding;
+        if (zoomButton) handleZoomButton(mc, event.buttonstate);
         if (event.dwheel == 0) {
             return zoomButton || (event.button >= 0 && (button == mc.gameSettings.keyBindAttack.getKeyCode()
                 || button == mc.gameSettings.keyBindUseItem.getKeyCode()));
         }
         int steps = event.dwheel / 120;
         if (steps == 0) steps = Integer.signum(event.dwheel);
-        if (zoomInput.consumeWheel()) {
+        if (binding > 0) zoomInput.update(MCH_Key.isKeyDown(binding));
+        if (binding != 0 && zoomInput.consumeWheel()) {
             if (mc.gameSettings.thirdPersonView == 0) {
-                adjustZoom(current, steps);
+                zoomReadout = String.format(Locale.ROOT, "ZOOM %.1fx", zoomInput.adjust(steps));
+                zoomReadoutUntil = System.nanoTime() + 1_500_000_000L;
             } else if (MCH_ServerSettings.enableCamDistChange) {
                 targetChaseDistance = MathHelper.clamp_float(targetChaseDistance - steps * 1.5F, 3.0F, 80.0F);
             }
@@ -270,6 +259,21 @@ public final class MCH_VehicleControls {
             }
         }
         return true;
+    }
+
+    static void handleZoomButton(Minecraft mc, boolean held) {
+        if (aircraft == null || mc.currentScreen != null || !mc.inGameHasFocus) {
+            zoomInput.cancel();
+            return;
+        }
+        // A tap only switches between the MBT sight and chase view. Zoom belongs to the wheel.
+        if (!zoomInput.update(held)) return;
+        if (mc.gameSettings.thirdPersonView == 0) {
+            restoreChaseAfterOptic(mc);
+        } else if (mc.gameSettings.thirdPersonView == 1 && hasSelectedMbtOptic(aircraft, mc.thePlayer)) {
+            mc.gameSettings.thirdPersonView = 0;
+            returnToChaseAfterOptic = true;
+        }
     }
 
     public static boolean usesGpsWaypoints(MCH_WeaponSet weapon) {
@@ -314,7 +318,6 @@ public final class MCH_VehicleControls {
         if (thirdPerson && returnToChaseAfterOptic) {
             // F5 can also leave the optic. The player has already chosen a different view.
             returnToChaseAfterOptic = false;
-            zoomEnabled = false;
         }
         boolean focused = mc.currentScreen == null && mc.inGameHasFocus;
         if (!focused) zoomInput.cancel();
@@ -322,8 +325,8 @@ public final class MCH_VehicleControls {
             chaseDistance = approach(chaseDistance, targetChaseDistance, seconds, CHASE_RESPONSE);
             W_Reflection.setThirdPersonDistance(chaseDistance);
         }
-        float targetZoom = focused && !thirdPerson && zoomEnabled && !aircraft.isMissileCameraMode(mc.thePlayer)
-            ? selectedZoom : 1.0F;
+        float targetZoom = focused && !thirdPerson && !aircraft.isMissileCameraMode(mc.thePlayer)
+            ? zoomInput.selected : 1.0F;
         float zoom = thirdPerson ? 1.0F : approach(lastOpticalZoom, targetZoom, seconds, ZOOM_RESPONSE);
         if (aircraft.camera.getCameraZoom() != zoom) aircraft.camera.setCameraZoom(zoom);
         if (zoom != 1.0F || lastOpticalZoom != zoom) W_Reflection.setCameraZoom(zoom);
@@ -333,19 +336,6 @@ public final class MCH_VehicleControls {
     private static float approach(float current, float target, double seconds, double response) {
         if (Math.abs(target - current) < 0.001F) return target;
         return (float) (target + (current - target) * Math.exp(-seconds * response));
-    }
-
-    private static float maxZoom(MCH_EntityAircraft aircraft) {
-        float configured = Math.max(2.0F, aircraft.getZoomMax());
-        return hasFighterOptics(aircraft) ? configured * 1.5F : configured;
-    }
-
-    private static float minZoom(MCH_EntityAircraft aircraft) {
-        return hasFighterOptics(aircraft) ? 2.0F : 1.5F;
-    }
-
-    private static boolean hasFighterOptics(MCH_EntityAircraft aircraft) {
-        return aircraft.getAcInfo() != null && aircraft.getAcInfo().hudProfile == VehicleHudProfile.MODERN_FIGHTER;
     }
 
     private static void restoreChaseAfterOptic(Minecraft mc) {
@@ -375,23 +365,26 @@ public final class MCH_VehicleControls {
         return System.nanoTime() < zoomReadoutUntil ? zoomReadout : null;
     }
 
-    private static void adjustZoom(MCH_EntityAircraft aircraft, int steps) {
-        float min = minZoom(aircraft);
-        float max = maxZoom(aircraft);
-        selectedZoom = MathHelper.clamp_float(selectedZoom + steps * (max - min) * 0.05F, min, max);
-        zoomReadout = String.format(Locale.ROOT, "ZOOM %.1fx", selectedZoom);
-        zoomReadoutUntil = System.nanoTime() + 1_500_000_000L;
-    }
-
     static final class ZoomInput {
         private boolean pressed;
         private boolean scrolled;
+        private float selected = 1.0F;
+
+        float adjust(int steps) {
+            selected = MathHelper.clamp_float(selected + steps * 0.5F, 1.0F, 12.0F);
+            return selected;
+        }
+
+        void reset() {
+            cancel();
+            selected = 1.0F;
+        }
 
         boolean update(boolean held) {
-            boolean toggle = !held && pressed && !scrolled;
+            boolean tap = !held && pressed && !scrolled;
             pressed = held;
             if (!held) scrolled = false;
-            return toggle;
+            return tap;
         }
 
         boolean consumeWheel() {

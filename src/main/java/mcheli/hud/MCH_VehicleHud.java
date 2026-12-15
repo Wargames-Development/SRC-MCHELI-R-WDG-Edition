@@ -990,8 +990,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             rightTip(seatSwitchHint(ac), width - MARGIN, hintY - ROW, TEXT_HINT);
         }
         if (!MCH_Config.HideKeybind.prmBool) {
-            String cameraControl = thirdPerson ? "RMB + Wheel  Camera distance" : "RMB  Toggle zoom";
-            rightTip(cameraControl, width - MARGIN, hintY + ROW, GREEN);
+            rightTip(zoomWheelHint(thirdPerson), width - MARGIN, hintY + ROW, GREEN);
             if (contextHint != null) rightTip(contextHint, width - MARGIN, hintY + 2 * ROW, GREEN);
             if (reloadHint != null) rightTip(reloadHint, width - MARGIN, hintY + 3 * ROW, GREEN);
         }
@@ -1016,7 +1015,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
     }
 
     private static String zoomWheelHint(boolean thirdPerson) {
-        return thirdPerson ? "RMB + Wheel  Camera distance" : "RMB + Wheel  Adjust zoom";
+        if (MCH_Config.KeyVehicleZoom.prmInt == 0) return "Bind vehicle zoom";
+        return "Hold " + key(MCH_Config.KeyVehicleZoom) + " + Wheel  " + (thirdPerson ? "Camera distance" : "Zoom 1x-12x");
     }
 
     private void updatePlayerListBounds() {
@@ -1113,9 +1113,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             rightTip(key(MCH_Config.KeyVehicleBrake) + "  Brake", width - MARGIN, controlsY, TEXT_HINT);
         } else if (flying && aircraft.canEjectSeat(player) && MCH_Config.KeyEjectHeli.prmInt != 0) {
             rightTip(key(MCH_Config.KeyEjectHeli) + "  Eject", width - MARGIN, controlsY, TEXT_HINT);
-        }
-        if (!thirdPerson) {
-            rightTip("RMB  Toggle zoom", width - MARGIN, height / 2 - 2 * ROW, TEXT_HINT);
         }
         rightTip(zoomWheelHint(thirdPerson),
             width - MARGIN, height / 2 - ROW, TEXT_HINT);
