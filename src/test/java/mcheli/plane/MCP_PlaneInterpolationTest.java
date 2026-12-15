@@ -4,6 +4,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCP_PlaneInterpolationTest {
+    @Test public void takeoffNeedsClearForwardRollAndAllowsHeadingWrap() {
+        assertFalse(MCP_EntityPlane.readyForTakeoff(0, 1, 0, false));
+        assertFalse(MCP_EntityPlane.readyForTakeoff(8, 0, 0, false));
+        assertFalse(MCP_EntityPlane.readyForTakeoff(8, 1, 25, false));
+        assertFalse(MCP_EntityPlane.readyForTakeoff(8, 1, 0, true));
+        assertTrue(MCP_EntityPlane.readyForTakeoff(8, 0.2, 358, false));
+    }
+
     @Test public void irregularUpdatesReduceSpeedChangesAndRecoverSteadyFlight() {
         MCP_PlaneInterpolation flight = new MCP_PlaneInterpolation();
         double x = 0, target = 10, largestChange = 0;

@@ -20,6 +20,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_SmokeBatchTest {
+    @Test public void farEffectsKeepAngularSizeUntilVehicleCutoff() {
+        double limit = mcheli.MCH_Config.vehicleRenderDistance();
+        assertEquals(1, MCH_ParticlesUtil.projectionScale(1, 8), 0);
+        assertTrue(MCH_ParticlesUtil.projectionScale(limit * limit, 8) > 0);
+        assertEquals(0, MCH_ParticlesUtil.projectionScale(limit * limit + 1, 8), 0);
+    }
+
     @Test
     public void preservesInitialVelocityAndQueriesFreshCollisionGeometryEachMove() {
         CollisionWorld world = new CollisionWorld();

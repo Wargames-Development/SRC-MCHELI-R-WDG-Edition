@@ -110,6 +110,11 @@ public class MCH_EntityInfoClientTracker {
         return t == null ? null : t.info;
     }
 
+    public static long observedAgeTicks(int entityId) {
+        Tracked entry = tracked.get(entityId);
+        return entry == null ? -1L : lastAppliedSeq - entry.firstSeenSeq;
+    }
+
     public static boolean isEntityInLatestSnapshot(int entityId) {
         return latestSnapshotEntityIds.contains(Integer.valueOf(entityId));
     }
@@ -268,12 +273,14 @@ public class MCH_EntityInfoClientTracker {
     private static final class Tracked {
         volatile MCH_EntityInfo info;
         long lastSeenMillis;
+        final long firstSeenSeq;
         long lastSeenSeq;
         long lastResyncRequestMillis;
 
         Tracked(MCH_EntityInfo info, long now, long seq) {
             this.info = info;
             this.lastSeenMillis = now;
+            this.firstSeenSeq = seq;
             this.lastSeenSeq = seq;
             this.lastResyncRequestMillis = 0L;
         }

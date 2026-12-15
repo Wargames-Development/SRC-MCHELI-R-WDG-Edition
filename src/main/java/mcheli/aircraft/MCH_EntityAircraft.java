@@ -6086,6 +6086,13 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean useCurrentWeapon(MCH_WeaponParam prm) {
+        // Position updates do not carry ground contact, and a stationary tick can clear onGround.
+        if (this instanceof MCH_EntityHeli || this instanceof mcheli.plane.MCP_EntityPlane) {
+            AxisAlignedBB box = super.boundingBox;
+            if ((!super.worldObj.isRemote && super.onGround) || !getCollidingBoundingBoxes(this,
+                    AxisAlignedBB.getBoundingBox(box.minX, box.minY - 0.05D, box.minZ,
+                        box.maxX, box.minY, box.maxZ)).isEmpty()) return false;
+        }
         if (!super.worldObj.isRemote && prm != null && prm.option2 == PacketUseWeapon.WGM_SHARED_GPS) {
             if (!(prm.user instanceof EntityPlayerMP) || prm.gpsTarget == null
                     || !Loader.isModLoaded("wgmap")) return false;

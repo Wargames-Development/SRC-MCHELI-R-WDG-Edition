@@ -35,6 +35,7 @@ public class MCH_3rdCamera extends EntityLivingBase {
     private final Quaternion tilt = new Quaternion();
     private final boolean aircraftChase;
     private static final double CHASE_HALF_LIFE = 0.16D;
+    private static final double PLANE_CHASE_HALF_LIFE = 0.055D;
     private final double pivotHeight;
     private final double pivotLength;
     private double aircraftX;
@@ -155,7 +156,7 @@ public class MCH_3rdCamera extends EntityLivingBase {
         boolean reset = lastFrameNanos == 0L || seconds > 0.25D;
         boolean chase = aircraftChase && !frontView;
         boolean levelView = chase && entity instanceof MCP_EntityPlane && !returning;
-        float follow = reset ? 1.0F : chaseBlend(seconds);
+        float follow = reset ? 1.0F : chaseBlend(seconds, levelView);
         EntityRenderer renderer = mc.entityRenderer;
         previousDistance = W_Reflection.getPreviousThirdPersonDistance(renderer);
         currentDistance = W_Reflection.getThirdPersonDistance();
@@ -248,7 +249,12 @@ public class MCH_3rdCamera extends EntityLivingBase {
     }
 
     static float chaseBlend(double seconds) {
-        return (float) (1.0D - Math.pow(0.5D, seconds / CHASE_HALF_LIFE));
+        return chaseBlend(seconds, false);
+    }
+
+    static float chaseBlend(double seconds, boolean plane) {
+        double halfLife = plane ? PLANE_CHASE_HALF_LIFE : CHASE_HALF_LIFE;
+        return (float) (1.0D - Math.pow(0.5D, seconds / halfLife));
     }
 
     static float horizonYaw(Vec3 look, float previous, double seconds) {

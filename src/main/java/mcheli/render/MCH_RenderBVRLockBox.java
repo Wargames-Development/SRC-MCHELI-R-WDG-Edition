@@ -362,7 +362,9 @@ public class MCH_RenderBVRLockBox {
             double angle = calculateAngle(wi.enableHMS ? player : ac, gx, gy, gz);
             MCH_RWRResult rwrResult = getTargetTypeOnRadar(entity, ac);
             boolean isMSL = isMissile(entity.entityClassName);
-            boolean hardLock = isRadarTracking || isFireControlLocked;
+            // A retained gun lead lock alone cannot authorize a radar launch.
+            boolean radarWeapon = !wi.antiRadiationMissile && (wi.activeRadar || wi.passiveRadar || wi.semiActiveRadar);
+            boolean hardLock = isRadarTracking || (!radarWeapon && isFireControlLocked);
             boolean selected = isRadarSelected && !hardLock;
             boolean highlight = hardLock || selected;
             boolean lock = false;

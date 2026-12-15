@@ -32,6 +32,8 @@ public class MCH_RenderCCIP {
     private static final ResourceLocation DEFAULT_CCIP = new ResourceLocation(W_MOD.DOMAIN, "textures/ccip.png");
     private static final Map<String, ResourceLocation> CCIP_TEXTURE_CACHE = new HashMap<String, ResourceLocation>();
     private static final Map<Integer, CcipRenderState> CCIP_RENDER_STATE = new HashMap<Integer, CcipRenderState>();
+    private final java.nio.FloatBuffer modelView = org.lwjgl.BufferUtils.createFloatBuffer(16);
+    private final double[] eye = new double[3];
     private static final int ICON_SIZE_PX = 32;
 
     public static Vec3 getHudImpactPoint(MCH_EntityAircraft ac, int weaponId, EntityPlayer player) {
@@ -129,8 +131,19 @@ public class MCH_RenderCCIP {
         double fovRad = Math.toRadians(effectiveFov);
         float sPerPixel = (float)((2.0D * dist * Math.tan(fovRad * 0.5D)) / sc.getScaledHeight_double());
 
+        // Project from the actual eye, including the camera's height and third-person offset.
+        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, modelView);
+        if (!MCH_MarkerProjection.eye(modelView, eye)) return;
+        double scale = MCH_RenderGPSPosition.markerProjectionScale(dist, mc.gameSettings.renderDistanceChunks);
+        if (!Double.isFinite(scale)) return;
         GL11.glPushMatrix();
-        GL11.glTranslated(x, y, z);
+        GL11.glTranslated(MCH_MarkerProjection.scaled(x, eye[0], scale),
+            MCH_MarkerProjection.scaled(y, eye[1], scale), MCH_MarkerProjection.scaled(z, eye[2], scale));
+        sPerPixel *= scale;
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT
+            | GL11.GL_TEXTURE_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        GL11.glDisable(GL11.GL_FOG);
+        GL11.glDisable(GL11.GL_CULL_FACE);
         GL11.glRotatef(-rm.playerViewY, 0.0F, 1.0F, 0.0F);
         GL11.glRotatef(rm.playerViewX, 1.0F, 0.0F, 0.0F);
         GL11.glRotatef(ac.getRotRoll(), 0.0F, 0.0F, 1.0F);
@@ -160,11 +173,7 @@ public class MCH_RenderCCIP {
         tess.addVertexWithUV(half, -half, 0.0D, 1.0D, 0.0D);
         tess.addVertexWithUV(-half, -half, 0.0D, 0.0D, 0.0D);
         tess.draw();
-        GL11.glEnable(GL11.GL_LIGHTING);
-        GL11.glDisable(GL11.GL_BLEND);
-        GL11.glDepthMask(true);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        GL11.glPopAttrib();
         GL11.glPopMatrix();
     }
 

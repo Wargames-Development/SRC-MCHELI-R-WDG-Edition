@@ -15,7 +15,6 @@ public class MCH_ClientGLTDTickHandler extends MCH_ClientTickHandlerBase {
     public MCH_Key KeyZoom;
     public MCH_Key KeyCameraMode;
     public MCH_Key KeyUnmount;
-    public MCH_Key KeyUnmount_1_6;
     public MCH_Key[] Keys;
     protected boolean isRiding = false;
     protected boolean isBeforeRiding = false;
@@ -34,8 +33,7 @@ public class MCH_ClientGLTDTickHandler extends MCH_ClientTickHandlerBase {
         this.KeyZoom = new MCH_Key(MCH_Config.KeyZoom.prmInt);
         this.KeyCameraMode = new MCH_Key(MCH_Config.KeyCameraMode.prmInt);
         this.KeyUnmount = new MCH_Key(MCH_Config.KeyUnmount.prmInt);
-        this.KeyUnmount_1_6 = new MCH_Key(42);
-        this.Keys = new MCH_Key[]{this.KeyUseWeapon, this.KeySwWeaponMode, this.KeySwitchWeapon1, this.KeySwitchWeapon2, this.KeyZoom, this.KeyCameraMode, this.KeyUnmount, this.KeyUnmount_1_6};
+        this.Keys = new MCH_Key[]{this.KeyUseWeapon, this.KeySwWeaponMode, this.KeySwitchWeapon1, this.KeySwitchWeapon2, this.KeyZoom, this.KeyCameraMode, this.KeyUnmount};
     }
 
     protected void updateGLTD(EntityPlayer player, MCH_EntityGLTD gltd) {

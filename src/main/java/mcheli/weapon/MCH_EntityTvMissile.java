@@ -80,10 +80,14 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
             && ((MCH_EntityAircraft) this.shootingAircraft).isMissileCameraMode(this.shootingEntity);
     }
 
+    static int manualDuration(int configuredTicks) {
+        return configuredTicks > 0 ? Math.max(200, configuredTicks) : configuredTicks;
+    }
+
     private void steerFromMissileView() {
         ManualAim aim = this.manualAim;
         if (aim == null || this.ticksExisted - aim.tick > MANUAL_COMMAND_TIMEOUT
-            || (getInfo().tickEndHoming > 0 && this.ticksExisted > getInfo().tickEndHoming)) return;
+            || (getInfo().tickEndHoming > 0 && this.ticksExisted > manualDuration(getInfo().tickEndHoming))) return;
         double horizontal = Math.hypot(this.motionX, this.motionZ);
         double speed = Math.hypot(horizontal, this.motionY);
         if (!(speed > 1.0E-6D)) return;

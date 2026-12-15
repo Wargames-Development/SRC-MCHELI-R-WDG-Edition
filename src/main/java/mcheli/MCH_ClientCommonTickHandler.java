@@ -174,7 +174,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public MCH_Key KeyScoreboard;
     public MCH_Key KeyMultiplayManager;
     private MCH_Key keyMarkGunnerGps;
-    private final MCH_Key middleMouse = new MCH_Key(MCH_Key.MIDDLE_MOUSE);
+    private MCH_Key alternateAirburst;
     // Client-side cache of missile IDs we should keep sending BVR lock packets to
     private static final java.util.HashMap<Integer, Long> BVR_MISSILE_ID_CACHE = new java.util.HashMap<Integer, Long>();
     private static final long BVR_MISSILE_ID_TTL_MS = 30_000L; // keep for 30 seconds
@@ -215,12 +215,15 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             mc.gameSettings.thirdPersonView = 0;
         }
         MCH_VehicleControls.updateMount(mc);
-        MCH_VehicleControls.handleSeatCycleKey(mc);
+        if (org.lwjgl.input.Keyboard.getEventKeyState() && !org.lwjgl.input.Keyboard.isRepeatEvent())
+            MCH_VehicleControls.handleSeatCycleKey(mc, org.lwjgl.input.Keyboard.getEventKey());
         MCH_VehicleControls.suppressVanilla(mc);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onVehicleMouseInput(InputEvent.MouseInputEvent event) {
+        if (org.lwjgl.input.Mouse.getEventButtonState() && org.lwjgl.input.Mouse.getEventButton() >= 0)
+            MCH_VehicleControls.handleSeatCycleKey(mc, org.lwjgl.input.Mouse.getEventButton() - 100);
         MCH_VehicleControls.suppressVanilla(mc);
     }
     private int[] getAndUpdateTrackedBvrMissileIds(MCH_EntityAircraft ac) {
@@ -764,14 +767,14 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         this.lastAppliedCameraMode = mode;
     }
 
-    private boolean setMiddleClickAirburst() {
+    private boolean setAlternateAirburst() {
         EntityPlayer player = this.mc.thePlayer;
         if (player == null || player.isDead || this.mc.currentScreen != null || !this.mc.inGameHasFocus) return false;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
         MCH_WeaponBase weapon = aircraft == null ? null : aircraft.getManualAirburstWeapon(player);
         if (weapon == null) return false;
-        // The existing configurable binding already handles the click if it is set to middle mouse.
-        if (MCH_Config.KeyAirburstDistReset.prmInt != MCH_Key.MIDDLE_MOUSE) {
+        // The existing configurable binding already handles the click if both bindings coincide.
+        if (MCH_Config.KeyAirburstDistReset.prmInt != MCH_Config.KeyAlternateAirburst.prmInt) {
             aircraft.resetAirburstDistance(player, weapon);
             MCH_ClientTickHandlerBase.playSoundOK();
         }
@@ -779,20 +782,22 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     }
 
     public void onTickPost() {
+        mcheli.particles.MCH_ParticlesUtil.distantTrails(this.mc);
         int markKey = MCH_Config.KeyMarkGunnerGPS.prmInt;
         boolean bindingChanged = this.keyMarkGunnerGps == null || this.keyMarkGunnerGps.key != markKey;
         if (bindingChanged) this.keyMarkGunnerGps = new MCH_Key(markKey);
         this.keyMarkGunnerGps.update();
-        this.middleMouse.update();
-        boolean airburstClick = this.middleMouse.isKeyDown() && setMiddleClickAirburst();
+        int alternate = MCH_Config.KeyAlternateAirburst.prmInt;
+        boolean changed = alternateAirburst == null || alternateAirburst.key != alternate;
+        if (changed) alternateAirburst = new MCH_Key(alternate);
+        alternateAirburst.update();
+        boolean airburstClick = !changed && alternateAirburst.isKeyDown() && setAlternateAirburst();
         if (Loader.isModLoaded("wgmap")) {
             WGMapGpsClientBridge.tickGunnerWaypoint(this.mc, markKey != 0,
                     !bindingChanged && this.keyMarkGunnerGps.isKeyDown()
-                        && !(airburstClick && markKey == MCH_Key.MIDDLE_MOUSE),
-                    org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_LCONTROL)
-                        || org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_RCONTROL),
-                    org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_LSHIFT)
-                        || org.lwjgl.input.Keyboard.isKeyDown(org.lwjgl.input.Keyboard.KEY_RSHIFT));
+                        && !(airburstClick && markKey == MCH_Config.KeyAlternateAirburst.prmInt),
+                    MCH_Key.isKeyDown(MCH_Config.KeyGpsControl.prmInt),
+                    MCH_Key.isKeyDown(MCH_Config.KeyGpsShift.prmInt));
         }
         World world = super.mc.theWorld;
         if (world != null) {

@@ -66,7 +66,6 @@ import net.minecraft.util.IChatComponent;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.model.IModelCustom;
 import net.minecraftforge.common.MinecraftForge;
-import org.lwjgl.input.Keyboard;
 
 import java.util.Iterator;
 
@@ -80,7 +79,18 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
 
     @Override
     public boolean isShiftKeyDown() {
-        return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+        return MCH_Key.isKeyDown(MCH_Config.KeyVehicleDetails.prmInt);
+    }
+
+    @Override
+    public boolean useLocalExplosionEffects(net.minecraft.entity.player.EntityPlayer player,
+                                            MCH_PacketEffectExplosion.ExplosionParam effect) {
+        return mcheli.particles.MCH_ParticlesUtil.useLocalExplosionEffects(player, effect);
+    }
+
+    @Override
+    public String vehicleDetailsKeyName() {
+        return MCH_KeyName.getDescOrName(MCH_Config.KeyVehicleDetails.prmInt);
     }
 
     public static void registerModels_Throwable() {

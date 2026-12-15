@@ -16,7 +16,7 @@ public class MCH_CommonPacketHandler {
             MCH_PacketEffectExplosion pkt = new MCH_PacketEffectExplosion();
             pkt.readData(data);
             Entity exploder = null;
-            if (player.getDistanceSq(pkt.prm.posX, pkt.prm.posY, pkt.prm.posZ) <= 40000.0D) {
+            if (MCH_MOD.proxy.useLocalExplosionEffects(player, pkt.prm)) {
                 if (!pkt.prm.inWater) {
                     if (!MCH_Config.DefaultExplosionParticle.prmBool) {
                         MCH_Explosion.effectExplosion(player.worldObj, exploder, pkt.prm.posX, pkt.prm.posY, pkt.prm.posZ, pkt.prm.size, pkt.prm.isSmoking);

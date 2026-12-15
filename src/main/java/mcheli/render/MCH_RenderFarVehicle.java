@@ -838,8 +838,7 @@ public class MCH_RenderFarVehicle {
     }
 
     static double getVehicleRenderDistance() {
-        return MCH_Config.VehicleLodRenderDistance == null ? 750.0D
-                : Math.max(1, Math.min(4096, MCH_Config.VehicleLodRenderDistance.prmInt));
+        return MCH_Config.vehicleRenderDistance();
     }
 
     /** Client presentation query; no entities are created and tracker ownership is unchanged. */

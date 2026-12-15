@@ -113,7 +113,7 @@ public final class MCH_VehicleControls {
             clearPresses(keys.keyBindsHotbar[slot]);
             if (selectSeat) {
                 int key = keys.keyBindsHotbar[slot].getKeyCode();
-                if (slot < 8 && key != Keyboard.KEY_9 && key != Keyboard.KEY_0) requestSeat(current, mc.thePlayer, slot);
+                if (slot < 8 && key != MCH_Config.KeyModifiedPreviousSeat.prmInt && key != MCH_Config.KeyModifiedNextSeat.prmInt) requestSeat(current, mc.thePlayer, slot);
             } else {
                 requestedSlot = slot;
             }
@@ -127,15 +127,14 @@ public final class MCH_VehicleControls {
         KeyBinding.setKeyBindState(keys.keyBindUseItem.getKeyCode(), false);
     }
 
-    static void handleSeatCycleKey(Minecraft mc) {
-        int key = Keyboard.getEventKey();
-        if (mc.currentScreen != null || (key != Keyboard.KEY_9 && key != Keyboard.KEY_0)
-            || !Keyboard.getEventKeyState() || Keyboard.isRepeatEvent() || !isVehicleModifierHeld()) return;
+    static void handleSeatCycleKey(Minecraft mc, int key) {
+        if (mc.currentScreen != null || key == 0 || (key != MCH_Config.KeyModifiedPreviousSeat.prmInt && key != MCH_Config.KeyModifiedNextSeat.prmInt)
+            || !isVehicleModifierHeld()) return;
         MCH_EntityAircraft current = occupied(mc);
         if (current == null || current.getSeatIdByEntity(mc.thePlayer) < 0 || current.getAcInfo() == null
             || current.getAcInfo().getNumSeat() < 2) return;
         MCH_PacketSeatPlayerControl packet = new MCH_PacketSeatPlayerControl();
-        packet.switchSeat = (byte) (key == Keyboard.KEY_9 ? 2 : 1);
+        packet.switchSeat = (byte) (key == MCH_Config.KeyModifiedPreviousSeat.prmInt ? 2 : 1);
         W_Network.sendToServer(packet);
     }
 

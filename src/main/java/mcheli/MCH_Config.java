@@ -57,6 +57,12 @@ public class MCH_Config {
     public static MCH_ConfigPrm KeyVehicleHints;
     public static MCH_ConfigPrm KeyVehicleDismount;
     public static MCH_ConfigPrm KeyVehicleModifier;
+    public static MCH_ConfigPrm KeyAlternateAirburst;
+    public static MCH_ConfigPrm KeyModifiedPreviousSeat;
+    public static MCH_ConfigPrm KeyModifiedNextSeat;
+    public static MCH_ConfigPrm KeyGpsControl;
+    public static MCH_ConfigPrm KeyGpsShift;
+    public static MCH_ConfigPrm KeyVehicleDetails;
     public static MCH_ConfigPrm KeyVehicleBrake;
     public static MCH_ConfigPrm KeyAircraftThrottleUp;
     public static MCH_ConfigPrm KeyAircraftThrottleDown;
@@ -137,6 +143,11 @@ public class MCH_Config {
     public static MCH_ConfigPrm DisableItemRender;
     public static MCH_ConfigPrm RenderDistanceWeight;
     public static MCH_ConfigPrm VehicleLodRenderDistance;
+
+    public static double vehicleRenderDistance() {
+        return VehicleLodRenderDistance == null ? 750.0D
+            : Math.max(1, Math.min(4096, VehicleLodRenderDistance.prmInt));
+    }
     public static MCH_ConfigPrm MobRenderDistanceWeight;
     public static MCH_ConfigPrm CreativeTabIcon;
     public static MCH_ConfigPrm CreativeTabIconHeli;
@@ -286,6 +297,12 @@ public class MCH_Config {
         KeyExtra = new MCH_ConfigPrm("KeyVehicleUtility", 25);
         KeyVehicleHints = new MCH_ConfigPrm("KeyVehicleHints", 15);
         KeyVehicleDismount = new MCH_ConfigPrm("KeyVehicleDismount", 57);
+        KeyAlternateAirburst = new MCH_ConfigPrm("KeyAlternateAirburst", -98);
+        KeyModifiedPreviousSeat = new MCH_ConfigPrm("KeyModifiedPreviousSeat", 10);
+        KeyModifiedNextSeat = new MCH_ConfigPrm("KeyModifiedNextSeat", 11);
+        KeyGpsControl = new MCH_ConfigPrm("KeyGpsControl", 29);
+        KeyGpsShift = new MCH_ConfigPrm("KeyGpsShift", 42);
+        KeyVehicleDetails = new MCH_ConfigPrm("KeyVehicleDetails", 42);
         KeyVehicleModifier = new MCH_ConfigPrm("KeyVehicleModifier", 56);
         KeyVehicleBrake = new MCH_ConfigPrm("KeyVehicleBrake", org.lwjgl.input.Keyboard.KEY_LSHIFT);
         KeyAircraftThrottleUp = new MCH_ConfigPrm("KeyAircraftThrottleUp", 42);
@@ -303,7 +320,7 @@ public class MCH_Config {
         KeyDownFromRack = new MCH_ConfigPrm("KeyDownFromRack", 22);
         KeyScoreboard = new MCH_ConfigPrm("KeyScoreboard", 184);
         KeyMultiplayManager = new MCH_ConfigPrm("KeyMultiplayManager", 50);
-        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyC5mCargoHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyLaserDesignation, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS, KeyVehicleModifier, KeyVehicleBrake, KeyEjectHeli};
+        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyC5mCargoHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyLaserDesignation, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS, KeyVehicleModifier, KeyVehicleBrake, KeyEjectHeli, KeyAlternateAirburst, KeyModifiedPreviousSeat, KeyModifiedNextSeat, KeyGpsControl, KeyGpsShift, KeyVehicleDetails};
         DamageVs = new ArrayList();
         CommandPermission = new ArrayList();
         CommandPermissionList = new ArrayList();

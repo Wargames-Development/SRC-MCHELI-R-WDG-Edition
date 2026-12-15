@@ -390,7 +390,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             ? "Wheel GPS / " + key(MCH_Config.KeyFireControlLock) + " Pin" : null;
         if (MCH_Config.KeyMarkGunnerGPS.prmInt != 0 && ac.canCreateGpsWaypoint(player)) {
             String markKey = key(MCH_Config.KeyMarkGunnerGPS);
-            contextHint = gpsSelectionHint == null ? markKey + " GPS / Ctrl + Shift + " + markKey + " Team GPS"
+            contextHint = gpsSelectionHint == null ? markKey + " GPS / " + key(MCH_Config.KeyGpsControl)
+                + " + " + key(MCH_Config.KeyGpsShift) + " + " + markKey + " Team GPS"
                 : gpsSelectionHint + " / " + markKey + " Mark GPS";
         } else {
             contextHint = gpsSelectionHint != null ? gpsSelectionHint : ac.getAcInfo().enableRadar
@@ -996,7 +997,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         int seats = aircraft.getAcInfo().getNumSeat();
         int slots = Math.min(seats, 8);
         String modifier = MCH_VehicleControls.vehicleModifierName();
-        String cycle = "  |  " + modifier + " + 9 / 0  Prev / next";
+        String cycle = "  |  " + modifier + " + " + MCH_KeyName.getDescOrName(MCH_Config.KeyModifiedPreviousSeat.prmInt)
+            + " / " + MCH_KeyName.getDescOrName(MCH_Config.KeyModifiedNextSeat.prmInt) + "  Prev / next";
         for (int i = 0; i < slots; i++) {
             if (mc.gameSettings.keyBindsHotbar[i].getKeyCode() != i + 2) {
                 return modifier + " + hotbar key  Switch seat" + cycle;
@@ -1119,7 +1121,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 centeredTip("Stop moving the mouse to hold aim. Move to release.", centerX, hintY, TEXT_HINT);
                 hintY += ROW;
             }
-            centeredTip("Ctrl + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
+            centeredTip(key(MCH_Config.KeyGpsControl) + " + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
                 centerX, hintY, TEXT_HINT);
         }
         if (flightHud) {
@@ -1133,7 +1135,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 instructions += "  |  " + key(MCH_Config.KeySwWeaponMode) + " Change mode";
             }
             if (weapon.canAirburst && seat <= 1) {
-                instructions += "  |  " + MCH_KeyName.getDescOrName(MCH_Key.MIDDLE_MOUSE) + " Set or clear airburst range";
+                instructions += "  |  " + MCH_KeyName.getDescOrName(MCH_Config.KeyAlternateAirburst.prmInt) + " Set or clear airburst range";
             }
             List<String> lines = mc.fontRenderer.listFormattedStringToWidth(instructions, Math.max(80, width - 24));
             int y = height - 52 - lines.size() * ROW;

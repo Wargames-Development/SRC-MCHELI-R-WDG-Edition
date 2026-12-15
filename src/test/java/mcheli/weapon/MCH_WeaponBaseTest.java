@@ -6,6 +6,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCH_WeaponBaseTest {
+    @Test public void manualTvExtendsOnlyShortPositiveTimers() {
+        assertEquals(200, MCH_EntityTvMissile.manualDuration(30));
+        assertEquals(250, MCH_EntityTvMissile.manualDuration(250));
+        assertEquals(0, MCH_EntityTvMissile.manualDuration(0));
+        assertEquals(-1, MCH_EntityTvMissile.manualDuration(-1));
+    }
+
     @Test
     public void manualTvSteeringRespectsPerTickAndLaunchLimits() {
         assertEquals(1.5F, MCH_EntityTvMissile.manualYaw(0.0F, 0.0F, 60.0F), 0.0F);

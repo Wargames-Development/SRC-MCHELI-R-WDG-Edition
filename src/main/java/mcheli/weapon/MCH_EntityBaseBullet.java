@@ -1481,7 +1481,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 return;
             }
 
-            if (this.getInfo().timeFuse > 0 && this.getCountOnUpdate() > this.getInfo().timeFuse) {
+            int timeFuse = this.getInfo().timeFuse;
+            if (this instanceof MCH_EntityTvMissile && ((MCH_EntityTvMissile) this).isPlayerControlledTv()) {
+                timeFuse = MCH_EntityTvMissile.manualDuration(timeFuse);
+            }
+            if (timeFuse > 0 && this.getCountOnUpdate() > timeFuse) {
                 this.onUpdateTimeout();
                 this.appendMissileWatch("death", "TIME_FUSE_TIMEOUT");
                 this.setDead();

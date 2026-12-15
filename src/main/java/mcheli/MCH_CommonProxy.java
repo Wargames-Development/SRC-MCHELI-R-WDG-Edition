@@ -52,6 +52,15 @@ public class MCH_CommonProxy {
         return false;
     }
 
+    public boolean useLocalExplosionEffects(net.minecraft.entity.player.EntityPlayer player,
+                                            MCH_PacketEffectExplosion.ExplosionParam effect) {
+        return false;
+    }
+
+    public String vehicleDetailsKeyName() {
+        return "Shift";
+    }
+
     public boolean isShiftKeyDown() {
         return false;
     }

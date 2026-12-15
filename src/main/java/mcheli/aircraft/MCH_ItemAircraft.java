@@ -58,15 +58,13 @@ public abstract class MCH_ItemAircraft extends W_Item {
         MCH_AircraftInfo info = getAircraftInfo();
         if (info == null) return;
 
-        lines.add("\u00a7b\u00a7o" + info.displayName);
+        if (info.category != null && !info.category.isEmpty() && !"zzz".equalsIgnoreCase(info.category)) {
+            lines.add("\u00a7b\u00a7oTier: " + info.category.replace("_", " "));
+        }
 
-        if (!isTooltipShiftKeyDown(player)) {
-            lines.add(MCH_I18n.format("aircraft.info.hold_shift", "Shift"));
+        if (!showVehicleDetails()) {
+            lines.add(MCH_I18n.format("aircraft.info.hold_shift", MCH_MOD.proxy == null ? "Shift" : MCH_MOD.proxy.vehicleDetailsKeyName()));
         } else {
-            if (info.category != null && !info.category.isEmpty()) {
-                lines.add("\u00a7b\u00a7oTier: " + info.category.replace("_", " "));
-            }
-
             lines.add("");
             lines.add("\u00a79Vehicle\u00a77: " + info.maxHp + " HP | Speed "
                 + roundFloat(info.speed, 2) + " | Fuel " + info.maxFuel);
@@ -93,12 +91,7 @@ public abstract class MCH_ItemAircraft extends W_Item {
         }
     }
 
-    private static boolean isTooltipShiftKeyDown(EntityPlayer player) {
-        // This is side-safe and was the original working tooltip behavior.
-        if (player != null && player.isSneaking()) {
-            return true;
-        }
-
+    private static boolean showVehicleDetails() {
         // Creative inventory tooltips do not update the player's sneaking state.
         return MCH_MOD.proxy != null && MCH_MOD.proxy.isShiftKeyDown();
     }

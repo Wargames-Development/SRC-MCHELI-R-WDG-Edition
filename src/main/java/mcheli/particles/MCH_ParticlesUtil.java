@@ -3,6 +3,11 @@ package mcheli.particles;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.client.FMLClientHandler;
+import mcheli.MCH_Config;
+import mcheli.MCH_EntityInfo;
+import mcheli.MCH_EntityInfoClientTracker;
+import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponInfoManager;
 import mcheli.wrapper.W_Particle;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -20,6 +25,57 @@ public class MCH_ParticlesUtil {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         MCH_EntityParticleSmoke.renderQueued(event.partialTicks);
+    }
+
+    static float projectionScale(double distanceSq, int chunks) {
+        double limit = MCH_Config.vehicleRenderDistance();
+        if (!(distanceSq <= limit * limit)) return 0;
+        // Keep distant billboards inside terrain fog and the far plane without changing angular size.
+        double safe = Math.max(2, chunks) * 12.0D;
+        return distanceSq <= safe * safe ? 1 : (float)(safe / Math.sqrt(distanceSq));
+    }
+
+    public static boolean useLocalExplosionEffects(net.minecraft.entity.player.EntityPlayer player,
+                                                   mcheli.MCH_PacketEffectExplosion.ExplosionParam effect) {
+        Minecraft mc = Minecraft.getMinecraft();
+        net.minecraft.entity.Entity eye = mc.renderViewEntity != null ? mc.renderViewEntity : player;
+        double distanceSq = eye.getDistanceSq(effect.posX, effect.posY, effect.posZ);
+        float scale = projectionScale(distanceSq, mc.gameSettings.renderDistanceChunks);
+        if (scale == 0) return false;
+        if (scale == 1 && distanceSq <= 40000.0D) return true;
+        // Avoid sampling terrain and spawning debris in missing client chunks.
+        float size = Math.max(1, Math.min(32, effect.size));
+        spawnParticleExplode(player.worldObj, effect.posX, effect.posY, effect.posZ, size, 1, 1, 1, 1, 12);
+        if (effect.isSmoking) {
+            MCH_ParticleParam puff = new MCH_ParticleParam(player.worldObj, "explode",
+                effect.posX, effect.posY, effect.posZ, 0, 0.08D, 0, size * 5);
+            puff.age = 35;
+            puff.diffusible = true;
+            spawnParticle(puff);
+        }
+        return false;
+    }
+
+    public static void distantTrails(Minecraft mc) {
+        if (mc.renderViewEntity == null || mc.theWorld == null || mc.isGamePaused()) return;
+        double limit = MCH_Config.vehicleRenderDistance();
+        long now = System.currentTimeMillis();
+        for (MCH_EntityInfo info : MCH_EntityInfoClientTracker.getAllTrackedEntities()) {
+            if (info.entityClassName == null || !info.entityClassName.endsWith("Missile")
+                    || now - info.lastUpdateTime > 500L
+                    || !MCH_EntityInfoClientTracker.isEntityInLatestSnapshot(info.entityId)
+                    || mc.theWorld.getEntityByID(info.entityId) != null
+                    || mc.renderViewEntity.getDistanceSq(info.posX, info.posY, info.posZ) > limit * limit) continue;
+            MCH_WeaponInfo weapon = MCH_WeaponInfoManager.get(info.entityName);
+            if (weapon == null || weapon.disableSmoke || weapon.trajectoryParticleName.isEmpty()) continue;
+            // Snapshots carry the definition and position, but no launch tick.
+            long age = MCH_EntityInfoClientTracker.observedAgeTicks(info.entityId);
+            if (age < weapon.trajectoryParticleStartTick
+                    || (weapon.trajectoryParticleEndTick >= 0 && age > weapon.trajectoryParticleEndTick)) continue;
+            MCH_ParticleParam smoke = new MCH_ParticleParam(mc.theWorld, "smoke", info.posX, info.posY, info.posZ);
+            smoke.size = 5 * weapon.smokeSize;
+            spawnParticle(smoke);
+        }
     }
 
     public static MCH_EntityParticleMarkPoint markPoint = null;
@@ -94,7 +150,7 @@ public class MCH_ParticlesUtil {
             if (entityfx != null) {
                 return entityfx;
             } else {
-                double d9 = 300.0D;
+                double d9 = MCH_Config.vehicleRenderDistance();
                 if (d6 * d6 + d7 * d7 + d8 * d8 > d9 * d9) {
                     return null;
                 } else if (i > 1) {

@@ -193,7 +193,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 }
             }
             if (this.KeyFreeLook.isKeyDown()
-                && (this.KeyFreeLook.key != MCH_Key.MIDDLE_MOUSE || ac.getManualAirburstWeapon(player) == null)
+                && (this.KeyFreeLook.key != MCH_Config.KeyAlternateAirburst.prmInt || ac.getManualAirburstWeapon(player) == null)
                 && (!ac.getIsGunnerMode(player)
                     || MCH_Config.KeyFreeLook.prmInt != MCH_Config.KeyMarkGunnerGPS.prmInt))
                 if (ac.canSwitchFreeLook()) {

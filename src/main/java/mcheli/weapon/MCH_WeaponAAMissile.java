@@ -303,7 +303,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         int targetId = ac.isRadarEnabledRuntime()
             ? Math.max(0, MCH_RenderRWR.getRadarTrackingTargetId(ac)) : 0;
         Entity target = targetId > 0 ? prm.user.worldObj.getEntityByID(targetId) : null;
-        if (target != null && (target.isDead || !super.guidanceSystem.canLockEntity(target))) {
+        if (target != null && target.isDead) {
             target = null;
             targetId = 0;
         }
@@ -399,7 +399,8 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         MCH_EntityAircraft ac = (MCH_EntityAircraft)prm.entity;
         int targetId = Math.max(0, MCH_RenderRWR.getRadarTrackingTargetId(ac));
         Entity target = targetId > 0 ? prm.user.worldObj.getEntityByID(targetId) : null;
-        if (target != null && (target.isDead || !super.guidanceSystem.canLockEntity(target))) {
+        // Validate maintained tracks on the server even as a client entity replaces a snapshot.
+        if (target != null && (target.isDead || (!requiresBvrRadarTrack(prm) && !super.guidanceSystem.canLockEntity(target)))) {
             target = null;
             targetId = 0;
         }

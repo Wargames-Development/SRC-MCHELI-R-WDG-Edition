@@ -258,6 +258,15 @@ public class MCH_EntityParticleSmoke extends MCH_EntityParticleBase {
         float x = (float) (super.prevPosX + (super.posX - super.prevPosX) * partialTicks - cameraX);
         float y = (float) (super.prevPosY + (super.posY - super.prevPosY) * partialTicks - cameraY);
         float z = (float) (super.prevPosZ + (super.posZ - super.prevPosZ) * partialTicks - cameraZ);
+        if (worldObj != null) {
+            float scale = MCH_ParticlesUtil.projectionScale(x*x + y*y + z*z,
+                Minecraft.getMinecraft().gameSettings.renderDistanceChunks);
+            if (scale == 0) return;
+            x *= scale;
+            y *= scale;
+            z *= scale;
+            size *= scale;
+        }
         tessellator.addVertexWithUV(x - rotX * size - rotXY * size, y - rotZ * size, z - rotYZ * size - rotXZ * size, rightU, 1.0D);
         tessellator.addVertexWithUV(x - rotX * size + rotXY * size, y + rotZ * size, z - rotYZ * size + rotXZ * size, rightU, 0.0D);
         tessellator.addVertexWithUV(x + rotX * size + rotXY * size, y + rotZ * size, z + rotYZ * size + rotXZ * size, leftU, 0.0D);

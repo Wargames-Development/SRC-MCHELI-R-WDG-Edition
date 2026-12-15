@@ -8,6 +8,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_ThirdPersonCameraTest {
+    @Test public void planeChaseRespondsFasterWithoutFrameRateDependence() {
+        float step = MCH_3rdCamera.chaseBlend(0.055D, true);
+        assertEquals(0.5F, step, 0.0001F);
+        assertTrue(step > MCH_3rdCamera.chaseBlend(0.055D, false));
+        assertEquals(1 - step, Math.pow(1 - MCH_3rdCamera.chaseBlend(0.011D, true), 5), 0.0001D);
+    }
+
     private static Quaternion pose(float yaw, float pitch, float roll) {
         Quaternion result = new Quaternion();
         MCH_3rdCamera.setOrientation(result, yaw, pitch, roll);

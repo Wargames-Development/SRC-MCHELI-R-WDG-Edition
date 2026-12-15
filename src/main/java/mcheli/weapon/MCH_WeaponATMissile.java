@@ -337,7 +337,8 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
         int targetId = ac.isRadarEnabledRuntime()
             ? Math.max(0, MCH_RenderRWR.getRadarTrackingTargetId(ac)) : 0;
         Entity target = targetId > 0 ? prm.user.worldObj.getEntityByID(targetId) : null;
-        if (target != null && (target.isDead || !super.guidanceSystem.canLockEntity(target))) {
+        // The server validates the tracked ID even as a client entity replaces a snapshot.
+        if (target != null && target.isDead) {
             target = null;
             targetId = 0;
         }
@@ -396,7 +397,7 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
         }
         targetId = Math.max(0, targetId);
         Entity target = targetId > 0 ? prm.user.worldObj.getEntityByID(targetId) : null;
-        if (target != null && (target.isDead || !super.guidanceSystem.canLockEntity(target))) {
+        if (target != null && (target.isDead || (targetId != trackingId && !super.guidanceSystem.canLockEntity(target)))) {
             target = null;
             targetId = 0;
         }

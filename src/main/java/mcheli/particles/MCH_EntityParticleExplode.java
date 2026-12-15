@@ -31,6 +31,10 @@ public class MCH_EntityParticleExplode extends MCH_EntityParticleBase {
     public void renderParticle(Tessellator tessellator, float p_70539_2_, float p_70539_3_, float p_70539_4_, float p_70539_5_, float p_70539_6_, float p_70539_7_) {
         int i = (int) (((float) this.nowCount + p_70539_2_) * 15.0F / (float) this.endCount);
         if (i <= 15) {
+            double dx = posX - EntityFX.interpPosX, dy = posY - EntityFX.interpPosY, dz = posZ - EntityFX.interpPosZ;
+            float scale = MCH_ParticlesUtil.projectionScale(dx*dx + dy*dy + dz*dz,
+                net.minecraft.client.Minecraft.getMinecraft().gameSettings.renderDistanceChunks);
+            if (scale == 0) return;
             boolean depthWrite = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
             GL11.glDepthMask(false);
             GL11.glEnable(3042);
@@ -50,6 +54,10 @@ public class MCH_EntityParticleExplode extends MCH_EntityParticleBase {
             float f12 = (float) (super.prevPosY + (super.posY - super.prevPosY) * (double) p_70539_2_ - EntityFX.interpPosY);
             float f13 = (float) (super.prevPosZ + (super.posZ - super.prevPosZ) * (double) p_70539_2_ - EntityFX.interpPosZ);
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            f10 *= scale;
+            f11 *= scale;
+            f12 *= scale;
+            f13 *= scale;
             RenderHelper.disableStandardItemLighting();
             tessellator.startDrawingQuads();
             tessellator.setColorRGBA_F(super.particleRed, super.particleGreen, super.particleBlue, super.particleAlpha);
