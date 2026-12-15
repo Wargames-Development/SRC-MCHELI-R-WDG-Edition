@@ -32,7 +32,8 @@ AddTexture = m2browning_2
 
 Category = M.A
 
-WeightType = Unknown
+CanMove = false
+CanRotation = false
 
 HudProfile = STANDARD
 

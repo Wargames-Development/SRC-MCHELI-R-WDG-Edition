@@ -61,6 +61,7 @@ import mcheli.weapon.*;
 import mcheli.wrapper.*;
 import mcheli.wrapper.modelloader.W_ModelCustom;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.ResourceLocation;
@@ -79,7 +80,13 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
 
     @Override
     public boolean isShiftKeyDown() {
-        return MCH_Key.isKeyDown(MCH_Config.KeyVehicleDetails.prmInt);
+        return useTooltipShift() ? GuiScreen.isShiftKeyDown() : MCH_Key.isKeyDown(MCH_Config.KeyVehicleDetails.prmInt);
+    }
+
+    private static boolean useTooltipShift() {
+        // WGQOL can unbind vehicle controls while browsing items in the Building and PvP profiles.
+        int key = MCH_Config.KeyVehicleDetails.prmInt;
+        return key == 0 || key == org.lwjgl.input.Keyboard.KEY_LSHIFT || key == org.lwjgl.input.Keyboard.KEY_RSHIFT;
     }
 
     @Override
@@ -90,7 +97,7 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
 
     @Override
     public String vehicleDetailsKeyName() {
-        return MCH_KeyName.getDescOrName(MCH_Config.KeyVehicleDetails.prmInt);
+        return useTooltipShift() ? "Shift" : MCH_KeyName.getDescOrName(MCH_Config.KeyVehicleDetails.prmInt);
     }
 
     public static void registerModels_Throwable() {

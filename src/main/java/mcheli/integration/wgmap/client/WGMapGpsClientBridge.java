@@ -45,18 +45,19 @@ public final class WGMapGpsClientBridge {
     private static long lastSelectionCheck = Long.MIN_VALUE;
     private WGMapGpsClientBridge() { }
 
-    public static void tickGunnerWaypoint(Minecraft mc, boolean enabled, boolean pressed, boolean control, boolean shift) {
+    public static void tickGunnerWaypoint(Minecraft mc, boolean enabled, boolean pressed, boolean control, boolean shift,
+                                          Vec3[] tapAim, boolean clearAll, boolean deleteSingle) {
         WGMapTeamGpsClient.tick(mc);
-        if (!enabled) {
+        if (!enabled && !clearAll && !deleteSingle) {
             pendingMark = null;
             return;
         }
         long now = System.nanoTime();
-        boolean delete = control && !shift;
+        boolean delete = clearAll || deleteSingle || (pressed && control && !shift);
         boolean team = control && shift;
         boolean acceptPress = pressed && now - nextGunnerMarkAt >= 0L;
         boolean warmAim = now - nextGunnerWarmupAt >= 0L;
-        if (pendingMark == null && !acceptPress && !warmAim && !(pressed && delete)) return;
+        if (pendingMark == null && !acceptPress && !warmAim && !delete) return;
 
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
@@ -67,14 +68,14 @@ public final class WGMapGpsClientBridge {
             return;
         }
 
-        if (!aircraft.canCreateGpsWaypoint(player) && !(pressed && delete && aircraft.getIsGunnerMode(player))) {
+        if (!aircraft.canCreateGpsWaypoint(player) && !(delete && aircraft.getIsGunnerMode(player))) {
             pendingMark = null;
             return;
         }
 
-        if (pressed && delete) {
+        if (delete) {
             pendingMark = null;
-            if (deleteAimedWaypoint(player, aircraft)) MCH_ClientTickHandlerBase.playSoundOK();
+            if (deleteWaypoints(player, aircraft, clearAll)) MCH_ClientTickHandlerBase.playSoundOK();
             else MCH_ClientTickHandlerBase.playSoundNG();
             return;
         }
@@ -93,7 +94,7 @@ public final class WGMapGpsClientBridge {
             }
 
             // Sample the current pose each time. The warm-up only primes DH's cache.
-            Vec3[] renderedAim = MCH_RenderGPSPosition.getRenderedGunnerAim(player);
+            Vec3[] renderedAim = tapAim != null ? tapAim : MCH_RenderGPSPosition.getRenderedGunnerAim(player);
             if (renderedAim == null) return;
             Vec3 start = renderedAim[0];
             Vec3 look = renderedAim[1];
@@ -127,17 +128,24 @@ public final class WGMapGpsClientBridge {
         MCH_ClientTickHandlerBase.playSoundNG();
     }
 
-    private static boolean deleteAimedWaypoint(EntityPlayer player, MCH_EntityAircraft aircraft) {
-        Vec3[] aim = MCH_RenderGPSPosition.getRenderedGunnerAim(player);
-        if (aim == null) return false;
+    private static boolean deleteWaypoints(EntityPlayer player, MCH_EntityAircraft aircraft, boolean clearAll) {
+        Vec3[] aim = clearAll ? null : MCH_RenderGPSPosition.getRenderedGunnerAim(player);
+        if (!clearAll && aim == null) return false;
         try {
             WaypointClientController controller = WGMapTeamGpsClient.controller();
             if (controller == null || !controller.getSettings().isEnabled()) return false;
+            // WGMap rebuilds its snapshot on every deletion. Collect the points first.
+            List<Waypoint> matches = new ArrayList<>();
             Waypoint best = null;
             double bestScore = Double.POSITIVE_INFINITY;
             for (Waypoint waypoint : controller.getSnapshot().getWaypoints()) {
                 if (!waypoint.isGps() || waypoint.getType() == WaypointType.DEATH || waypoint.getDimensionId() != player.dimension
-                    || controller.isWaypointHidden(waypoint.getId()) || waypoint.isReadOnly()) continue;
+                    || waypoint.isReadOnly()) continue;
+                if (clearAll) {
+                    matches.add(waypoint);
+                    continue;
+                }
+                if (controller.isWaypointHidden(waypoint.getId())) continue;
                 double score = waypointAimScore(aim[0], aim[1], waypoint.getX(), waypoint.getY(), waypoint.getZ(),
                     aircraft.camera.getCameraZoom());
                 if (score < bestScore || (best != null && score == bestScore
@@ -146,15 +154,27 @@ public final class WGMapGpsClientBridge {
                     bestScore = score;
                 }
             }
-            if (best == null || !controller.delete(best.getId())) return false;
+            if (best != null) matches.add(best);
+            if (matches.isEmpty()) return false;
             checkContext(player);
-            pinnedTargets.remove(best.getId());
-            if (best.getId().equals(selectedId)) {
-                selectedId = null;
-                selectedTarget = null;
-                applySelection(player);
+            boolean success = true;
+            for (Waypoint point : matches) {
+                UUID id = point.getId();
+                if (!controller.delete(id)) {
+                    success = false;
+                    continue;
+                }
+                pinnedTargets.remove(id);
+                // Automatic nearest-point selection has no selectedId.
+                MCH_GPSPosition active = MCH_GPSPosition.currentClientGPSPosition;
+                if (id.equals(selectedId) || (!cycled && active.owner == player && active.isActive
+                        && active.x == point.getX() && active.y == point.getY() && active.z == point.getZ())) {
+                    selectedId = null;
+                    selectedTarget = null;
+                    applySelection(player);
+                }
             }
-            return true;
+            return success;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return false;
         }

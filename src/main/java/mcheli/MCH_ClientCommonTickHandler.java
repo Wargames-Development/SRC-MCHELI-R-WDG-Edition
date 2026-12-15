@@ -175,6 +175,16 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public MCH_Key KeyMultiplayManager;
     private MCH_Key keyMarkGunnerGps;
     private MCH_Key alternateAirburst;
+    private final MCH_GpsHold gpsHold = new MCH_GpsHold();
+    private EntityPlayer gpsPlayer;
+    private Entity gpsMount;
+    private MCH_EntityAircraft gpsAircraft;
+    private Vec3[] gpsTapAim;
+    private boolean gpsTapMark, gpsTapAirburst;
+
+    public String gpsHoldCountdown() {
+        return gpsHold.countdown(System.nanoTime());
+    }
     // Client-side cache of missile IDs we should keep sending BVR lock packets to
     private static final java.util.HashMap<Integer, Long> BVR_MISSILE_ID_CACHE = new java.util.HashMap<Integer, Long>();
     private static final long BVR_MISSILE_ID_TTL_MS = 30_000L; // keep for 30 seconds
@@ -781,6 +791,46 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         return true;
     }
 
+    private void updateGpsInput(boolean mark, boolean airburst, boolean rebound) {
+        int clear = MCH_Config.KeyHoldClearAllGps.prmInt;
+        int single = MCH_Config.KeyHoldDeleteAimedGps.prmInt;
+        boolean control = MCH_Key.isKeyDown(MCH_Config.KeyGpsControl.prmInt);
+        EntityPlayer player = mc.thePlayer;
+        MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
+        boolean valid = !rebound && !control && player != null && !player.isDead && player.worldObj == mc.theWorld
+            && mc.currentScreen == null && mc.inGameHasFocus && mc.gameSettings.thirdPersonView == 0
+            && aircraft != null && !aircraft.isDead && !aircraft.isDestroyed()
+            && (aircraft.canCreateGpsWaypoint(player) || aircraft.getIsGunnerMode(player))
+            && (gpsHold.activeKey() == 0 || (gpsPlayer == player && gpsMount == player.ridingEntity && gpsAircraft == aircraft));
+        MCH_GpsHold.Action action = gpsHold.update(clear, single, MCH_Key.isKeyDown(clear),
+            MCH_Key.isKeyDown(single), valid, System.nanoTime());
+        Vec3[] tapAim = null;
+        if (action == MCH_GpsHold.Action.START) {
+            gpsPlayer = player;
+            gpsMount = player.ridingEntity;
+            gpsAircraft = aircraft;
+            gpsTapMark = mark && keyMarkGunnerGps.key == gpsHold.activeKey();
+            gpsTapAirburst = airburst && alternateAirburst.key == gpsHold.activeKey();
+            if (gpsTapMark) gpsTapAim = mcheli.render.MCH_RenderGPSPosition.getRenderedGunnerAim(player);
+            mark &= !gpsTapMark;
+            airburst &= !gpsTapAirburst;
+        } else if (action == MCH_GpsHold.Action.TAP) {
+            mark |= gpsTapMark;
+            airburst |= gpsTapAirburst;
+            tapAim = gpsTapAim;
+        }
+        if (gpsHold.activeKey() == 0) {
+            gpsPlayer = null;
+            gpsMount = null;
+            gpsAircraft = null;
+            gpsTapAim = null;
+        }
+        if (airburst && setAlternateAirburst() && keyMarkGunnerGps.key == alternateAirburst.key) mark = false;
+        WGMapGpsClientBridge.tickGunnerWaypoint(mc, keyMarkGunnerGps.key != 0, mark, control,
+            MCH_Key.isKeyDown(MCH_Config.KeyGpsShift.prmInt), tapAim,
+            action == MCH_GpsHold.Action.CLEAR_ALL, action == MCH_GpsHold.Action.DELETE_AIMED);
+    }
+
     public void onTickPost() {
         mcheli.particles.MCH_ParticlesUtil.distantTrails(this.mc);
         int markKey = MCH_Config.KeyMarkGunnerGPS.prmInt;
@@ -791,13 +841,11 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         boolean changed = alternateAirburst == null || alternateAirburst.key != alternate;
         if (changed) alternateAirburst = new MCH_Key(alternate);
         alternateAirburst.update();
-        boolean airburstClick = !changed && alternateAirburst.isKeyDown() && setAlternateAirburst();
+        boolean alternatePressed = !changed && alternateAirburst.isKeyDown();
         if (Loader.isModLoaded("wgmap")) {
-            WGMapGpsClientBridge.tickGunnerWaypoint(this.mc, markKey != 0,
-                    !bindingChanged && this.keyMarkGunnerGps.isKeyDown()
-                        && !(airburstClick && markKey == MCH_Config.KeyAlternateAirburst.prmInt),
-                    MCH_Key.isKeyDown(MCH_Config.KeyGpsControl.prmInt),
-                    MCH_Key.isKeyDown(MCH_Config.KeyGpsShift.prmInt));
+            updateGpsInput(!bindingChanged && keyMarkGunnerGps.isKeyDown(), alternatePressed, bindingChanged || changed);
+        } else if (alternatePressed) {
+            setAlternateAirburst();
         }
         World world = super.mc.theWorld;
         if (world != null) {

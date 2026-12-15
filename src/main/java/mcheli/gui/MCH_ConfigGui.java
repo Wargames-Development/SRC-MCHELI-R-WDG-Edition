@@ -171,7 +171,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         this.listKeyBindingButtons.add(new W_GuiButton(54, x1 + 90, y + 175, 60, 20, MCH_I18n.format("gui.mcheli.reset_all")));
         boolean var13 = true;
         boolean var14 = true;
-        MCH_GuiListItemKeyBind[] listKeyBindItems = new MCH_GuiListItemKeyBind[49];
+        MCH_GuiListItemKeyBind[] listKeyBindItems = new MCH_GuiListItemKeyBind[50];
         listKeyBindItems[0] = new MCH_GuiListItemKeyBind(200, 300, x1, MCH_I18n.format("gui.mcheli.key.up"), MCH_Config.KeyUp);
         listKeyBindItems[1] = new MCH_GuiListItemKeyBind(201, 301, x1, MCH_I18n.format("gui.mcheli.key.down"), MCH_Config.KeyDown);
         listKeyBindItems[2] = new MCH_GuiListItemKeyBind(202, 302, x1, MCH_I18n.format("gui.mcheli.key.right"), MCH_Config.KeyRight);
@@ -218,8 +218,10 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[43] = new MCH_GuiListItemKeyBind(243, 343, x1, "Hold for vehicle hints", MCH_Config.KeyVehicleHints);
         listKeyBindItems[44] = new MCH_GuiListItemKeyBind(244, 344, x1, "Aircraft radar", MCH_Config.KeyAircraftRadarSwitch);
         listKeyBindItems[45] = new MCH_GuiListItemKeyBind(245, 345, x1, "Toggle laser designation", MCH_Config.KeyLaserDesignation);
-        listKeyBindItems[47] = new MCH_GuiListItemKeyBind(247, 347, x1, "Vehicle modifier (hover and seats)", MCH_Config.KeyVehicleModifier);
-        listKeyBindItems[48] = new MCH_GuiListItemKeyBind(248, 348, x1, "Vehicle brake", MCH_Config.KeyVehicleBrake);
+        listKeyBindItems[46] = new MCH_GuiListItemKeyBind(246, 346, x1, "Clear all GPS (hold 5s)", MCH_Config.KeyHoldClearAllGps);
+        listKeyBindItems[47] = new MCH_GuiListItemKeyBind(247, 347, x1, "Delete aimed GPS (hold 5s)", MCH_Config.KeyHoldDeleteAimedGps);
+        listKeyBindItems[48] = new MCH_GuiListItemKeyBind(248, 348, x1, "Vehicle modifier (hover and seats)", MCH_Config.KeyVehicleModifier);
+        listKeyBindItems[49] = new MCH_GuiListItemKeyBind(249, 349, x1, "Vehicle brake", MCH_Config.KeyVehicleBrake);
         for (MCH_GuiListItemKeyBind item : listKeyBindItems) {
             if (item != null) this.keyBindingList.addItem(item);
         }

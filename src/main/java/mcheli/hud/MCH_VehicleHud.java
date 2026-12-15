@@ -277,6 +277,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                     int labelY = centerY + (gunCue ? 44 : helicopterCue ? 25 : 33);
                     drawWeaponHeat(activeSet.getCurrentHeat(), weapon.maxHeatCount, labelY + mc.fontRenderer.FONT_HEIGHT + 3);
                 }
+                if (!thirdPerson && cameraHandler != null) {
+                    String countdown = cameraHandler.gpsHoldCountdown();
+                    if (countdown != null) centeredTip(countdown, centerX, centerY - 42, TEXT_HINT);
+                }
                 if (showHints) {
                     drawControlHints(aircraft, player, dummy ? null : activeWeapon, profile, thirdPerson, gunnerCompass, flightHud);
                 }
@@ -1121,8 +1125,19 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 centeredTip("Stop moving the mouse to hold aim. Move to release.", centerX, hintY, TEXT_HINT);
                 hintY += ROW;
             }
-            centeredTip(key(MCH_Config.KeyGpsControl) + " + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
-                centerX, hintY, TEXT_HINT);
+            if (MCH_Config.KeyMarkGunnerGPS.prmInt != 0 && MCH_Config.KeyGpsControl.prmInt != 0) {
+                centeredTip(key(MCH_Config.KeyGpsControl) + " + " + key(MCH_Config.KeyMarkGunnerGPS) + " Delete aimed GPS waypoint",
+                    centerX, hintY, TEXT_HINT);
+                hintY += ROW;
+            }
+            if (MCH_Config.KeyHoldClearAllGps.prmInt != 0
+                    && MCH_Config.KeyHoldClearAllGps.prmInt != MCH_Config.KeyHoldDeleteAimedGps.prmInt) {
+                centeredTip("Hold " + key(MCH_Config.KeyHoldClearAllGps) + " 5s to clear all GPS", centerX, hintY, TEXT_HINT);
+                hintY += ROW;
+            }
+            if (MCH_Config.KeyHoldDeleteAimedGps.prmInt != 0) {
+                centeredTip("Hold " + key(MCH_Config.KeyHoldDeleteAimedGps) + " 5s to delete aimed GPS", centerX, hintY, TEXT_HINT);
+            }
         }
         if (flightHud) {
             centeredTip("Speed (m/s)", centerX - flightReadoutOffset(), centerY - 37, TEXT_HINT);
