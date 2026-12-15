@@ -1455,6 +1455,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 || event.type == RenderGameOverlayEvent.ElementType.EXPERIENCE
                 || event.type == RenderGameOverlayEvent.ElementType.HOTBAR)
                 && MCH_VehicleControls.occupied(mc) != null) {
+                if (event.type == RenderGameOverlayEvent.ElementType.HOTBAR) {
+                    // Cancelling Forge's hotbar skips the lighting cleanup that keeps chat unlit.
+                    RenderHelper.disableStandardItemLighting();
+                }
                 event.setCanceled(true);
             }
             return;
