@@ -4,6 +4,7 @@ import mcheli.MCH_Color;
 import mcheli.wrapper.W_Block;
 import mcheli.wrapper.W_MOD;
 import mcheli.wrapper.W_Render;
+import mcheli.wrapper.W_TextureUtil;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.entity.RenderManager;
@@ -51,18 +52,25 @@ public abstract class MCH_RenderBulletBase extends W_Render {
     }
 
     public void renderModel(MCH_EntityBaseBullet e) {
-        MCH_BulletModel model = e.getBulletModel();
-        if (model != null) {
-            this.bindTexture("textures/bullets/" + model.name + ".png");
-            model.model.renderAll();
-        }
-
+        renderModel(e.getBulletModel());
     }
 
     public void renderModel(MCH_BulletModel model) {
-        if (model != null) {
-            this.bindTexture("textures/bullets/" + model.name + ".png");
+        if (model == null) return;
+        if (W_TextureUtil.textureReady(this.renderManager.renderEngine, model.texture)) {
+            this.bindTexture(model.texture);
             model.model.renderAll();
+            return;
+        }
+
+        // A cold bind decodes the PNG synchronously. Keep geometry and stencil coverage
+        // while the existing texture queue decodes and uploads the image.
+        boolean textured = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+        if (textured) GL11.glDisable(GL11.GL_TEXTURE_2D);
+        try {
+            model.model.renderAll();
+        } finally {
+            if (textured) GL11.glEnable(GL11.GL_TEXTURE_2D);
         }
     }
 
