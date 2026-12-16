@@ -5,6 +5,16 @@ public final class MCH_AircraftControlMath {
     private MCH_AircraftControlMath() {
     }
 
+    // Stick and mouse inputs are aircraft-relative. Only the world heading changes.
+    static float borderHeading(boolean pilot, float localYaw, float serverYaw, float delta) {
+        return pilot ? localYaw + delta : serverYaw;
+    }
+
+    static boolean matchesBorderHeading(float current, float incoming) {
+        float difference = Math.abs((incoming - current) % 360.0F);
+        return difference < 90.0F || difference > 270.0F;
+    }
+
     public static float tickDelta(float delta) {
         return Float.isNaN(delta) || Float.isInfinite(delta) ? 0.0F : Math.max(0.0F, Math.min(delta, 1.0F));
     }

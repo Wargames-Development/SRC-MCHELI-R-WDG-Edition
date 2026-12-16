@@ -851,6 +851,15 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         super.rotDestroyedRoll = (0.5F + super.rand.nextFloat()) * (float) inv;
     }
 
+    @Override
+    @SideOnly(Side.CLIENT)
+    public boolean wdgWorldBorderClientSeam(double[] state, float yaw, float delta) {
+        if (!super.wdgWorldBorderClientSeam(state, yaw, delta)) return false;
+        // A packet gap must not extrapolate the pre-crossing flight direction.
+        this.pilotInterpolation = null;
+        return true;
+    }
+
     protected void onUpdate_Client() {
         if (this.getRiddenByEntity() != null && W_Lib.isClientPlayer(this.getRiddenByEntity())) {
             this.getRiddenByEntity().rotationPitch = this.getRiddenByEntity().prevRotationPitch;

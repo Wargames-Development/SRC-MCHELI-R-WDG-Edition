@@ -3,9 +3,34 @@ package mcheli.aircraft;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_AircraftControlMathTest {
+    @Test
+    public void heldTurnContinuesAcrossBothSeamsWithoutPinningToOlderServerYaw() {
+        for (float stick : new float[]{-20, 0, 20}) {
+            float step = MCH_AircraftControlMath.rotationStep(stick, 40, 1, 0.5F);
+            float local = 179 + step;
+            for (float delta : new float[]{0, 180}) {
+                float target = 179 + delta;
+                float heading = MCH_AircraftControlMath.borderHeading(true, local, target, delta);
+                assertEquals(target + 2 * step, heading + step, 0.0001F);
+                assertEquals(target, MCH_AircraftControlMath.borderHeading(false, local, target, delta), 0);
+            }
+        }
+    }
+
+    @Test
+    public void polarTurnAcceptsSteeringAcrossYawWrapAndRejectsOldHeading() {
+        for (int yaw = -720; yaw <= 720; yaw += 15) {
+            assertFalse(MCH_AircraftControlMath.matchesBorderHeading(yaw + 180, yaw));
+            assertTrue(MCH_AircraftControlMath.matchesBorderHeading(yaw + 180, yaw - 175));
+            assertTrue(MCH_AircraftControlMath.matchesBorderHeading(yaw + 180, yaw + 175));
+        }
+        assertFalse(MCH_AircraftControlMath.matchesBorderHeading(0, Float.NaN));
+    }
+
     @Test
     public void steepPullUpAndDiveRedirectMomentumWithoutChangingSpeed() {
         assertEquals(0.0D, MCH_AircraftControlMath.planePitchBlend(Math.toRadians(10)), 0.0D);

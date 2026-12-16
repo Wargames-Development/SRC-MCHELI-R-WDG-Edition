@@ -32,6 +32,9 @@ public class MCH_AircraftPacketHandler {
                     if (ac instanceof MCH_EntityTank || ac instanceof MCH_EntityShip) {
                         return;
                     }
+                    if (!ac.acceptsBorderRotation(player, req.yaw)) {
+                        return;
+                    }
                     ac.setRotRoll(req.roll);
                     if (req.rollRev) {
                         MCH_Lib.DbgLog(ac.worldObj, "onPacketIndRotation Error:req.rollRev y=%.2f, p=%.2f, r=%.2f", req.yaw, req.pitch, req.roll);

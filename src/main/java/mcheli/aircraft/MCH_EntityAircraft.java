@@ -113,6 +113,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     public boolean keepOnRideRotation;
     public boolean aircraftRollRev;
     public boolean aircraftRotChanged;
+    private int borderYawDeadline;
+
     public float rotationRoll;
     public float prevRotationRoll;
     public double currentSpeed;
@@ -1665,7 +1667,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return new double[] {
                 super.posX, super.posY, super.posZ,
                 this.getRotYaw(), this.getRotPitch(),
-                super.motionX, super.motionY, super.motionZ
+                super.motionX, super.motionY, super.motionZ, this.getEntityId()
         };
     }
 
@@ -1676,7 +1678,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
      */
     public void wdgWorldBorderMove(double x, double y, double z, float yaw,
                                    double motionX, double motionY, double motionZ) {
+        if (!super.worldObj.isRemote) {
+            // Old pilot input may still be in flight when a polar crossing reverses heading.
+            if (Math.abs(MathHelper.wrapAngleTo180_float(yaw - this.getRotYaw())) > 90.0F) {
+                this.borderYawDeadline = this.ticksExisted + 20;
+            }
+            this.velocityChanged = true;
+        }
         super.setPosition(x, y, z);
+        this.prevPosition.clear(Vec3.createVectorHelper(x, y, z));
         super.prevPosX = super.lastTickPosX = x;
         super.prevPosY = super.lastTickPosY = y;
         super.prevPosZ = super.lastTickPosZ = z;
@@ -1694,6 +1704,67 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.updateRiderPosition(x, y, z);
         this.updateSeatsPosition(x, y, z, true);
         this.updateHitBoxPosition();
+    }
+
+    boolean acceptsBorderRotation(EntityPlayer sender, float yaw) {
+        if (this.ticksExisted < this.borderYawDeadline) {
+            if (sender != this.getRiddenByEntity()
+                    || !MCH_AircraftControlMath.matchesBorderHeading(this.getRotYaw(), yaw)) {
+                return false;
+            }
+            // Ordered pilot packets now refer to the new side. Allow steering immediately.
+            this.borderYawDeadline = 0;
+        }
+        return true;
+    }
+
+    /** Optional WorldBorder v3 extension, called once on the rider's client tick. */
+    @SideOnly(Side.CLIENT)
+    public boolean wdgWorldBorderClientSeam(double[] state, float yaw, float delta) {
+        if (this.getAcInfo() == null || this.seats == null) {
+            return false;
+        }
+        boolean pilot = W_Lib.isClientPlayer(this.getRiddenByEntity());
+        // The pilot may already be turning. Carry that input across the seam.
+        float heading = MCH_AircraftControlMath.borderHeading(pilot, this.getRotYaw(), yaw, delta);
+        this.wdgWorldBorderMove(state[0], state[1], state[2], heading, state[3], state[4], state[5]);
+        // Render a normal tick of travel in the destination frame, including banked turns.
+        this.lastTickPosX = this.prevPosX = this.posX - this.motionX;
+        this.lastTickPosY = this.prevPosY = this.posY - this.motionY;
+        this.lastTickPosZ = this.prevPosZ = this.posZ - this.motionZ;
+        this.lastRiderYaw += delta;
+        this.prevLastRiderYaw += delta;
+        this.camera.rotationYaw += delta;
+        this.camera.prevRotationYaw += delta;
+        this.camera.partRotationYaw += delta;
+        this.camera.prevPartRotationYaw += delta;
+        this.updateCamera(this.posX, this.posY, this.posZ);
+        MCH_ViewEntityDummy view = MCH_ViewEntityDummy.getInstance(this.worldObj);
+        if (view != null) {
+            view.update(this.camera);
+            view.prevRotationYaw = view.rotationYaw;
+            resetBorderHistory(view);
+        }
+        if (pilot && delta != 0.0F) {
+            this.aircraftRotChanged = true;
+        }
+        resetBorderHistory(this.riddenByEntity);
+        resetBorderHistory(this.pilotSeat);
+        for (MCH_EntitySeat seat : this.seats) {
+            if (seat != null) {
+                resetBorderHistory(seat);
+                resetBorderHistory(seat.riddenByEntity);
+            }
+        }
+        return true;
+    }
+
+    private static void resetBorderHistory(Entity entity) {
+        if (entity != null) {
+            entity.prevPosX = entity.lastTickPosX = entity.posX;
+            entity.prevPosY = entity.lastTickPosY = entity.posY;
+            entity.prevPosZ = entity.lastTickPosZ = entity.posZ;
+        }
     }
 
     public void onFirstUpdate() {
