@@ -6,6 +6,7 @@ import mcheli.MCH_EntityInfo;
 import mcheli.MCH_EntityInfoClientTracker;
 import mcheli.MCH_MOD;
 import mcheli.MCH_RadarDebug;
+import mcheli.MCH_RadarSignature;
 import mcheli.MCH_RWRThreatClientTracker;
 import mcheli.MCH_RWRThreatEvent;
 import mcheli.MCH_RWRThreatTable;
@@ -18,6 +19,7 @@ import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.network.packets.PacketRadarLockState;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.hud.VehicleHudProfile;
@@ -31,7 +33,6 @@ import mcheli.weapon.MCH_WeaponGuidanceSystem;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponInfoManager;
 import mcheli.weapon.MCH_WeaponSet;
-import mcheli.wrapper.W_McClient;
 import mcheli.wrapper.W_MOD;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
@@ -92,13 +93,14 @@ public class MCH_RenderRWR {
     private static final int EMPLACEMENT_RADAR_SIZE = 128;
     private static final int EMPLACEMENT_RADAR_MARGIN = 8;
     private static final int RWR_SCAN_EVENT_TTL = 40;
-    private static final int RWR_LOCK_SOUND_INTERVAL = 10;
+    private static final int RWR_LOCK_SOUND_INTERVAL = 24;
+    private static final int MISSILE_SOUND_INTERVAL = 4;
     private static final int RWR_LOCK_HEARTBEAT_INTERVAL = 10;
     private static final int RWR_EVENT_MAX_ROWS = 4;
     private static final String RWR_SCAN_SOUND = "rwr_scan";
     private static final String RWR_LOCK_SOUND = "rwr_lock";
     // Keep radar tracking quieter than the full-volume alert_radar missile warning.
-    private static final float RWR_LOCK_SOUND_VOLUME = 0.35F;
+    private static final float RWR_LOCK_SOUND_VOLUME = 0.20F;
     private static final String RWR_SCAN_SOUND_FALLBACK = "alert";
     private static final String RWR_LOCK_SOUND_FALLBACK = "locked";
     private static final int RWR_LOCK_BLINK_TICK = 5;
@@ -118,7 +120,14 @@ public class MCH_RenderRWR {
     private static final Map<Integer, Long> radarLockHeartbeatLastSendTick = new HashMap<Integer, Long>();
     private static final Map<Integer, Long> dataLinkWatchLastLogTick = new HashMap<Integer, Long>();
     private static final Map<Integer, Long> rwrLastScanSoundTickMap = new HashMap<Integer, Long>();
-    private static final Map<Integer, Long> rwrLastLockSoundTickMap = new HashMap<Integer, Long>();
+    private static MCH_EntityAircraft warningAircraft;
+    private static MCH_RWRThreatTable warningTable;
+    private static int lockTicks;
+    private static int missileTicks;
+    private static int soundCooldown;
+    private static boolean missilePlaying;
+    private static boolean playedLockSound;
+    private static ISound warningSound;
     private static final Map<Integer, RwrHudState> rwrHudStateMap = new HashMap<Integer, RwrHudState>();
     private static final Map<Integer, Map<Integer, ArmBvrContact>> armBvrContactCache = new HashMap<Integer, Map<Integer, ArmBvrContact>>();
     private static final Map<Integer, ArmTrackState> armTrackStateMap = new HashMap<Integer, ArmTrackState>();
@@ -168,6 +177,10 @@ public class MCH_RenderRWR {
     private void renderPanels(Minecraft mc, VehicleHudViewport sc, MCH_EntityAircraft ac, EntityPlayer player,
                               World world, float partialTicks) {
         boolean tank = ac instanceof MCH_EntityTank;
+        // Ships keep the warning audio without reserving space for the ring or LCK/TRK boxes.
+        if (ac instanceof MCH_EntityShip && ac.getAcInfo().hasRWR) {
+            updateRwrHudState(ac, world.getTotalWorldTime());
+        }
         boolean hasLegacyRwr = showsLegacyRwr(ac);
         boolean enableRadarPanel = ac.getAcInfo().enableRadar;
         if (tank && enableRadarPanel && hasLegacyRwr) {
@@ -598,8 +611,7 @@ public class MCH_RenderRWR {
         state.searchTtlByEmitter.clear();
         state.searchTtlByEmitter.putAll(newSearchTtlByEmitter);
         boolean playedScanSound = false;
-        boolean playedLockSound = false;
-        if (scanPulseTriggered) {
+        if (scanPulseTriggered && !missilePlaying && soundCooldown == 0) {
             long lastScanSound = rwrLastScanSoundTickMap.containsKey(aircraftId) ? rwrLastScanSoundTickMap.get(aircraftId) : -RWR_SCAN_EVENT_TTL;
             if (nowTick - lastScanSound >= 2L) {
                 playedScanSound = playRwrSoundWithFallback(ac, RWR_SCAN_SOUND, RWR_SCAN_SOUND_FALLBACK);
@@ -607,17 +619,6 @@ public class MCH_RenderRWR {
                     rwrLastScanSoundTickMap.put(aircraftId, nowTick);
                 }
             }
-        }
-        if (state.lockUntilTick >= nowTick && !state.lockSourceName.isEmpty()) {
-            long lastLockSound = rwrLastLockSoundTickMap.containsKey(aircraftId) ? rwrLastLockSoundTickMap.get(aircraftId) : -RWR_LOCK_SOUND_INTERVAL;
-            if (nowTick - lastLockSound >= RWR_LOCK_SOUND_INTERVAL) {
-                playedLockSound = playRwrSoundWithFallback(ac, RWR_LOCK_SOUND, RWR_LOCK_SOUND_FALLBACK);
-                if (playedLockSound) {
-                    rwrLastLockSoundTickMap.put(aircraftId, nowTick);
-                }
-            }
-        } else {
-            rwrLastLockSoundTickMap.remove(aircraftId);
         }
         if (shouldWatchLog) {
             MCH_RadarDebug.appendManual(
@@ -641,40 +642,102 @@ public class MCH_RenderRWR {
         return state;
     }
 
-    private static boolean playRwrSoundWithFallback(MCH_EntityAircraft ac, String primary, String fallback) {
-        boolean lockWarning = RWR_LOCK_SOUND.equals(primary);
-        try {
-            playRwrSound(primary, lockWarning);
-            return true;
-        } catch (Throwable primaryEx) {
-            MCH_RadarDebug.traceVerbose(ac != null ? ac.worldObj : null, ac, "RWR sound missing primary=%s", primary);
+    // Use one cockpit sound channel so even a long resource-pack sample can be interrupted.
+    public static void tickWarnings(MCH_EntityAircraft ac, boolean notifiedLock) {
+        if (ac != null && (ac.isDestroyed() || ac.getAcInfo() == null)) ac = null;
+        playedLockSound = false;
+        if (ac != warningAircraft) {
+            stopWarning();
+            warningAircraft = ac;
+            warningTable = null;
+            lockTicks = missileTicks = soundCooldown = 0;
+            missilePlaying = false;
         }
-        if (fallback != null && !fallback.isEmpty()) {
-            try {
-                playRwrSound(fallback, lockWarning);
-                MCH_RadarDebug.traceVerbose(ac != null ? ac.worldObj : null, ac, "RWR sound fallback=%s", fallback);
-                return true;
-            } catch (Throwable fallbackEx) {
-                MCH_RadarDebug.traceVerbose(ac != null ? ac.worldObj : null, ac, "RWR sound missing fallback=%s", fallback);
+        if (ac == null) return;
+
+        // A hidden radar panel must not leave an old selection or lock active.
+        RadarTrackState state = radarTrackStateMap.get(ac.getEntityId());
+        if (state != null && (state.trackingTargetId > 0 || state.selectedTargetId > 0)) {
+            decayRadarContactsStatic(ac.getEntityId(), ac.worldObj.getTotalWorldTime());
+            dropLostStealthContact(ac, state, state.trackingTargetId);
+            if (state.selectedTargetId != state.trackingTargetId) {
+                dropLostStealthContact(ac, state, state.selectedTargetId);
             }
         }
-        return false;
+
+        MCH_RWRThreatTable table = MCH_RWRThreatClientTracker.getTable(ac.getEntityId());
+        // Count down once per tick. Rendering the same snapshot must not extend a warning.
+        if (table != warningTable) {
+            warningTable = table;
+            lockTicks = missileTicks = 0;
+            if (table != null && table.events != null && (showsLegacyRwr(ac)
+                || (ac instanceof MCH_EntityShip && ac.getAcInfo().hasRWR))) {
+                for (MCH_RWRThreatEvent event : table.events) {
+                    if (event == null) continue;
+                    if (event.threatMode == MCH_RWRThreatEvent.MODE_MSL_ACTIVE
+                        || event.threatMode == MCH_RWRThreatEvent.MODE_MSL_DATALINK) {
+                        missileTicks = Math.max(missileTicks, event.ttlTick);
+                    } else if (event.threatMode == MCH_RWRThreatEvent.MODE_TRACK
+                        || event.threatMode == MCH_RWRThreatEvent.MODE_STT) {
+                        lockTicks = Math.max(lockTicks, event.ttlTick);
+                    }
+                }
+            }
+        }
+
+        boolean missile = missileTicks > 0 || (ac.missileDetector != null && ac.missileDetector.hasClientMissileWarning());
+        if (missile != missilePlaying) {
+            stopWarning();
+            missilePlaying = missile;
+            soundCooldown = 0;
+        }
+        if (soundCooldown > 0) --soundCooldown;
+        if (soundCooldown == 0) {
+            if (missile) {
+                byte type = ac.missileDetector != null ? ac.missileDetector.missileLockType : 0;
+                boolean radar = type == 1 || type == 3 || (missileTicks > 0 && type != 2);
+                playRwrSoundWithFallback(ac, radar ? "alert_radar" : "alert", radar ? "alert" : null);
+                soundCooldown = MISSILE_SOUND_INTERVAL;
+            } else if (lockTicks > 0 || notifiedLock) {
+                playedLockSound = playRwrSoundWithFallback(ac, lockTicks > 0 ? RWR_LOCK_SOUND : RWR_LOCK_SOUND_FALLBACK,
+                    lockTicks > 0 ? RWR_LOCK_SOUND_FALLBACK : null);
+                soundCooldown = RWR_LOCK_SOUND_INTERVAL;
+            }
+        }
+        if (lockTicks > 0) --lockTicks;
+        if (missileTicks > 0) --missileTicks;
     }
 
-    private static void playRwrSound(String name, boolean lockWarning) {
-        if (!lockWarning) {
-            W_McClient.MOD_playSoundFX(name, 1.0F, 1.0F);
-            return;
+    private static void stopWarning() {
+        if (warningSound != null) {
+            Minecraft.getMinecraft().getSoundHandler().stopSound(warningSound);
+            warningSound = null;
         }
+    }
+
+    private static boolean playRwrSoundWithFallback(MCH_EntityAircraft ac, String primary, String fallback) {
+        boolean lockWarning = RWR_LOCK_SOUND.equals(primary) || RWR_LOCK_SOUND_FALLBACK.equals(primary);
+        ResourceLocation sound = new ResourceLocation(W_MOD.DOMAIN, primary);
+        if (Minecraft.getMinecraft().getSoundHandler().getSound(sound) == null) {
+            MCH_RadarDebug.traceVerbose(ac.worldObj, ac, "RWR sound missing primary=%s", primary);
+            if (fallback == null) return false;
+            sound = new ResourceLocation(W_MOD.DOMAIN, fallback);
+            if (Minecraft.getMinecraft().getSoundHandler().getSound(sound) == null) return false;
+        }
+        stopWarning();
+        float volume = lockWarning ? RWR_LOCK_SOUND_VOLUME : 1.0F;
+        float pitch = missilePlaying ? 1.6F : lockWarning ? 0.85F : 1.0F;
         // Cockpit warnings must not fade as the aircraft leaves the sound's start position.
         // Minecraft still applies the user's sound settings and its final volume cap.
-        Minecraft.getMinecraft().getSoundHandler().playSound(new PositionedSoundRecord(
-            new ResourceLocation(W_MOD.DOMAIN, name), RWR_LOCK_SOUND_VOLUME, 1.0F, 0.0F, 0.0F, 0.0F) {
+        warningSound = new PositionedSoundRecord(
+            sound, volume, pitch, 0.0F, 0.0F, 0.0F) {
             @Override
             public ISound.AttenuationType getAttenuationType() {
                 return ISound.AttenuationType.NONE;
             }
-        });
+        };
+        Minecraft.getMinecraft().getSoundHandler().playSound(warningSound);
+        return true;
     }
 
     private static String normalizeRwrSourceName(String sourceName) {
@@ -1634,7 +1697,7 @@ public class MCH_RenderRWR {
                                                  float scanAzClamp, float scanElClamp, String elevationCoverage, float minAltitude, float maxAltitude, String searchType,
                                                  boolean forceTrackingColor, int radarUiColor) {
         MCH_EntityInfo entity = MCH_EntityInfoClientTracker.getEntityInfo(entityId);
-        if (entity == null || isTerrainBlocked(ac, entity)) {
+        if (entity == null || isRadarBlocked(ac, entity)) {
             return null;
         }
         RadarTrackState state = radarTrackStateMap.get(ac.getEntityId());
@@ -1921,7 +1984,7 @@ public class MCH_RenderRWR {
                 || isOwnLaunchedMissile(ac, player, info)
                 || isSameTeamTarget(player, ac, info)
                 || isTargetCountermeasureActive(ac, info)
-                || isTerrainBlocked(ac, info)
+                || isRadarBlocked(ac, info)
                 || shouldFilterByAirSpeedGate(searchType, info)) {
                 it.remove();
                 continue;
@@ -1948,7 +2011,11 @@ public class MCH_RenderRWR {
         if (ac == null || player == null || entity == null || entity.destroyed) {
             return false;
         }
-        if (isTerrainBlocked(ac, entity)) return false;
+        if (isRadarBlocked(ac, entity)) {
+            Map<Integer, RadarContact> contacts = radarContactCache.get(ac.getEntityId());
+            if (contacts != null) contacts.remove(entity.entityId);
+            return false;
+        }
         if (ac.getAcInfo() == null || !ac.getAcInfo().enableRadar || !ac.isRadarEnabledRuntime()) {
             return false;
         }
@@ -1974,7 +2041,7 @@ public class MCH_RenderRWR {
             return true;
         }
         RadarTrackState state = radarTrackStateMap.get(aircraftId);
-        return state != null && state.trackingTargetId == entity.entityId;
+        return state != null && state.trackingTargetId == entity.entityId && stealthAirframe(ac, entity) == null;
     }
 
     public static boolean isTankRadarContactVisible(MCH_EntityAircraft ac, EntityPlayer player, MCH_EntityInfo entity, float partialTicks) {
@@ -2074,15 +2141,15 @@ public class MCH_RenderRWR {
                 continue;
             }
             passElev++;
-            if (isTerrainBlocked(ac, info)) {
+            if (isRadarBlocked(ac, info)) {
                 cache.remove(info.entityId);
                 continue;
             }
             RcsProfile rcsProfile = computeTargetRcsProfile(ac, info, partialTicks);
             boolean halfGround = isMultiMode(searchType) && isGroundRadarTargetEntity(info);
-            boolean fullSignatureAirframe = rcsProfile.fullAirframeSignature && !missileTarget
+            boolean reliableAirframe = rcsProfile.reliableAirframe && !missileTarget
                 && !isGmtiMode(searchType) && isAirRadarTargetEntity(info);
-            if (fullSignatureAirframe) {
+            if (reliableAirframe) {
                 if (pBase <= 0.0F) continue;
             } else {
                 float p = computeDetectProbabilityStatic(pBase, proj.bearingDeg, proj.elevationDeg, azClamp, elClamp, proj.distance, maxDistance,
@@ -2097,7 +2164,7 @@ public class MCH_RenderRWR {
                 cache.put(info.entityId, c);
             }
             float holdFactor = halfGround ? (rcsProfile.holdTimeFactor * 0.5F) : rcsProfile.holdTimeFactor;
-            c.ttl = computeSearchContactHoldTick(holdTick, holdFactor, scanTick, fullSignatureAirframe);
+            c.ttl = computeSearchContactHoldTick(holdTick, holdFactor, scanTick, reliableAirframe);
             hit++;
         }
         if (trackState.trackingTargetId > 0) {
@@ -2234,7 +2301,7 @@ public class MCH_RenderRWR {
             if (Math.abs(relBearing) > acmHalf || Math.abs(relElevation) > acmHalf) {
                 continue;
             }
-            if (isTerrainBlocked(ac, info)) continue;
+            if (isRadarBlocked(ac, info)) continue;
             RcsProfile rcsProfile = computeTargetRcsProfile(ac, info, partialTicks);
             RadarContact c = cache.get(info.entityId);
             if (c == null) {
@@ -2243,7 +2310,9 @@ public class MCH_RenderRWR {
             }
             boolean halfGround = isMultiMode(searchType) && isGroundRadarTargetEntity(info);
             float holdFactor = halfGround ? (rcsProfile.holdTimeFactor * 0.5F) : rcsProfile.holdTimeFactor;
-            c.ttl = computeContactHoldTick(holdTick, holdFactor);
+            // ACM exits on capture. Bridge the first normal sweep even for a short stealth hold.
+            c.ttl = computeSearchContactHoldTick(holdTick, holdFactor, ac.getAcInfo().radarScanTick,
+                stealthAirframe(ac, info) != null);
             double score = Math.abs(relBearing) + Math.abs(relElevation) + proj.distance * 0.001D;
             if (score < bestScore) {
                 bestScore = score;
@@ -2252,7 +2321,7 @@ public class MCH_RenderRWR {
         }
         if (bestId > 0) {
             trackState.selectedTargetId = bestId;
-            trackState.trackingTargetId = bestId;
+            setTrackingTarget(ac, aircraftId, trackState, bestId);
             trackState.acmMode = false;
             trackState.lastTrackToggleTick = worldTick;
             if (MCH_RadarDebug.isEnabled()) {
@@ -2472,7 +2541,7 @@ public class MCH_RenderRWR {
                 side = ai.radarRcsSideFactor;
                 rear = ai.radarRcsRearFactor;
                 holdTimeFactor = ai.radarRcsTimeFactor;
-                profile.fullAirframeSignature = hasFullAirframeRadarSignature(ai);
+                profile.reliableAirframe = usesReliableAirSearch(ai);
             }
         } else if (target instanceof MCH_EntityBaseBullet) {
             MCH_WeaponInfo weaponInfo = ((MCH_EntityBaseBullet)target).getInfo();
@@ -2486,13 +2555,13 @@ public class MCH_RenderRWR {
             String className = info.entityClassName != null ? info.entityClassName : "";
             if (className.contains("MCH_EntityHeli") || className.contains("MCP_EntityPlane")
                 || className.contains("MCH_EntityTank") || className.contains("MCH_EntityVehicle")) {
-                MCH_AircraftInfo ai = resolveAircraftInfoByName(info.entityName);
+                MCH_AircraftInfo ai = resolveAircraftInfo(info);
                 if (ai != null) {
                     front = ai.radarRcsFrontFactor;
                     side = ai.radarRcsSideFactor;
                     rear = ai.radarRcsRearFactor;
                     holdTimeFactor = ai.radarRcsTimeFactor;
-                    profile.fullAirframeSignature = hasFullAirframeRadarSignature(ai);
+                    profile.reliableAirframe = usesReliableAirSearch(ai);
                 }
             } else if (className.contains("MCH_EntityAAMissile") || className.contains("MCH_EntityASMissile")
                 || className.contains("MCH_EntityATMissile") || className.contains("MCH_EntityTvMissile")) {
@@ -2509,7 +2578,8 @@ public class MCH_RenderRWR {
         double targetZ = interpolate(info.posZ, info.lastTickPosZ, partialTicks);
         double radarX = interpolate(ac.posX, ac.lastTickPosX, partialTicks);
         double radarZ = interpolate(ac.posZ, ac.lastTickPosZ, partialTicks);
-        profile.detectFactor = computeAspectRcsFactor(targetX, targetZ, radarX, radarZ, info.rotationYaw, front, side, rear);
+        profile.detectFactor = MCH_RadarSignature.computeAspectRcsFactor(radarX - targetX, radarZ - targetZ,
+            info.rotationYaw, front, side, rear);
         profile.holdTimeFactor = Math.max(0.01F, Math.min(10.0F, holdTimeFactor));
         return profile;
     }
@@ -2525,51 +2595,24 @@ public class MCH_RenderRWR {
             && info.stealth <= 0.0F && (info.stealthFactor <= 0.0F || info.stealthFactor >= 1.0F);
     }
 
-    static int computeSearchContactHoldTick(int holdTick, float holdFactor, int scanTick, boolean fullSignatureAirframe) {
-        int ttl = computeContactHoldTick(holdTick, holdFactor);
-        return fullSignatureAirframe ? Math.max(ttl, scanTick + 1) : ttl;
+    private static boolean usesReliableAirSearch(MCH_AircraftInfo info) {
+        return hasFullAirframeRadarSignature(info) || MCH_RadarSignature.hasReducedAspect(info);
     }
 
-    private static MCH_AircraftInfo resolveAircraftInfoByName(String name) {
+    static int computeSearchContactHoldTick(int holdTick, float holdFactor, int scanTick, boolean reliableAirframe) {
+        int ttl = computeContactHoldTick(holdTick, holdFactor);
+        return reliableAirframe ? Math.max(ttl, scanTick + 1) : ttl;
+    }
+
+    private static MCH_AircraftInfo resolveAircraftInfo(MCH_EntityInfo snapshot) {
+        String name = snapshot.entityName;
         if (name == null || name.isEmpty()) {
             return null;
         }
-        MCH_AircraftInfo info = MCH_HeliInfoManager.get(name);
-        if (info != null) return info;
-        info = MCP_PlaneInfoManager.get(name);
-        if (info != null) return info;
-        info = MCH_TankInfoManager.get(name);
-        if (info != null) return info;
+        if (snapshot.entityClassName.contains("MCP_EntityPlane")) return MCP_PlaneInfoManager.get(name);
+        if (snapshot.entityClassName.contains("MCH_EntityHeli")) return MCH_HeliInfoManager.get(name);
+        if (snapshot.entityClassName.contains("MCH_EntityTank")) return MCH_TankInfoManager.get(name);
         return MCH_VehicleInfoManager.get(name);
-    }
-
-    private static float computeAspectRcsFactor(double targetX, double targetZ, double radarX, double radarZ, float targetYawDeg,
-                                                float front, float side, float rear) {
-        front = Math.max(0.01F, Math.min(10.0F, front));
-        side = Math.max(0.01F, Math.min(10.0F, side));
-        rear = Math.max(0.01F, Math.min(10.0F, rear));
-        double toRadarX = radarX - targetX;
-        double toRadarZ = radarZ - targetZ;
-        double toRadarLen = Math.sqrt(toRadarX * toRadarX + toRadarZ * toRadarZ);
-        if (toRadarLen <= 1.0E-6D) {
-            return side;
-        }
-        double nx = toRadarX / toRadarLen;
-        double nz = toRadarZ / toRadarLen;
-        double yawRad = Math.toRadians(targetYawDeg);
-        double fx = -Math.sin(yawRad);
-        double fz = Math.cos(yawRad);
-        double dot = Math.max(-1.0D, Math.min(1.0D, fx * nx + fz * nz));
-        double aspect = Math.toDegrees(Math.acos(dot));
-        float rcs;
-        if (aspect <= 90.0D) {
-            float t = (float)(aspect / 90.0D);
-            rcs = front + (side - front) * t;
-        } else {
-            float t = (float)((aspect - 90.0D) / 90.0D);
-            rcs = side + (rear - side) * t;
-        }
-        return Math.max(0.01F, Math.min(10.0F, rcs));
     }
 
     private double computeRadarPanelCenterY(double baseCy, double radius, float scanAngleDeg, float elevationDeg, String reference, String coverage) {
@@ -2757,7 +2800,8 @@ public class MCH_RenderRWR {
         if (info == null || info.destroyed) {
             return "TARGET_LOST";
         }
-        if (isTerrainBlocked(ac, info)) return "TERRAIN_BLOCKED";
+        if (MCH_EntityInfoClientTracker.isRadarTerrainBlocked(ac.getEntityId(), info.entityId)) return "TERRAIN_BLOCKED";
+        if (lostStealthContact(ac, info)) return "STEALTH_CONTACT_LOST";
         if (!isTrackableForSearchType(info, searchType)) {
             return "INVALID_TARGET_TYPE";
         }
@@ -2825,9 +2869,40 @@ public class MCH_RenderRWR {
         return info.isElectronicCountermeasureActive(nowTick);
     }
 
-    private static boolean isTerrainBlocked(MCH_EntityAircraft ac, MCH_EntityInfo info) {
-        return ac != null && info != null
-            && MCH_EntityInfoClientTracker.isRadarTerrainBlocked(ac.getEntityId(), info.entityId);
+    private static MCH_AircraftInfo stealthAirframe(MCH_EntityAircraft ac, MCH_EntityInfo info) {
+        if (info == null || info.entityClassName == null) return null;
+        if (!info.entityClassName.contains("MCP_EntityPlane") && !info.entityClassName.contains("MCH_EntityHeli")) return null;
+        MCH_AircraftInfo type = resolveAircraftInfo(info);
+        if (type == null && ac.worldObj != null) {
+            Entity live = ac.worldObj.getEntityByID(info.entityId);
+            if (live instanceof MCH_EntityAircraft) type = ((MCH_EntityAircraft)live).getAcInfo();
+        }
+        return MCH_RadarSignature.hasReducedAspect(type) ? type : null;
+    }
+
+    private static boolean isRadarBlocked(MCH_EntityAircraft ac, MCH_EntityInfo info) {
+        return MCH_EntityInfoClientTracker.isRadarTerrainBlocked(ac.getEntityId(), info.entityId)
+            || outsideStealthRange(ac, info, stealthAirframe(ac, info));
+    }
+
+    private static boolean outsideStealthRange(MCH_EntityAircraft ac, MCH_EntityInfo info, MCH_AircraftInfo type) {
+        return type != null && !MCH_RadarSignature.inRange(ac.getAcInfo(), type,
+            ac.posX - info.posX, ac.posY - info.posY, ac.posZ - info.posZ, info.rotationYaw);
+    }
+
+    private static boolean lostStealthContact(MCH_EntityAircraft ac, MCH_EntityInfo info) {
+        MCH_AircraftInfo type = stealthAirframe(ac, info);
+        if (type == null) return false;
+        Map<Integer, RadarContact> cache = radarContactCache.get(ac.getEntityId());
+        return cache == null || !cache.containsKey(info.entityId) || outsideStealthRange(ac, info, type);
+    }
+
+    private static void dropLostStealthContact(MCH_EntityAircraft ac, RadarTrackState state, int id) {
+        if (id <= 0 || !lostStealthContact(ac, MCH_EntityInfoClientTracker.getEntityInfo(id))) return;
+        Map<Integer, RadarContact> cache = radarContactCache.get(ac.getEntityId());
+        if (cache != null) cache.remove(id);
+        if (state.selectedTargetId == id) state.selectedTargetId = -1;
+        if (state.trackingTargetId == id) setTrackingTarget(ac, ac.getEntityId(), state, -1);
     }
 
     private static boolean isOwnLaunchedMissile(MCH_EntityAircraft ac, EntityPlayer player, MCH_EntityInfo info) {
@@ -2972,9 +3047,9 @@ public class MCH_RenderRWR {
         if (state == null) {
             return;
         }
-        if (ac != null && newTargetId > 0 && (!ac.isRadarEnabledRuntime()
-            || MCH_EntityInfoClientTracker.isRadarTerrainBlocked(ac.getEntityId(), newTargetId))) {
-            return;
+        if (ac != null && newTargetId > 0) {
+            MCH_EntityInfo target = MCH_EntityInfoClientTracker.getEntityInfo(newTargetId);
+            if (!ac.isRadarEnabledRuntime() || target == null || isRadarBlocked(ac, target)) return;
         }
         int oldTargetId = state.trackingTargetId;
         state.trackingTargetId = newTargetId;
@@ -2987,6 +3062,7 @@ public class MCH_RenderRWR {
         if (ac == null || state == null || ac.worldObj == null || !ac.worldObj.isRemote) {
             return;
         }
+        dropLostStealthContact(ac, state, state.trackingTargetId);
         if (!ac.isRadarEnabledRuntime()
             || MCH_EntityInfoClientTracker.isRadarTerrainBlocked(ac.getEntityId(), state.trackingTargetId)) {
             setTrackingTarget(ac, aircraftId, state, -1);
@@ -3710,7 +3786,7 @@ public class MCH_RenderRWR {
                 if (isSelfTarget(ac, player, info) || isOwnLaunchedMissile(ac, player, info)) {
                     continue;
                 }
-                if (isSameTeamTarget(player, ac, info) || isTargetCountermeasureActive(ac, info) || isTerrainBlocked(ac, info)) {
+                if (isSameTeamTarget(player, ac, info) || isTargetCountermeasureActive(ac, info) || isRadarBlocked(ac, info)) {
                     continue;
                 }
                 RadarProjection proj = projectContactStatic(ac, player, info, partialTicks, elevationRef, followTurretYaw);
@@ -3770,7 +3846,7 @@ public class MCH_RenderRWR {
         }
         if (frame.trackingTargetId > 0 && !hasTrackingPoint) {
             MCH_EntityInfo tInfo = MCH_EntityInfoClientTracker.getEntityInfo(frame.trackingTargetId);
-            if (tInfo != null && !isTerrainBlocked(ac, tInfo) && !isSelfTarget(ac, player, tInfo) && !isOwnLaunchedMissile(ac, player, tInfo)) {
+            if (tInfo != null && !isRadarBlocked(ac, tInfo) && !isSelfTarget(ac, player, tInfo) && !isOwnLaunchedMissile(ac, player, tInfo)) {
                 RadarProjection tProj = projectContactStatic(ac, player, tInfo, partialTicks, elevationRef, followTurretYaw);
                 if (tProj != null) {
                     double rr = (tProj.distance - minDistance) / Math.max(1.0D, maxDistance - minDistance);
@@ -3895,7 +3971,7 @@ public class MCH_RenderRWR {
     }
 
     private static boolean showsLegacyRwr(MCH_EntityAircraft ac) {
-        return ac.getAcInfo().hasRWR && !VehicleHudProfile.usesMissileWarningOnly(ac)
+        return ac.getAcInfo().hasRWR && !(ac instanceof MCH_EntityShip) && !VehicleHudProfile.usesMissileWarningOnly(ac)
             && !VehicleHudProfile.isMbtOrIfv(ac)
             && !"m142".equalsIgnoreCase(ac.getAcInfo().name);
     }
@@ -3926,7 +4002,7 @@ public class MCH_RenderRWR {
             if (isSelfTarget(ac, player, info) || isOwnLaunchedMissile(ac, player, info)) {
                 continue;
             }
-            if (isSameTeamTarget(player, ac, info) || isTargetCountermeasureActive(ac, info) || isTerrainBlocked(ac, info)) {
+            if (isSameTeamTarget(player, ac, info) || isTargetCountermeasureActive(ac, info) || isRadarBlocked(ac, info)) {
                 continue;
             }
             RadarProjection proj = projectContactStatic(ac, player, info, 0.0F, elevationRef, followTurretYaw);
@@ -3977,7 +4053,7 @@ public class MCH_RenderRWR {
     private static class RcsProfile {
         public float detectFactor = 1.0F;
         public float holdTimeFactor = 1.0F;
-        public boolean fullAirframeSignature;
+        public boolean reliableAirframe;
     }
 
     public static class RadarDisplayPoint {

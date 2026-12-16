@@ -6,6 +6,7 @@ import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
 import mcheli.helicopter.MCH_HeliInfoManager;
 import mcheli.plane.MCP_PlaneInfoManager;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.vehicle.MCH_VehicleInfoManager;
 import mcheli.wrapper.W_Block;
@@ -123,7 +124,7 @@ public class MCH_DraftingTableGuiContainer extends Container {
             ItemStack itemStack = new ItemStack(outputItem);
             boolean result = false;
             IRecipe recipe = null;
-            MCH_IRecipeList[] recipeLists = new MCH_IRecipeList[]{MCH_ItemRecipe.getInstance(), MCH_HeliInfoManager.getInstance(), MCP_PlaneInfoManager.getInstance(), MCH_VehicleInfoManager.getInstance(), MCH_TankInfoManager.getInstance()};
+            MCH_IRecipeList[] recipeLists = new MCH_IRecipeList[]{MCH_ItemRecipe.getInstance(), MCH_HeliInfoManager.getInstance(), MCP_PlaneInfoManager.getInstance(), MCH_VehicleInfoManager.getInstance(), MCH_TankInfoManager.getInstance(), MCH_ShipInfoManager.getInstance()};
             MCH_IRecipeList[] i$ = recipeLists;
             int key = recipeLists.length;
 

@@ -1,0 +1,227 @@
+package mcheli.ship;
+
+import com.google.common.io.ByteStreams;
+import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.aircraft.MCH_SeatInfo;
+import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
+import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponInfoManager;
+import mcheli.wrapper.modelloader.W_GroupObject;
+import mcheli.wrapper.modelloader.W_WavefrontObject;
+import org.junit.Test;
+
+import javax.imageio.ImageIO;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Map;
+
+import static org.junit.Assert.*;
+
+public class MCH_ShipTest {
+    @Test
+    public void installedRhibHasOneTwinFmurGroupForTheSecondSeat() throws Exception {
+        MCH_WeaponInfo gun = new MCH_WeaponInfo("rhib_hmg");
+        for (String line : Files.readAllLines(new File("content/weapons/rhib_hmg.txt").toPath())) {
+            String[] pair = line.split("=", 2);
+            if (pair.length == 2) gun.loadItemData(pair[0].trim().toLowerCase(Locale.ROOT), pair[1].trim());
+        }
+        gun.checkData();
+        assertEquals("50calammo", gun.fmurBullet);
+        assertEquals("50calammoTracer", gun.fmurTracerBullet);
+        assertEquals(1, gun.fmurTracerInterval);
+        assertEquals(1.0F, gun.fmurBulletDamage, 0);
+        // As in the stationary vehicle tests, avoid the directory loader's Forge proxy.
+        java.lang.reflect.Field field = MCH_WeaponInfoManager.class.getDeclaredField("map");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<String, MCH_WeaponInfo> registry = (Map<String, MCH_WeaponInfo>) field.get(null);
+        MCH_WeaponInfo old = registry.put(gun.name, gun);
+        MCH_ShipInfo ship = new MCH_ShipInfo("rhib");
+        try {
+            for (String line : Files.readAllLines(new File("content/ships/rhib.txt").toPath())) {
+                String[] pair = line.split("=", 2);
+                if (pair.length == 2) ship.loadItemData(pair[0].trim().toLowerCase(Locale.ROOT), pair[1].trim());
+            }
+            assertTrue(ship.isValidData());
+            assertEquals(6, ship.getNumSeat());
+            for (int i = 2; i < 6; i += 2) {
+                MCH_SeatInfo left = (MCH_SeatInfo) ship.seatList.get(i);
+                MCH_SeatInfo right = (MCH_SeatInfo) ship.seatList.get(i + 1);
+                assertFalse(left.gunner || right.gunner);
+                assertTrue(left.pos.xCoord < 0);
+                assertEquals(-left.pos.xCoord, right.pos.xCoord, 0.001);
+                assertEquals(left.pos.zCoord, right.pos.zCoord, 0.001);
+                assertTrue(i == 2 ? left.pos.zCoord < 0 : left.pos.zCoord > 0);
+            }
+            assertEquals(1, ship.getWeaponNum());
+            assertEquals(2, ship.getWeaponSetById(0).weapons.size());
+            for (Object mount : ship.getWeaponSetById(0).weapons) {
+                assertEquals(1, ((MCH_AircraftInfo.Weapon) mount).seatID);
+            }
+        } finally {
+            if (old == null) registry.remove(gun.name);
+            else registry.put(gun.name, old);
+            MCH_AircraftInfo.allAircraftInfo.remove(ship.name);
+        }
+    }
+
+    @Test
+    public void rhibLoadsFromTheShipDirectoryWithAllAssets() throws Exception {
+        File root = new File("src/main/resources/assets/mcheli");
+        MCH_ShipInfo info = MCH_ShipInfoManager.getInstance().newInfo("ship_rhib");
+        try {
+            // Directory loading logs through the FML proxy, which requires LaunchWrapper.
+            for (String line : Files.readAllLines(new File(root, "ships/ship_rhib.txt").toPath())) {
+                int split = line.indexOf('=');
+                if (split > 0) info.loadItemData(line.substring(0, split).trim().toLowerCase(Locale.ROOT),
+                    line.substring(split + 1).trim());
+            }
+            assertTrue(info.isValidData());
+            assertSame(info, MCH_AircraftInfo.allAircraftInfo.get(info.name));
+            assertEquals("ships", info.getDirectoryName());
+            assertEquals("ship", info.getKindName());
+            assertEquals(4, info.getNumSeat());
+            assertEquals(0, info.getWeaponNum());
+            assertEquals(0, info.maxFuel);
+            assertTrue(info.isFloat && info.enableBack && info.canRide);
+            assertEquals(0.72F, info.speed, 0.00001F);
+            assertEquals("boat", info.soundMove);
+            assertEquals(2, info.particleSplashs.size());
+            String path = info.getDirectoryName() + "/" + info.name;
+            File modelFile = new File(root, "models/" + path + ".obj");
+            W_WavefrontObject model = new W_WavefrontObject(path, new FileInputStream(modelFile));
+            assertTrue(model.containsPart("$body"));
+            assertFalse(((W_GroupObject) model.groupObjects.get(0)).faces.isEmpty());
+            assertNotNull(ImageIO.read(new File(root, "textures/ships/" + info.getTextureName() + ".png")));
+            assertNotNull(ImageIO.read(new File(root, "textures/items/" + info.name + ".png")));
+        } finally {
+            MCH_AircraftInfo.allAircraftInfo.remove("ship_rhib");
+        }
+    }
+
+    @Test
+    public void hullSettlesFromAboveAndBelowTheWaterline() {
+        for (double y : new double[]{1.0D, -2.0D}) {
+            double speed = 0.0D;
+            for (int tick = 0; tick < 180; tick++) {
+                int slices = 0;
+                for (int i = 0; i < 5; i++) {
+                    if (y - 0.425D - 0.125D + 0.17D * i < 0.0D) slices++;
+                }
+                speed = MCH_ShipMotion.vertical(speed, slices / 5.0D, -0.04F);
+                y += speed;
+            }
+            assertEquals(0.0D, speed, 0.0001D);
+            assertTrue(y > 0.03D && y < 0.22D);
+        }
+        assertTrue(MCH_ShipMotion.vertical(0.0D, 0.0D, -0.04F) < 0.0D);
+    }
+
+    @Test
+    public void driveRequiresPowerAndUnambiguousInput() {
+        assertFalse(MCH_ShipMotion.afloat(0.0D, false));
+        assertFalse(MCH_ShipMotion.afloat(0.2D, false));
+        assertFalse(MCH_ShipMotion.afloat(0.6D, true));
+        assertTrue(MCH_ShipMotion.afloat(0.6D, false));
+        MCH_ShipInfo info = new MCH_ShipInfo("test");
+        assertEquals(0, MCH_ShipMotion.throttle(1, false, false, false, info), 0);
+        assertEquals(0, MCH_ShipMotion.throttle(1, true, true, true, info), 0);
+        info.enableBack = false;
+        assertEquals(0, MCH_ShipMotion.throttle(0, true, false, true, info), 0);
+        assertTrue(MCH_ShipMotion.throttle(1, true, false, true, info) < 1);
+    }
+
+    @Test
+    public void throttleCoastsAndReversesWithLimitedRudderAtLowSpeed() {
+        MCH_ShipInfo info = new MCH_ShipInfo("test");
+        info.loadItemData("speed", "0.8");
+        info.loadItemData("mobilityyaw", "3.5");
+        double speed = 0.0D;
+        assertEquals(0.0F, MCH_ShipMotion.turn(speed, 1, info), 0.0F);
+        for (int i = 0; i < 100; i++) speed = MCH_ShipMotion.forwardSpeed(speed, 1, info);
+        assertEquals(info.speed, speed, 0.0001D);
+        assertEquals(3.5F, MCH_ShipMotion.turn(speed, 1, info), 0.0001F);
+        assertEquals(speed * info.motionFactor, MCH_ShipMotion.forwardSpeed(speed, 0, info), 0.0001D);
+        for (int i = 0; i < 100; i++) speed = MCH_ShipMotion.forwardSpeed(speed, -1, info);
+        assertEquals(-0.32D, speed, 0.0001D);
+        assertTrue(MCH_ShipMotion.turn(speed, 1, info) < 0.0F);
+    }
+
+    @Test
+    public void steeringRampsThroughNeutralAndSettlesAfterRelease() {
+        float rudder = MCH_ShipMotion.rudder(0, 1);
+        assertTrue(rudder > 0 && rudder < 0.3F);
+        for (int i = 0; i < 20; i++) rudder = MCH_ShipMotion.rudder(rudder, 1);
+        assertEquals(1.0F, rudder, 0.0F);
+        rudder = MCH_ShipMotion.rudder(rudder, -1);
+        assertTrue(rudder > 0 && rudder < 1);
+        for (int i = 0; i < 20; i++) rudder = MCH_ShipMotion.rudder(rudder, -1);
+        assertEquals(-1.0F, rudder, 0.0F);
+        for (int i = 0; i < 12; i++) rudder = MCH_ShipMotion.rudder(rudder, 0);
+        assertEquals(0.0F, rudder, 0.0F);
+    }
+
+    @Test
+    public void throttleHoldsInBothDirectionsAndStopsAtNeutral() {
+        MCH_ShipInfo info = new MCH_ShipInfo("test");
+        double first = MCH_ShipMotion.throttle(0, true, true, false, info);
+        assertTrue(first > 0 && first < 1);
+        assertEquals(1, MCH_ShipMotion.throttle(1, true, true, false, info), 0);
+        assertEquals(0, MCH_ShipMotion.throttle(first / 2, true, false, true, info), 0);
+        assertEquals(-first, MCH_ShipMotion.throttle(0, true, false, true, info), 0);
+        for (double power : new double[]{0.5D, -0.5D}) {
+            double speed = 0;
+            for (int i = 0; i < 100; i++) {
+                assertEquals(power, MCH_ShipMotion.throttle(power, true, false, false, info), 0);
+                speed = MCH_ShipMotion.forwardSpeed(speed, power, info);
+            }
+            assertEquals(info.speed * (power > 0 ? 0.5 : -0.2), speed, 0.0001);
+        }
+    }
+
+    @Test
+    public void engineIdlesQuietlyAndRisesWithThrottle() {
+        assertEquals(0, MCH_ShipMotion.engineVolume(false, 1), 0);
+        float idle = MCH_ShipMotion.engineVolume(true, 0);
+        float cruise = MCH_ShipMotion.engineVolume(true, 0.5);
+        assertTrue(idle > 0 && idle < cruise && cruise < 1);
+        assertEquals(1, MCH_ShipMotion.engineVolume(true, -1), 0);
+    }
+
+    @Test
+    public void helmRejectsTruncatedControlsAndExpiresOnPilotChangeOrSilence() {
+        MCH_PacketVehiclePlayerControl packet = new MCH_PacketVehiclePlayerControl();
+        packet.throttleUp = packet.moveRight = true;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        packet.writeData(new DataOutputStream(bytes));
+        byte[] payload = bytes.toByteArray();
+        assertEquals(537002000, packet.getMessageID());
+        assertArrayEquals(new byte[]{0, 18, 0, -1, -1, 0, -1, -1, -1, -1, -1}, payload);
+        MCH_PacketVehiclePlayerControl received = new MCH_PacketVehiclePlayerControl();
+        received.readData(ByteStreams.newDataInput(payload));
+        assertTrue(received.valid);
+        MCH_EntityShip.HelmInput helm = new MCH_EntityShip.HelmInput(7, 50, received);
+        assertTrue(helm.forward && helm.right && !helm.reverse && !helm.left);
+        assertTrue(helm.active(7, 70));
+        assertFalse(helm.active(8, 51));
+        assertFalse(helm.active(7, 71));
+        for (int length = 0; length < payload.length; length++) {
+            received.readData(ByteStreams.newDataInput(Arrays.copyOf(payload, length)));
+            assertFalse(received.valid);
+        }
+    }
+
+    @Test
+    public void nonFiniteShipMotionIsRejected() {
+        MCH_ShipInfo info = new MCH_ShipInfo("test");
+        for (String key : new String[]{"speed", "floatoffset", "motionfactor", "mobilityyaw", "throttleupdown"}) {
+            assertThrows(IllegalArgumentException.class, () -> info.loadItemData(key, "NaN"));
+        }
+        assertThrows(IllegalArgumentException.class, () -> info.loadItemData("addseat", "0,Infinity,0"));
+    }
+}

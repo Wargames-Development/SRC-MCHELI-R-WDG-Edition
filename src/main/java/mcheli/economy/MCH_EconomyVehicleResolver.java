@@ -4,6 +4,7 @@ import cpw.mods.fml.common.Loader;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.helicopter.MCH_HeliInfoManager;
 import mcheli.plane.MCP_PlaneInfoManager;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.vehicle.MCH_VehicleInfoManager;
 import net.minecraft.item.Item;
@@ -71,7 +72,10 @@ public final class MCH_EconomyVehicleResolver {
         if (byMapKey != null) {
             return byMapKey;
         }
-        return findInMap(MCH_VehicleInfoManager.map, key);
+        info = findInMap(MCH_VehicleInfoManager.map, key);
+        if (info != null) return info;
+        byMapKey = findByMapKey(MCH_ShipInfoManager.map, key);
+        return byMapKey != null ? byMapKey : findInMap(MCH_ShipInfoManager.map, key);
     }
 
     public static String getVehicleDisplayName(String vehicleName, String languageCode) {
@@ -179,6 +183,9 @@ public final class MCH_EconomyVehicleResolver {
         }
         if (value.isEmpty()) {
             value = parseDisplayNameFromConfigDir("vehicles", key, lang);
+        }
+        if (value.isEmpty()) {
+            value = parseDisplayNameFromConfigDir("ships", key, lang);
         }
         DISPLAY_NAME_CACHE.put(cacheKey, value);
         return value;

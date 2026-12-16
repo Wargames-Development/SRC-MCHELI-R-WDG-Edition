@@ -185,6 +185,7 @@ public final class MCH_VehicleControls {
 
     static void clear() {
         changeMount(null, null);
+        MCH_CountermeasureProgram.reset();
     }
 
     static void updateMount(Minecraft mc) {
@@ -212,7 +213,12 @@ public final class MCH_VehicleControls {
         lastCameraFrame = 0L;
         zoomReadoutUntil = 0L;
         zoomReadout = null;
-        MCH_CountermeasureProgram.reset();
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (player != null) {
+            MCH_CountermeasureProgram.onMountChange(Loader.instance().getConfigDir().toPath(), player.getUniqueID());
+        } else {
+            MCH_CountermeasureProgram.reset();
+        }
         aircraft = current;
         mount = currentMount;
         zoomInput.reset();
@@ -236,8 +242,8 @@ public final class MCH_VehicleControls {
         }
         int steps = event.dwheel / 120;
         if (steps == 0) steps = Integer.signum(event.dwheel);
-        if (binding > 0) zoomInput.update(MCH_Key.isKeyDown(binding));
-        if (binding != 0 && zoomInput.consumeWheel()) {
+        // A mount or seat change can reset the gesture while the zoom button is still down.
+        if (zoomInput.consumeWheel(MCH_Key.isKeyDown(binding))) {
             if (mc.gameSettings.thirdPersonView == 0) {
                 zoomReadout = String.format(Locale.ROOT, "ZOOM %.1fx", zoomInput.adjust(steps));
                 zoomReadoutUntil = System.nanoTime() + 1_500_000_000L;
@@ -387,10 +393,10 @@ public final class MCH_VehicleControls {
             return tap;
         }
 
-        boolean consumeWheel() {
-            if (!pressed) return false;
-            scrolled = true;
-            return true;
+        boolean consumeWheel(boolean held) {
+            pressed = held;
+            scrolled = held;
+            return held;
         }
 
         void cancel() {

@@ -14,6 +14,7 @@ import mcheli.render.MCH_RenderFarVehicle;
 import mcheli.render.MCH_RWRDisplayTextureManager;
 import mcheli.render.MCH_TextureRenderUtil;
 import mcheli.render.MCH_WGMapOcclusion;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tank.MCH_WheeledControlMath;
 import mcheli.uav.MCH_EntityUavStation;
@@ -1768,6 +1769,8 @@ public abstract class MCH_RenderAircraft extends W_Render {
             this.bindTexture("textures/tanks/" + ac.getTextureName() + ".png", ac);
         } else if (ac instanceof MCH_EntityVehicle) {
             this.bindTexture("textures/vehicles/" + ac.getTextureName() + ".png", ac);
+        } else if (ac instanceof MCH_EntityShip) {
+            this.bindTexture("textures/ships/" + ac.getTextureName() + ".png", ac);
         }
     }
 

@@ -410,12 +410,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             } else if (this.KeySwWeaponMode.isKeyDown() && !sharesCountermeasureBinding(ac, MCH_Config.KeySwWeaponMode.prmInt)) {
                 MCH_WeaponSet ws = ac.getCurrentWeapon(player);
                 MCH_WeaponInfo info = ws != null ? ws.getInfo() : null;
-                boolean canDataLinkToggle = info != null && info.enableDataLink && !info.onlyDataLink && (
-                    (info.activeRadar || info.passiveRadar || info.semiActiveRadar)
-                    || (("aamissile".equals(info.type) || "atmissile".equals(info.type))
-                        && info.isHeatSeekerMissile && !info.activeRadar && !info.passiveRadar && !info.semiActiveRadar)
-                ) && !info.antiRadiationMissile;
-                if (canDataLinkToggle) {
+                if (canToggleDataLink(info)) {
                     ws.toggleDataLinkMode();
                     playSoundOK();
                 } else {
@@ -522,7 +517,13 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         return targetId;
     }
 
-    private static boolean sharesCountermeasureBinding(MCH_EntityAircraft ac, int key) {
+    public static boolean canToggleDataLink(MCH_WeaponInfo info) {
+        return info != null && info.enableDataLink && !info.onlyDataLink && !info.antiRadiationMissile
+            && (info.activeRadar || info.passiveRadar || info.semiActiveRadar
+                || (("aamissile".equals(info.type) || "atmissile".equals(info.type)) && info.isHeatSeekerMissile));
+    }
+
+    public static boolean sharesCountermeasureBinding(MCH_EntityAircraft ac, int key) {
         return MCH_CountermeasureProgram.supports(ac)
             && (key == MCH_Config.KeyFlare.prmInt || key == MCH_Config.KeyChaff.prmInt);
     }
@@ -544,7 +545,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         return ws != null && isPureHeatSeeker(ws.getInfo());
     }
 
-    private boolean isPureHeatSeeker(MCH_WeaponInfo info) {
+    public static boolean isPureHeatSeeker(MCH_WeaponInfo info) {
         return info != null && (info.isInfraredGroundSeeker()
             || ("aamissile".equalsIgnoreCase(info.type) && info.isHeatSeekerMissile
                 && !info.activeRadar && !info.passiveRadar && !info.semiActiveRadar && !info.antiRadiationMissile));

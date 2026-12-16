@@ -26,6 +26,8 @@ import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.plane.MCP_RenderPlane;
+import mcheli.ship.MCH_RenderShip;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.tank.MCH_RenderTank;
@@ -796,7 +798,7 @@ public class MCH_RenderFarVehicle {
     private static boolean bindsOwnBodyTexture(Render renderer) {
         Class<?> type = renderer.getClass();
         return type == MCH_RenderHeli.class || type == MCP_RenderPlane.class
-            || type == MCH_RenderTank.class || type == MCH_RenderVehicle.class;
+            || type == MCH_RenderTank.class || type == MCH_RenderVehicle.class || type == MCH_RenderShip.class;
     }
 
     private static final class RenderCandidate {
@@ -1156,9 +1158,7 @@ public class MCH_RenderFarVehicle {
         if (definition != null) {
             return definition;
         }
-        String directory = aircraft instanceof MCH_EntityHeli ? "helicopters"
-            : aircraft instanceof MCP_EntityPlane ? "planes"
-            : aircraft instanceof MCH_EntityTank ? "tanks" : "vehicles";
+        String directory = info.getDirectoryName();
         definition = new RenderDefinition(info, directory,
             new ResourceLocation("mcheli", "textures/" + directory + "/" + info.name + ".png"));
         this.definitions.put(className + ':' + info.name, definition);
@@ -1188,6 +1188,9 @@ public class MCH_RenderFarVehicle {
         } else if (isVehicleClass(className, "mcheli.vehicle.MCH_EntityVehicle", ".vehicle.")) {
             info = MCH_VehicleInfoManager.get(entityName);
             directory = "vehicles";
+        } else if (isVehicleClass(className, "mcheli.ship.MCH_EntityShip", ".ship.")) {
+            info = MCH_ShipInfoManager.get(entityName);
+            directory = "ships";
         }
 
         RenderDefinition definition = info != null
@@ -1317,6 +1320,7 @@ public class MCH_RenderFarVehicle {
         return isVehicleClass(className, "mcheli.helicopter.MCH_EntityHeli", ".helicopter.")
             || isVehicleClass(className, "mcheli.plane.MCP_EntityPlane", ".plane.")
             || isVehicleClass(className, "mcheli.tank.MCH_EntityTank", ".tank.")
+            || isVehicleClass(className, "mcheli.ship.MCH_EntityShip", ".ship.")
             || isVehicleClass(className, "mcheli.vehicle.MCH_EntityVehicle", ".vehicle.");
     }
 

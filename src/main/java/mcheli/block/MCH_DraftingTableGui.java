@@ -8,6 +8,7 @@ import mcheli.aircraft.MCH_RenderAircraft;
 import mcheli.gui.MCH_GuiSliderVertical;
 import mcheli.helicopter.MCH_HeliInfoManager;
 import mcheli.plane.MCP_PlaneInfoManager;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.vehicle.MCH_VehicleInfoManager;
 import mcheli.wrapper.*;
@@ -114,6 +115,9 @@ public class MCH_DraftingTableGui extends W_GuiContainer {
         list.add(btnVehicle);
         list.add(btnTank);
         list.add(btnItem);
+        if (MCH_ShipInfoManager.getInstance().getRecipeListSize() > 0) {
+            list.add(new GuiButton(15, super.guiLeft + 20, super.guiTop + 120, 90, 20, "Ship List"));
+        }
         this.buttonCreate = new GuiButton(30, super.guiLeft + 120, super.guiTop + 89, 50, 20, "Create");
         this.buttonPrev = new GuiButton(21, super.guiLeft + 120, super.guiTop + 111, 36, 20, "<<");
         this.buttonNext = new GuiButton(20, super.guiLeft + 155, super.guiTop + 111, 35, 20, ">>");
@@ -162,6 +166,8 @@ public class MCH_DraftingTableGui extends W_GuiContainer {
             this.switchRecipeList(MCH_VehicleInfoManager.getInstance());
         } else if (MCH_TankInfoManager.getInstance().getRecipeListSize() > 0) {
             this.switchRecipeList(MCH_TankInfoManager.getInstance());
+        } else if (MCH_ShipInfoManager.getInstance().getRecipeListSize() > 0) {
+            this.switchRecipeList(MCH_ShipInfoManager.getInstance());
         } else {
             this.switchRecipeList(MCH_ItemRecipe.getInstance());
         }
@@ -306,7 +312,14 @@ public class MCH_DraftingTableGui extends W_GuiContainer {
                     case 14:
                         this.switchRecipeList(MCH_ItemRecipe.getInstance());
                         this.switchScreen(1);
+                        break;
                     case 15:
+                        initModelTransform();
+                        modelRotX = 180.0F;
+                        modelRotY = 90.0F;
+                        this.switchRecipeList(MCH_ShipInfoManager.getInstance());
+                        this.switchScreen(1);
+                        break;
                     case 16:
                     case 17:
                     case 18:

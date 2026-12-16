@@ -14,6 +14,8 @@ import mcheli.lweapon.MCH_LightWeaponInfoManager;
 import mcheli.lweapon.MCH_ItemLightWeaponBullet;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
+import mcheli.ship.MCH_ShipInfo;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_TankInfo;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.throwable.MCH_ThrowableInfo;
@@ -175,6 +177,10 @@ public class MCH_ItemRecipe implements MCH_IRecipeList {
             name = (String) i$.next();
             MCH_VehicleInfo info3 = (MCH_VehicleInfo) MCH_VehicleInfoManager.map.get(name);
             addRecipeAndRegisterList(info3, info3.item, MCH_VehicleInfoManager.getInstance());
+        }
+
+        for (MCH_ShipInfo ship : MCH_ShipInfoManager.map.values()) {
+            addRecipeAndRegisterList(ship, ship.item, MCH_ShipInfoManager.getInstance());
         }
 
         MCH_ThrowableInfo info4;

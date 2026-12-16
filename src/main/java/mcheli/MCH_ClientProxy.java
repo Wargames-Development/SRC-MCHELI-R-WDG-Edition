@@ -35,12 +35,17 @@ import mcheli.multiplay.MCH_MultiplayClient;
 import mcheli.multithread.MultiThreadModelManager;
 import mcheli.parachute.MCH_EntityParachute;
 import mcheli.parachute.MCH_RenderParachute;
+import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.plane.MCP_RenderPlane;
 import mcheli.render.*;
+import mcheli.ship.MCH_EntityShip;
+import mcheli.ship.MCH_RenderShip;
+import mcheli.ship.MCH_ShipInfo;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tank.MCH_RenderTank;
 import mcheli.tank.MCH_TankInfo;
@@ -60,11 +65,14 @@ import mcheli.vehicle.MCH_VehicleInfoManager;
 import mcheli.weapon.*;
 import mcheli.wrapper.*;
 import mcheli.wrapper.modelloader.W_ModelCustom;
+import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.IChatComponent;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.Vec3;
 import net.minecraftforge.client.model.IModelCustom;
 import net.minecraftforge.common.MinecraftForge;
 
@@ -167,6 +175,7 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
         RenderingRegistry.registerEntityRenderingHandler(MCH_EntityParachute.class, new MCH_RenderParachute());
         RenderingRegistry.registerEntityRenderingHandler(MCH_EntityContainer.class, new MCH_RenderContainer());
         RenderingRegistry.registerEntityRenderingHandler(MCH_EntityVehicle.class, new MCH_RenderVehicle());
+        RenderingRegistry.registerEntityRenderingHandler(MCH_EntityShip.class, new MCH_RenderShip());
         RenderingRegistry.registerEntityRenderingHandler(MCH_EntityUavStation.class, new MCH_RenderUavStation());
         RenderingRegistry.registerEntityRenderingHandler(MCH_EntityCartridge.class, new MCH_RenderCartridge());
         RenderingRegistry.registerEntityRenderingHandler(MCH_EntityHide.class, new MCH_RenderNull());
@@ -238,6 +247,10 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
         MCH_ModelManager.load("wrench");
         MCH_ModelManager.load("rangefinder");
         MCH_HeliInfoManager.getInstance();
+
+        for (String name : MCH_ShipInfoManager.map.keySet()) {
+            registerModelsShip(name, false);
+        }
 
         if (MCH_Config.MultiThreadedModelLoading.prmBool) {
             System.out.println("Starting multithreaded model loading");
@@ -403,6 +416,56 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
 
         this.registerCommonPart("vehicles", info);
         MCH_ModelManager.setForceReloadMode(false);
+    }
+
+    @Override
+    public void spawnShipWake(MCH_EntityShip ship) {
+        double dx = ship.posX - ship.prevPosX;
+        double dz = ship.posZ - ship.prevPosZ;
+        // At low speeds tracker position packets can skip ticks while velocity is still current.
+        if (dx == 0.0D && dz == 0.0D && ship.getSpeedKnots() > 0) {
+            dx = ship.motionX;
+            dz = ship.motionZ;
+        }
+        double speedSq = dx * dx + dz * dz;
+        Entity viewer = Minecraft.getMinecraft().renderViewEntity;
+        if (speedSq <= 0.0D || speedSq > 4.0D || viewer == null || viewer.getDistanceSqToEntity(ship) > 96.0D * 96.0D) return;
+        for (Object entry : ship.getAcInfo().particleSplashs) {
+            MCH_AircraftInfo.ParticleSplash splash = (MCH_AircraftInfo.ParticleSplash) entry;
+            Vec3 p = ship.getTransformedPosition(splash.pos);
+            // Splash points can bob above the surface. Follow the waterline, including flowing water.
+            int x = MathHelper.floor_double(p.xCoord);
+            int z = MathHelper.floor_double(p.zCoord);
+            int base = MathHelper.floor_double(p.yCoord + ship.getAcInfo().floatOffset);
+            if (!ship.worldObj.blockExists(x, base, z)) continue;
+            int y = base + 1;
+            while (y >= base - 1 && ship.worldObj.getBlock(x, y, z).getMaterial() == Material.air) y--;
+            if (y < base - 1 || ship.worldObj.getBlock(x, y, z).getMaterial() != Material.water) continue;
+            for (int i = 0; i < splash.num; i++) {
+                MCH_ParticleParam foam = new MCH_ParticleParam(ship.worldObj, "smoke",
+                    p.xCoord + (ship.worldObj.rand.nextFloat() - 0.5D) * 0.35D, y + 1.02D,
+                    p.zCoord + (ship.worldObj.rand.nextFloat() - 0.5D) * 0.35D,
+                    -dx * splash.acceleration, splash.motionY, -dz * splash.acceleration,
+                    splash.size * (float) Math.min(1.0D, 0.3D + speedSq));
+                foam.setColor(0.72F, 0.85F, 0.95F, 1.0F);
+                foam.age = splash.age;
+                foam.gravity = splash.gravity;
+                MCH_ParticlesUtil.spawnParticle(foam);
+            }
+        }
+    }
+
+    @Override
+    public void registerModelsShip(String name, boolean reload) {
+        if (reload) MCH_RenderAircraft.clearModelDisplayListCache();
+        MCH_ModelManager.setForceReloadMode(reload);
+        try {
+            MCH_ShipInfo info = MCH_ShipInfoManager.get(name);
+            info.model = MCH_ModelManager.load("ships", name);
+            registerCommonPart("ships", info);
+        } finally {
+            MCH_ModelManager.setForceReloadMode(false);
+        }
     }
 
     public void registerModelsTank(String name, boolean reload) {
@@ -616,6 +679,9 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
             }
         }
 
+        for (MCH_ShipInfo ship : MCH_ShipInfoManager.map.values()) {
+            if (!ship.soundMove.isEmpty()) W_McClient.addSound(ship.soundMove + ".ogg");
+        }
     }
 
     public MCH_Config loadConfig(String fileName) {

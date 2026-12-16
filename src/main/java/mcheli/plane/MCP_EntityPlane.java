@@ -34,6 +34,7 @@ import net.minecraft.util.AxisAlignedBB;
 public class MCP_EntityPlane extends MCH_EntityAircraft {
 
     static final float MAX_TAXI_STEP = 0.5F;
+    private static final double RUNWAY_TOLERANCE = 0.05D;
     private static final double TERRAIN_CONTACT_MARGIN = 1.0E-7D;
     public float soundVolume;
     public MCH_Parts partNozzle;
@@ -311,10 +312,11 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         double dirX = fwd.xCoord / len;
         double dirZ = fwd.zCoord / len;
 
-        // A surface the plane can step onto is below the obstacle probe.
+        // Step assistance can still carry a coasting plane over a slab, but it breaks a level roll.
+        double clearance = usesPilotedFixedWingFlight() ? RUNWAY_TOLERANCE : Math.min(super.stepHeight, MAX_TAXI_STEP);
         AxisAlignedBB baseSlice = AxisAlignedBB.getBoundingBox(
                 super.boundingBox.minX,
-                super.boundingBox.minY + Math.min(super.stepHeight, MAX_TAXI_STEP) + TERRAIN_CONTACT_MARGIN,
+                super.boundingBox.minY + clearance + TERRAIN_CONTACT_MARGIN,
                 super.boundingBox.minZ,
                 super.boundingBox.maxX,
                 super.boundingBox.minY + 1.05D,
@@ -345,8 +347,12 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
 
     @Override
     public void moveEntity(double x, double y, double z) {
+        movePlane(x, y, z, false);
+    }
+
+    private void movePlane(double x, double y, double z, boolean clearedForTakeoff) {
         // Keep a taxiing plane within half a block of support, including while it settles onto a slab.
-        if ((x != 0.0D || z != 0.0D) && y <= 0.0D && this.getNozzleRotation() <= 0.01F
+        if (!clearedForTakeoff && (x != 0.0D || z != 0.0D) && y <= 0.0D && this.getNozzleRotation() <= 0.01F
                 && !this.isPilotedFixedWingAirborne()
                 && !this.isInWater() && this.hasTaxiGround(0.0D, 0.0D) && !this.hasTaxiGround(x, z)) {
             if (x != 0.0D && this.hasTaxiGround(x, 0.0D)) {
@@ -373,6 +379,20 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
 
     private boolean hasTaxiGround(double x, double z) {
         return this.hasGroundBelow(x, z, MAX_TAXI_STEP);
+    }
+
+    private boolean hasLevelRunwayAhead() {
+        // The full taxi box can still touch the last block after the center has passed the edge.
+        double yaw = Math.toRadians(getRotYaw());
+        double x = posX - 0.5D * Math.sin(yaw);
+        double z = posZ + 0.5D * Math.cos(yaw);
+        double y = boundingBox.minY;
+        AxisAlignedBB probe = AxisAlignedBB.getBoundingBox(x - 0.05D, y - RUNWAY_TOLERANCE, z - 0.05D,
+                x + 0.05D, y + RUNWAY_TOLERANCE, z + 0.05D);
+        for (Object collision : getCollidingBoundingBoxes(this, probe)) {
+            if (isLevelRunway(((AxisAlignedBB) collision).maxY, y)) return true;
+        }
+        return false;
     }
 
     private boolean hasGroundBelow(double x, double z, double clearance) {
@@ -871,8 +891,8 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         // Position packets in 1.7.10 do not carry the server's ground-contact flag.
         this.clientFixedWingGrounded = this.usesPilotedFixedWingFlight() && this.hasGroundBelow(0.0D, 0.0D, 0.05D);
         if (clientFixedWingGrounded && W_Lib.isClientPlayer(this.getRiddenByEntity())
-                && hasBlockImmediatelyInFrontOfEntityBox()) {
-            setCurrentThrottle(Math.max(0, Math.min(0.18D, getCurrentThrottle()) - 0.08D));
+                && (hasBlockImmediatelyInFrontOfEntityBox() || (getThrottle() == 0 && !hasLevelRunwayAhead()))) {
+            setCurrentThrottle(0.0D);
         }
 
         if (this.isDestroyed()) {
@@ -928,13 +948,27 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
                 speedFactor, this.getRotRoll(), this.getCurrentThrottle());
     }
 
-    static boolean readyForTakeoff(double distance, double speed, float yawChange, boolean blocked) {
-        return !blocked && distance >= 8.0D && speed >= 0.2D
+    static boolean isLevelRunway(double height, double reference) {
+        return Math.abs(height - reference) <= RUNWAY_TOLERANCE;
+    }
+
+    static double forwardComponent(double x, double z, double yawRadians) {
+        return z * Math.cos(yawRadians) - x * Math.sin(yawRadians);
+    }
+
+    static boolean readyForTakeoff(double distance, double forwardSpeed, float yawChange, boolean blocked) {
+        return !blocked && distance >= 8.0D && forwardSpeed >= 0.2D
             && Math.abs(MathHelper.wrapAngleTo180_float(yawChange)) <= 15.0F;
     }
 
     private void onUpdate_Server() {
         boolean pilotedFixedWing = this.usesPilotedFixedWingFlight();
+        // Leaving the seat must not release stored thrust when the taxi restrictions end.
+        if (taxiing && getDirectRiddenByEntity() == null) {
+            setCurrentThrottle(0.0D);
+            setThrottle(0.0D);
+            throttleBack = 0.0F;
+        }
         taxiing = pilotedFixedWing && (super.onGround || (taxiing ? hasTaxiGround(0, 0)
             : super.motionY == 0.0D && hasGroundBelow(0, 0, 0.05D)));
         if (!taxiing) runwayDistance = 0.0D;
@@ -942,6 +976,16 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         double noseAngle = -Math.toRadians(this.getRotPitch());
         double pitchBlend = airborneFixedWing ? MCH_AircraftControlMath.planePitchBlend(noseAngle) : 0.0D;
         double prevMotion = Math.sqrt(super.motionX * super.motionX + super.motionZ * super.motionZ);
+        boolean frontBlocked = hasBlockImmediatelyInFrontOfEntityBox();
+        double yaw = Math.toRadians(getRotYaw());
+        double forwardSpeed = taxiing ? forwardComponent(motionX, motionZ, yaw) : 0.0D;
+        boolean clearedForTakeoff = taxiing && readyForTakeoff(runwayDistance, forwardSpeed,
+                getRotYaw() - runwayYaw, frontBlocked);
+        boolean runwayBlocked = taxiing && !clearedForTakeoff && (frontBlocked || !hasLevelRunwayAhead());
+        if (runwayBlocked) {
+            setCurrentThrottle(0.0D);
+            setThrottle(0.0D);
+        }
         double dp = 0.0D;
         if (this.canFloatWater()) {
             dp = this.getWaterDepth();
@@ -1015,17 +1059,13 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         }
 
         // 计算油门1的值，当前油门除以10
-        boolean frontBlocked = this.hasBlockImmediatelyInFrontOfEntityBox();
-
         // Smoothly reduce current throttle while a block is directly in front
-        if (frontBlocked) {
-            if (taxiing) this.setCurrentThrottle(Math.min(0.18D, this.getCurrentThrottle()));
+        if (frontBlocked && !taxiing) {
             double ct = this.getCurrentThrottle() - 0.08D;
             if (ct < 0.0D) {
                 ct = 0.0D;
             }
             this.setCurrentThrottle(ct);
-            if (taxiing) this.setThrottle(ct);
         }
 
         // 计算油门1的值，当前油门除以10
@@ -1153,7 +1193,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             }
         }
 
-        if (taxiing && !readyForTakeoff(runwayDistance, prevMotion, getRotYaw() - runwayYaw, frontBlocked)) {
+        if (taxiing && !clearedForTakeoff) {
             // Downward contact keeps vanilla step handling active across slabs and paths.
             super.motionY = Math.min(super.motionY, -0.08D);
         }
@@ -1163,15 +1203,16 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         double requestedX = super.motionX;
         double requestedZ = super.motionZ;
         double requestedY = super.motionY;
-        this.moveEntity(requestedX, requestedY, requestedZ);
+        this.movePlane(requestedX, requestedY, requestedZ, clearedForTakeoff);
         if (taxiing) {
-            double yaw = Math.toRadians(getRotYaw());
-            double forward = (posZ - startZ) * Math.cos(yaw) - (posX - startX) * Math.sin(yaw);
-            if (requestedY > 0 && posY > startY && !onGround) {
+            double forward = forwardComponent(posX - startX, posZ - startZ, yaw);
+            // Vertical collision is resolved before horizontal travel, so onGround can lag a deck exit.
+            if (clearedForTakeoff && ((requestedY > 0 && posY > startY && !onGround) || !hasTaxiGround(0, 0))) {
+                onGround = false;
                 taxiing = false;
                 runwayDistance = 0;
-            } else if (frontBlocked || (isCollidedHorizontally && posY <= startY) || forward < 0.05D
-                    || Math.abs(boundingBox.minY - runwayHeight) > MAX_TAXI_STEP + TERRAIN_CONTACT_MARGIN
+            } else if (runwayBlocked || (isCollidedHorizontally && posY <= startY) || forward < 0.05D
+                    || !isLevelRunway(boundingBox.minY, runwayHeight)
                     || Math.abs(MathHelper.wrapAngleTo180_float(getRotYaw() - runwayYaw)) > 15.0F) {
                 runwayDistance = 0;
                 runwayHeight = boundingBox.minY;

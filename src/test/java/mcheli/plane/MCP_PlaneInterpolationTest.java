@@ -4,6 +4,23 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCP_PlaneInterpolationTest {
+    @Test public void runwayCanBeAtAnyAltitudeButStepsBreakTheRoll() {
+        assertTrue(MCP_EntityPlane.isLevelRunway(128.5, 128.5));
+        assertTrue(MCP_EntityPlane.isLevelRunway(64.01, 64));
+        assertFalse(MCP_EntityPlane.isLevelRunway(64.5, 64));
+        assertFalse(MCP_EntityPlane.isLevelRunway(63.5, 64));
+    }
+
+    @Test public void deckExitRequiresForwardSpeedAndCompletedRoll() {
+        double yaw = Math.toRadians(90);
+        double forward = MCP_EntityPlane.forwardComponent(-0.25, 0, yaw);
+        double sideways = MCP_EntityPlane.forwardComponent(0, 1, yaw);
+        assertFalse(MCP_EntityPlane.readyForTakeoff(7.99, forward, 0, false));
+        assertFalse(MCP_EntityPlane.readyForTakeoff(8, sideways, 0, false));
+        assertFalse(MCP_EntityPlane.readyForTakeoff(8, -forward, 0, false));
+        assertTrue(MCP_EntityPlane.readyForTakeoff(8, forward, 0, false));
+    }
+
     @Test public void takeoffNeedsClearForwardRollAndAllowsHeadingWrap() {
         assertFalse(MCP_EntityPlane.readyForTakeoff(0, 1, 0, false));
         assertFalse(MCP_EntityPlane.readyForTakeoff(8, 0, 0, false));

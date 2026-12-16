@@ -13,6 +13,8 @@ import mcheli.mob.MCH_GunnerInfoManager;
 import mcheli.mob.MCH_GunnerTeams;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
+import mcheli.ship.MCH_ShipInfo;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_TankInfo;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.vehicle.MCH_VehicleInfo;
@@ -320,6 +322,10 @@ public class MCH_ConfigSpawnerTileEntity extends TileEntity {
         if (type.equals("vehicle")) {
             MCH_VehicleInfo info = MCH_VehicleInfoManager.get(name);
             return info != null ? (MCH_ItemAircraft) info.item : null;
+        }
+        if (type.equals("ship")) {
+            MCH_ShipInfo info = MCH_ShipInfoManager.get(name);
+            return info != null ? info.item : null;
         }
         return null;
     }

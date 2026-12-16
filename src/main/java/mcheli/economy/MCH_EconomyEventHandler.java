@@ -10,6 +10,7 @@ import mcheli.event.AircraftDamageEvent;
 import mcheli.event.AircraftDestoryEvent;
 import mcheli.helicopter.MCH_HeliInfoManager;
 import mcheli.plane.MCP_PlaneInfoManager;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.vehicle.MCH_VehicleInfoManager;
 import mcheli.weapon.MCH_EntityBaseBullet;
@@ -301,7 +302,8 @@ public class MCH_EconomyEventHandler {
         if (info != null) return info;
         info = findAircraftInfoInMap(MCH_TankInfoManager.map, vehicleName);
         if (info != null) return info;
-        return findAircraftInfoInMap(MCH_VehicleInfoManager.map, vehicleName);
+        info = findAircraftInfoInMap(MCH_VehicleInfoManager.map, vehicleName);
+        return info != null ? info : findAircraftInfoInMap(MCH_ShipInfoManager.map, vehicleName);
     }
 
     private MCH_AircraftInfo findAircraftInfoInMap(Map map, String vehicleName) {

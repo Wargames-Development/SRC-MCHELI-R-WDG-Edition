@@ -3,6 +3,7 @@ package mcheli.aircraft;
 import com.google.common.io.ByteArrayDataInput;
 import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.weapon.MCH_EntityTvMissile;
 import mcheli.weapon.MCH_WeaponInfoManager;
@@ -27,8 +28,8 @@ public class MCH_AircraftPacketHandler {
                 Entity e = player.worldObj.getEntityByID(req.entityID_Ac);
                 if (e instanceof MCH_EntityAircraft) {
                     MCH_EntityAircraft ac = (MCH_EntityAircraft) e;
-                    // Ground vehicle hull attitude is simulated by the server.
-                    if (ac instanceof MCH_EntityTank) {
+                    // The server simulates the hull even for the local pilot.
+                    if (ac instanceof MCH_EntityTank || ac instanceof MCH_EntityShip) {
                         return;
                     }
                     ac.setRotRoll(req.roll);

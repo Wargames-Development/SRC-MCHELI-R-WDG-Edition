@@ -6,6 +6,8 @@ import cpw.mods.fml.client.FMLClientHandler;
 import mcheli.MCH_Config;
 import mcheli.MCH_EntityInfo;
 import mcheli.MCH_EntityInfoClientTracker;
+import mcheli.MCH_Explosion;
+import mcheli.MCH_PacketEffectExplosion;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponInfoManager;
 import mcheli.wrapper.W_Particle;
@@ -23,6 +25,8 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 
+import java.util.Random;
+
 public class MCH_ParticlesUtil {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -38,8 +42,7 @@ public class MCH_ParticlesUtil {
         return distanceSq <= safe * safe ? 1 : (float)(safe / Math.sqrt(distanceSq));
     }
 
-    public static boolean useLocalExplosionEffects(net.minecraft.entity.player.EntityPlayer player,
-                                                   mcheli.MCH_PacketEffectExplosion.ExplosionParam effect) {
+    public static boolean useLocalExplosionEffects(EntityPlayer player, MCH_PacketEffectExplosion.ExplosionParam effect) {
         Minecraft mc = Minecraft.getMinecraft();
         net.minecraft.entity.Entity eye = mc.renderViewEntity != null ? mc.renderViewEntity : player;
         double distanceSq = eye.getDistanceSq(effect.posX, effect.posY, effect.posZ);
@@ -50,17 +53,87 @@ public class MCH_ParticlesUtil {
                 && player.worldObj.getChunkProvider() instanceof ChunkProviderClient
                 && !(player.worldObj.getChunkProvider().provideChunk(MathHelper.floor_double(effect.posX) >> 4,
                     MathHelper.floor_double(effect.posZ) >> 4) instanceof EmptyChunk)) return true;
-        // Avoid sampling terrain and spawning debris in missing client chunks.
-        float size = Math.max(1, Math.min(32, effect.size));
-        spawnParticleExplode(player.worldObj, effect.posX, effect.posY, effect.posZ, size, 1, 1, 1, 1, 12);
-        if (effect.isSmoking) {
-            MCH_ParticleParam puff = new MCH_ParticleParam(player.worldObj, "explode",
-                effect.posX, effect.posY, effect.posZ, 0, 0.08D, 0, size * 5);
-            puff.age = 35;
-            puff.diffusible = true;
-            spawnParticle(puff);
-        }
+        distantExplosion(player.worldObj, effect);
         return false;
+    }
+
+    private static void distantExplosion(World world, MCH_PacketEffectExplosion.ExplosionParam effect) {
+        float size = effect.size;
+        if (!Float.isFinite(size) || size <= 0) return;
+        double x = effect.posX, y = effect.posY, z = effect.posZ;
+        if (!effect.inWater) {
+            if (effect.isSmoking && MCH_Explosion.shouldUseHugeExplosionParticle(size)) {
+                // Mirror 1.7.10's huge explosion, but emit flashes that survive the far plane.
+                Minecraft.getMinecraft().effectRenderer.addEffect(new EntityHugeExplodeFX(world, x, y, z, 0, 0, 0) {
+                    @Override public void onUpdate() {
+                        for (int i = 0; i < 6; i++) {
+                            explosionFlash(worldObj, posX + (rand.nextDouble() - rand.nextDouble()) * 4,
+                                posY + (rand.nextDouble() - rand.nextDouble()) * 4,
+                                posZ + (rand.nextDouble() - rand.nextDouble()) * 4, 1F - particleAge / 16F);
+                        }
+                        if (++particleAge == 8) setDead();
+                    }
+                });
+            } else {
+                explosionFlash(world, x, y, z, 0.5F);
+            }
+            if (!effect.isSmoking) return;
+        }
+
+        // Sample the local effect's volume without ray marching or querying unloaded terrain.
+        int count = Math.min(96, Math.max(4, (int) (size * size * 8)));
+        for (int i = 0; i < count; i++) {
+            spawnParticle(distantPuff(world, effect), true);
+        }
+    }
+
+    private static void explosionFlash(World world, double x, double y, double z, float scale) {
+        float gray = 0.4F + world.rand.nextFloat() * 0.6F;
+        spawnParticleExplode(world, x, y, z, scale, gray, gray, gray, 1, 5 + world.rand.nextInt(4));
+    }
+
+    static MCH_ParticleParam distantPuff(World world, MCH_PacketEffectExplosion.ExplosionParam effect) {
+        Random random = world.rand;
+        double vertical = random.nextDouble() * 2 - 1;
+        double horizontal = Math.sqrt(1 - vertical * vertical);
+        double angle = random.nextDouble() * Math.PI * 2;
+        double dx = horizontal * Math.cos(angle), dz = horizontal * Math.sin(angle);
+        double radius = Math.cbrt(random.nextDouble());
+        if (effect.inWater) {
+            int range = Math.max(1, Math.round(effect.size));
+            double distance = radius * range;
+            return new MCH_ParticleParam(world, "splash", effect.posX + dx * distance,
+                effect.posY + vertical * distance, effect.posZ + dz * distance,
+                dx * radius * (random.nextFloat() - 0.2D),
+                1 - horizontal * radius + random.nextFloat() * 0.16D * range,
+                dz * radius * (random.nextFloat() - 0.2D), random.nextInt(range) * 3F + range);
+        }
+        // Local rays lose 0.75 units per block in air and emit smoke at the midpoint.
+        double distance = radius * effect.size / 0.75D;
+        double speed = explosionVelocity(random, distance, effect.size) * 0.5D;
+        return explosionSmoke(world, effect.size, effect.posX + dx * distance * 0.5D,
+            effect.posY + vertical * distance * 0.5D, effect.posZ + dz * distance * 0.5D,
+            dx * speed, vertical * speed, dz * speed);
+    }
+
+    public static double explosionVelocity(Random random, double distance, float size) {
+        return 0.5D / (distance / size + 0.1D) * (random.nextFloat() * random.nextFloat() + 0.3F);
+    }
+
+    public static MCH_ParticleParam explosionSmoke(World world, float size, double x, double y, double z,
+                                                   double vx, double vy, double vz) {
+        boolean rising = world.rand.nextBoolean();
+        double lateral = rising ? 0.1D : 2.0D;
+        MCH_ParticleParam particle = new MCH_ParticleParam(world, "explode", x, y, z,
+            vx * lateral, vy * (rising ? 4.0D : 0.2D), vz * lateral, MCH_Explosion.getExplosionParticleSize(size));
+        particle.r = particle.g = particle.b = 0.3F + world.rand.nextFloat() * 0.4F;
+        particle.r += 0.1F;
+        particle.g += 0.05F;
+        particle.a = 0.4F + world.rand.nextFloat() * 0.4F;
+        particle.age = (int) ((5 + world.rand.nextInt(10)) * Math.max(size / 2, 6.0F));
+        particle.gravity = 0.001F;
+        particle.diffusible = true;
+        return particle;
     }
 
     public static void distantTrails(Minecraft mc) {
@@ -282,6 +355,10 @@ public class MCH_ParticlesUtil {
     }
 
     public static void spawnParticle(MCH_ParticleParam p) {
+        spawnParticle(p, false);
+    }
+
+    private static void spawnParticle(MCH_ParticleParam p, boolean distant) {
         if (p.world.isRemote) {
             MCH_EntityParticleBase entityFX;
             if (p.name.equalsIgnoreCase("Splash")) {
@@ -291,6 +368,7 @@ public class MCH_ParticlesUtil {
                 ((MCH_EntityParticleSmoke)entityFX).thermalHot = p.name.equalsIgnoreCase("explode");
             }
 
+            if (distant) entityFX.noClip = true;
             entityFX.setRBGColorF(p.r, p.g, p.b);
             entityFX.setAlphaF(p.a);
             if (p.age > 0) {

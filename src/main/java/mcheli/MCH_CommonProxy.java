@@ -3,6 +3,7 @@ package mcheli;
 import cpw.mods.fml.common.FMLCommonHandler;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_SoundUpdater;
+import mcheli.ship.MCH_EntityShip;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.IChatComponent;
@@ -35,6 +36,12 @@ public class MCH_CommonProxy {
     }
 
     public void registerModelsTank(String name, boolean reload) {
+    }
+
+    public void registerModelsShip(String name, boolean reload) {
+    }
+
+    public void spawnShipWake(MCH_EntityShip ship) {
     }
 
     public void registerClientTick() {

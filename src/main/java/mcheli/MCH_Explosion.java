@@ -179,8 +179,7 @@ public class MCH_Explosion extends Explosion {
                 dirZ /= distance;
 
                 // 计算与距离和爆炸规模相关的速度缩放因子，并加入随机性
-                double velocityScale = 0.5D / (distance / explosionSize + 0.1D);
-                velocityScale *= world.rand.nextFloat() * world.rand.nextFloat() + 0.3F;
+                double velocityScale = MCH_ParticlesUtil.explosionVelocity(world.rand, distance, explosionSize);
 
                 // 应用缩放因子以获得实际运动速度
                 dirX *= velocityScale * 0.5D;
@@ -243,46 +242,8 @@ public class MCH_Explosion extends Explosion {
                 // 根据爆炸大小确定生成爆炸粒子的间隔
                 int modInterval = (int) (Math.max(explosionSize, 4.0F));
                 if (explosionSize <= 1.0F || spawnCount % modInterval == 0) {
-                    // 随机调整粒子的速度方向以增加多样性
-                    if (world.rand.nextBoolean()) {
-                        dirY *= 4.0D;
-                        dirX *= 0.1D;
-                        dirZ *= 0.1D;
-                    } else {
-                        dirY *= 0.2D;
-                        dirX *= 2.0D;
-                        dirZ *= 2.0D;
-                    }
-
-                    // 创建爆炸粒子参数对象
-                    MCH_ParticleParam particle = new MCH_ParticleParam(
-                        world,
-                        "explode",
-                        particleX,
-                        particleY,
-                        particleZ,
-                        dirX,
-                        dirY,
-                        dirZ,
-                        getExplosionParticleSize(explosionSize)
-                    );
-                    // 为粒子随机设置颜色值（RGB通道）
-                    particle.r = particle.g = particle.b =
-                        0.3F + world.rand.nextFloat() * 0.4F;
-                    particle.r += 0.1F;
-                    particle.g += 0.05F;
-                    particle.a = 0.4F + world.rand.nextFloat() * 0.4F;
-
-                    // 随机设置粒子的生命周期
-                    particle.age = 5 + world.rand.nextInt(10);
-                    particle.age = (int) ((float) particle.age *
-                        (Math.max(explosionSize / 2, 6.0F)));
-                    particle.gravity = 0.001f;
-                    particle.diffusible = true;
-
-
-                    // 发射爆炸粒子
-                    MCH_ParticlesUtil.spawnParticle(particle);
+                    MCH_ParticlesUtil.spawnParticle(MCH_ParticlesUtil.explosionSmoke(world, explosionSize,
+                        particleX, particleY, particleZ, dirX, dirY, dirZ));
                 }
             }
         }
@@ -408,11 +369,11 @@ public class MCH_Explosion extends Explosion {
     }
 
     // Level 2 used to cross both visual thresholds at once, causing an abrupt jump from level 1.
-    private static boolean shouldUseHugeExplosionParticle(float explosionSize) {
+    public static boolean shouldUseHugeExplosionParticle(float explosionSize) {
         return explosionSize > 2.0F;
     }
 
-    private static float getExplosionParticleSize(float explosionSize) {
+    public static float getExplosionParticleSize(float explosionSize) {
         if (explosionSize <= 2.0F) {
             return 1.5F;
         }

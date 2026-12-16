@@ -4,7 +4,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.network.PacketBase;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 
@@ -55,15 +54,12 @@ public class PacketMissileLockType extends PacketBase {
 
     @Override
     public void handleClientSide(EntityPlayer clientPlayer) {
-        Entity e = clientPlayer.ridingEntity;
-        if (e instanceof MCH_EntityAircraft) {
-            MCH_EntityAircraft ac = (MCH_EntityAircraft) e;
-            if (ac.missileDetector != null) {
-                ac.missileDetector.missileLockType = this.missileLockType;
-                ac.missileDetector.vehicleLockType = this.vehicleLockType;
-                ac.missileDetector.missileLockDist = this.missileLockDist;
-                ac.missileDetector.updateRwrSignalClient(this.rwrSignalType, this.rwrSourceName);
-            }
+        MCH_EntityAircraft ac = MCH_EntityAircraft.getAircraft_RiddenOrControl(clientPlayer);
+        if (ac != null && !ac.isUAV() && ac.missileDetector != null) {
+            ac.missileDetector.missileLockType = this.missileLockType;
+            ac.missileDetector.vehicleLockType = this.vehicleLockType;
+            ac.missileDetector.missileLockDist = this.missileLockDist;
+            ac.missileDetector.updateRwrSignalClient(this.rwrSignalType, this.rwrSourceName);
         }
     }
 }

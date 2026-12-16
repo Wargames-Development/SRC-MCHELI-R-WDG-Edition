@@ -57,6 +57,10 @@ import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.structure.MCH_StructureRuleManager;
 import mcheli.structure.MCH_WorldStructureGenerator;
+import mcheli.ship.MCH_EntityShip;
+import mcheli.ship.MCH_ItemShip;
+import mcheli.ship.MCH_ShipInfo;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tank.MCH_ItemTank;
 import mcheli.tank.MCH_TankInfo;
@@ -142,6 +146,7 @@ public class MCH_MOD {
     public static MCH_CreativeTabs creativeTabsVehicle;
     public static MCH_CreativeTabs creativeTabsBlock;
     public static MCH_CreativeTabs creativeTabsGunner;
+    public static MCH_CreativeTabs creativeTabsShip;
     public static MCH_DraftingTableBlock blockDraftingTable;
     public static MCH_DraftingTableBlock blockDraftingTableLit;
 
@@ -291,6 +296,16 @@ public class MCH_MOD {
             }
         }
 
+        for (MCH_ShipInfo ship : MCH_ShipInfoManager.map.values()) {
+            ship.item = new MCH_ItemShip(ship);
+            registerItem(ship.item, ship.name, creativeTabsShip);
+            MCH_ItemAircraft.registerDispenseBehavior(ship.item);
+            ship.itemID = W_Item.getIdFromItem(ship.item) - 256;
+            W_LanguageRegistry.addName(ship.item, ship.displayName);
+            for (Object key : ship.displayNameLang.keySet()) {
+                W_LanguageRegistry.addNameForObject(ship.item, (String) key, (String) ship.displayNameLang.get(key));
+            }
+        }
     }
 
     @EventHandler
@@ -314,6 +329,7 @@ public class MCH_MOD {
         creativeTabsVehicle = new MCH_CreativeTabs("MCH-Reforged Vehicles");
         creativeTabsBlock = new MCH_CreativeTabs("MCH-Reforged Blocks");
         creativeTabsGunner = new MCH_CreativeTabs("MCH-Reforged Gunners");
+        creativeTabsShip = new MCH_CreativeTabs("MCH-Reforged Ships");
         W_ItemList.init();
         config = proxy.loadConfig("config/mcheli.cfg");
         MCH_WeaponInfoManager.load(sourcePath + "/assets/" + "mcheli" + "/weapons");
@@ -321,6 +337,7 @@ public class MCH_MOD {
         MCP_PlaneInfoManager.getInstance().load(sourcePath + "/assets/" + "mcheli" + "/", "planes");
         MCH_TankInfoManager.getInstance().load(sourcePath + "/assets/" + "mcheli" + "/", "tanks");
         MCH_VehicleInfoManager.getInstance().load(sourcePath + "/assets/" + "mcheli" + "/", "vehicles");
+        MCH_ShipInfoManager.getInstance().load(sourcePath + "/assets/mcheli/", "ships");
         MCH_ThrowableInfoManager.load(sourcePath + "/assets/" + "mcheli" + "/throwable");
         MCH_BlockInfoManager.load(sourcePath + "/assets/" + "mcheli" + "/blocks");
         MCH_GunnerInfoManager.load(sourcePath + "/assets/" + "mcheli" + "/");
@@ -615,6 +632,9 @@ public class MCH_MOD {
         if (key.equals("vehicle")) {
             return creativeTabsVehicle;
         }
+        if (key.equals("ship") || key.equals("ships")) {
+            return creativeTabsShip;
+        }
         if (key.equals("block") || key.equals("blocks")) {
             return creativeTabsBlock != null ? creativeTabsBlock : creativeTabs;
         }
@@ -653,6 +673,7 @@ public class MCH_MOD {
         EntityRegistry.registerModEntity(MCH_EntityLockBox.class, "MCH.E.LockBox", 401, this, 32, 20, false);
         EntityRegistry.registerModEntity(MCH_EntityChaff.class, "MCH.E.Chaff", 402, this, 330, 10, true);
         EntityRegistry.registerModEntity(EntityNukeTorex.class, "MCH.E.Nuke", 403, this, 1000, 20, false);
+        EntityRegistry.registerModEntity(MCH_EntityShip.class, "MCH.E.Ship", 113, this, 500, 1, true);
     }
 
     @EventHandler

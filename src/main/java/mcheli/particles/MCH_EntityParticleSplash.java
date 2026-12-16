@@ -9,9 +9,11 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.world.World;
 
 public class MCH_EntityParticleSplash extends MCH_EntityParticleBase {
+    private final double startY;
 
     public MCH_EntityParticleSplash(World par1World, double x, double y, double z, double mx, double my, double mz) {
         super(par1World, x, y, z, mx, my, mz);
+        startY = y;
         super.particleRed = super.particleGreen = super.particleBlue = super.rand.nextFloat() * 0.3F + 0.7F;
         this.setParticleScale(super.rand.nextFloat() * 0.5F + 5.0F);
         this.setParticleMaxAge((int) (80.0D / ((double) super.rand.nextFloat() * 0.8D + 0.2D)) + 2);
@@ -29,6 +31,14 @@ public class MCH_EntityParticleSplash extends MCH_EntityParticleBase {
         }
 
         super.motionY -= 0.05999999865889549D;
+        if (this.noClip) {
+            // Distant splashes have no local water surface to collide with.
+            this.moveEntity(super.motionX, super.motionY, super.motionZ);
+            super.motionX *= 0.9D;
+            super.motionZ *= 0.9D;
+            if (super.motionY < 0 && super.posY < startY) this.setDead();
+            return;
+        }
         Block block = W_WorldFunc.getBlock(super.worldObj, (int) (super.posX + 0.5D), (int) (super.posY + 0.5D), (int) (super.posZ + 0.5D));
         boolean beforeInWater = W_Block.isEqualTo(block, W_Block.getWater());
         this.moveEntity(super.motionX, super.motionY, super.motionZ);
@@ -59,6 +69,15 @@ public class MCH_EntityParticleSplash extends MCH_EntityParticleBase {
         float f11 = (float) (super.prevPosX + (super.posX - super.prevPosX) * (double) par2 - EntityFX.interpPosX);
         float f12 = (float) (super.prevPosY + (super.posY - super.prevPosY) * (double) par2 - EntityFX.interpPosY);
         float f13 = (float) (super.prevPosZ + (super.posZ - super.prevPosZ) * (double) par2 - EntityFX.interpPosZ);
+        if (this.noClip) {
+            float scale = MCH_ParticlesUtil.projectionScale(f11 * f11 + f12 * f12 + f13 * f13,
+                net.minecraft.client.Minecraft.getMinecraft().gameSettings.renderDistanceChunks);
+            if (scale == 0) return;
+            f10 *= scale;
+            f11 *= scale;
+            f12 *= scale;
+            f13 *= scale;
+        }
         float f14 = 1.0F;
         par1Tessellator.setColorRGBA_F(super.particleRed * f14, super.particleGreen * f14, super.particleBlue * f14, super.particleAlpha);
         par1Tessellator.addVertexWithUV((double) (f11 - par3 * f10 - par6 * f10), (double) (f12 - par4 * f10), (double) (f13 - par5 * f10 - par7 * f10), (double) f7, (double) f9);

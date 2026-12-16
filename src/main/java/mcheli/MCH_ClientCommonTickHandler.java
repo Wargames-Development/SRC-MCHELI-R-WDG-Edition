@@ -28,6 +28,7 @@ import mcheli.multiplay.MCH_GuiTargetMarker;
 import mcheli.multiplay.MCH_MultiplayClient;
 import mcheli.plane.MCP_ClientPlaneTickHandler;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_ClientTankTickHandler;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tool.MCH_ClientToolTickHandler;
@@ -104,7 +105,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public static boolean isDrawScoreboard = false;
     public static int sendLDCount = 0;
     public static boolean isLocked = false;
-    public static int lockedSoundCount = 0;
     public static int hitDisplayCountdown;
     public static float hitTotalDamage;
     private float formattedHitTotalDamage;
@@ -522,22 +522,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             var13.onTick();
         }
 
-        MCH_EntityAircraft var11 = MCH_EntityAircraft.getAircraft_RiddenOrControl(var7);
-        if (var7 != null && var11 != null && !var11.isDestroyed()) {
-            if (isLocked && lockedSoundCount == 0) {
-                isLocked = false;
-                lockedSoundCount = 20;
-                // Match the quieter RWR lock tone; missile alerts retain full volume.
-                MCH_ClientTickHandlerBase.playSound("locked", 0.35F, 1.0F);
-            }
-        } else {
-            lockedSoundCount = 0;
-            isLocked = false;
-        }
-
-        if (lockedSoundCount > 0) {
-            --lockedSoundCount;
-        }
+        MCH_RenderRWR.tickWarnings(MCH_EntityAircraft.getAircraft_RiddenOrControl(var7), isLocked);
+        isLocked = false;
 
         if (hitDisplayCountdown > 0) {
             hitDisplayCountdown--;
@@ -692,6 +678,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     }
 
     public static void cleanupClientState(String reason) {
+        isLocked = false;
+        MCH_RenderRWR.tickWarnings(null, false);
         endTvView();
         restoreRenderMouse();
         restoreRiderRenderPositions(reason);
@@ -1050,10 +1038,20 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
                 if (!(var17.ridingEntity instanceof MCH_EntityHeli) && !(var17.ridingEntity instanceof MCP_EntityPlane) && !(var17.ridingEntity instanceof MCH_EntityTank)) {
                     if (var17.ridingEntity instanceof MCH_EntityUavStation) {
                         var19 = ((MCH_EntityUavStation) var17.ridingEntity).getControlAircract();
-                    } else if (var17.ridingEntity instanceof MCH_EntityVehicle) {
+                    } else if (var17.ridingEntity instanceof MCH_EntityVehicle || var17.ridingEntity instanceof MCH_EntityShip) {
                         MCH_EntityAircraft stickMode = (MCH_EntityAircraft) var17.ridingEntity;
                         refreshRiderRenderRotations(stickMode);
-                        stickMode.setupAllRiderRenderPosition(partialTicks, var17);
+                        if (stickMode instanceof MCH_EntityShip) {
+                            float heading = stickMode.getRotYaw();
+                            try {
+                                stickMode.setRotYaw(stickMode.calcRotYaw(partialTicks));
+                                stickMode.setupAllRiderRenderPosition(partialTicks, var17);
+                            } finally {
+                                stickMode.setRotYaw(heading);
+                            }
+                        } else {
+                            stickMode.setupAllRiderRenderPosition(partialTicks, var17);
+                        }
                     }
                 } else {
                     var19 = (MCH_EntityAircraft) var17.ridingEntity;
@@ -1536,13 +1534,16 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             if (vehicleHud.isDrawGui(mc.thePlayer)) thermalHud = vehicleHud;
             else if (gui_GLTD.isDrawGui(mc.thePlayer)) thermalHud = gui_GLTD;
         }
-        if (thermalHud == null && this.vehicleDismountHoldTicks <= 0) return;
+        boolean hints = vehicleHud.isDrawGui(mc.thePlayer) && vehicleHud.showControlHints();
+        if (thermalHud == null && !hints && this.vehicleDismountHoldTicks <= 0) return;
         // Keep the vehicle symbology above the thermal scene, including older FMUR clients.
         mc.entityRenderer.setupOverlayRendering();
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         try {
             GL11.glDisable(GL11.GL_LIGHTING);
             if (thermalHud != null) thermalHud.drawOverlay(event.partialTicks, event.resolution.getScaleFactor());
+            // Radar and other vehicle overlays also draw at ALL. Keep the held key guide readable above them.
+            if (hints) vehicleHud.drawControlHints();
             this.renderVehicleDismountHoldIndicator(event.resolution.getScaledWidth(), event.resolution.getScaledHeight(), event.partialTicks);
         } finally {
             GL11.glPopAttrib();
@@ -1817,7 +1818,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         restoreRenderMouse();
         // Generic vehicles intentionally use vanilla mouse-look instead of the aircraft mouse handler.
         // RenderTick START snapshots pre-input rotation, so keep the vanilla rotation applied later in the frame.
-        if (this.mc.thePlayer != null && this.mc.thePlayer.ridingEntity instanceof MCH_EntityVehicle) {
+        if (this.mc.thePlayer != null && (this.mc.thePlayer.ridingEntity instanceof MCH_EntityVehicle
+            || this.mc.thePlayer.ridingEntity instanceof MCH_EntityShip)) {
             refreshRiderRenderRotation(this.mc.thePlayer);
         }
         restoreRiderRenderPositions("render_end");

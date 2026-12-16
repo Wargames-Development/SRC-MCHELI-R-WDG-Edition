@@ -5,6 +5,7 @@ final class MCH_GpsHold {
     enum Action { NONE, START, TAP, CLEAR_ALL, DELETE_AIMED }
 
     private static final long SECOND = 1_000_000_000L;
+    private static final int HOLD_SECONDS = 3;
     private int clearBinding, aimedBinding;
     private boolean latched;
     private long start;
@@ -41,7 +42,7 @@ final class MCH_GpsHold {
             activeKey = 0;
             return Action.NONE;
         }
-        if (now - start < 5 * SECOND) return Action.NONE;
+        if (now - start < HOLD_SECONDS * SECOND) return Action.NONE;
         activeKey = 0;
         return aimed ? Action.DELETE_AIMED : Action.CLEAR_ALL;
     }
@@ -51,6 +52,6 @@ final class MCH_GpsHold {
     String countdown(long now) {
         long elapsed = now - start;
         if (activeKey == 0 || elapsed < SECOND / 2) return null;
-        return (aimed ? "Delete aimed GPS" : "Clear all GPS") + " in " + Math.max(1, 5 - elapsed / SECOND) + "s";
+        return (aimed ? "Delete aimed GPS" : "Clear all GPS") + " in " + Math.max(1, HOLD_SECONDS - elapsed / SECOND) + "s";
     }
 }

@@ -3,6 +3,13 @@ package mcheli;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.plane.MCP_EntityPlane;
+import org.apache.logging.log4j.LogManager;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
 
 /** Local pilot input state. Deployments still go through the existing vehicle control packet. */
 public final class MCH_CountermeasureProgram {
@@ -28,6 +35,7 @@ public final class MCH_CountermeasureProgram {
 
     private static final Mode[] MODES = Mode.values();
     private static Mode mode = Mode.SINGLE;
+    private static Path preference;
     private static int automatic;
 
     private MCH_CountermeasureProgram() {}
@@ -38,8 +46,37 @@ public final class MCH_CountermeasureProgram {
     }
 
     static void reset() {
+        preference = null;
         mode = Mode.SINGLE;
         automatic = 0;
+    }
+
+    static void onMountChange(Path configDir, UUID player) {
+        // Only the program follows the pilot. Never resume a latched release on a new mount.
+        automatic = 0;
+        Path file = configDir.resolve("mcheli/countermeasures").resolve(player + ".txt");
+        if (file.equals(preference)) return;
+        preference = file;
+        mode = Mode.SINGLE;
+        if (!Files.isRegularFile(file)) return;
+        try {
+            String saved = new String(Files.readAllBytes(file), StandardCharsets.UTF_8).trim();
+            mode = Mode.valueOf(saved);
+        } catch (IllegalArgumentException error) {
+            LogManager.getLogger().warn("Invalid countermeasure preference in " + file + ", using Single");
+        } catch (IOException error) {
+            LogManager.getLogger().warn("Cannot read countermeasure preference from " + file, error);
+        }
+    }
+
+    private static void savePreference() {
+        if (preference == null) return;
+        try {
+            Files.createDirectories(preference.getParent());
+            Files.write(preference, mode.name().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException error) {
+            LogManager.getLogger().warn("Cannot save countermeasure preference to " + preference, error);
+        }
     }
 
     public static String label() {
@@ -62,6 +99,7 @@ public final class MCH_CountermeasureProgram {
         if (cycle) {
             mode = MODES[(mode.ordinal() + 1) % MODES.length];
             automatic = 0;
+            savePreference();
         }
         if (!mode.latched) {
             return (mode.paired && held != 0 ? FLARE | CHAFF : held) & stocked;

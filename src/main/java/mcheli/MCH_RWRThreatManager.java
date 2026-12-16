@@ -21,6 +21,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class MCH_RWRThreatManager {
 
@@ -32,14 +33,14 @@ public class MCH_RWRThreatManager {
     private static final int MAX_RADAR_SCAN_TICK = 400;
     private static final long SCAN_COUNTER_STALE_TICK = 400L;
     private static final long THREAT_STALE_TICK = 200L;
-    private final Map<Integer, RadarTrackingReport> trackingReports = new HashMap<Integer, RadarTrackingReport>();
-    private final Map<Integer, RadarTrackingReport> gunnerTrackingReports = new HashMap<Integer, RadarTrackingReport>();
+    private final Map<Integer, RadarTrackingReport> trackingReports = new ConcurrentHashMap<Integer, RadarTrackingReport>();
+    private final Map<Integer, RadarTrackingReport> gunnerTrackingReports = new ConcurrentHashMap<Integer, RadarTrackingReport>();
     private final Map<Long, Integer> scanHitCounters = new HashMap<Long, Integer>();
     private final Map<Long, Long> scanPairLastSlot = new HashMap<Long, Long>();
     private final Map<Long, Long> scanPairLastTouchedTick = new HashMap<Long, Long>();
     private final Map<ThreatKey, ActiveThreatState> activeThreats = new HashMap<ThreatKey, ActiveThreatState>();
     private long snapshotSeq = 0L;
-    private long threatManagerTick = 0L;
+    private volatile long threatManagerTick = 0L;
 
     public long getCurrentTick() {
         return this.threatManagerTick;
@@ -54,15 +55,12 @@ public class MCH_RWRThreatManager {
             return;
         }
         MCH_EntityAircraft ac = (MCH_EntityAircraft) emitter;
-        if (!isAircraftMannedForEmission(ac) || !ac.isRadarEnabledRuntime()) {
-            trackingReports.remove(emitterAircraftId);
-            return;
-        }
         if (!isReporterControllingAircraft(ac, reporter)) {
             return;
         }
         long now = this.threatManagerTick;
-        if (trackingTargetId <= 0) {
+        if (trackingTargetId <= 0 || !canEmitRadarThreat(ac)
+            || !validRadarTarget(ac, reporter.worldObj.getEntityByID(trackingTargetId))) {
             trackingReports.remove(emitterAircraftId);
         } else {
             trackingReports.put(emitterAircraftId, new RadarTrackingReport(trackingTargetId, now + LOCK_REPORT_EXPIRE_TICK));
@@ -77,7 +75,7 @@ public class MCH_RWRThreatManager {
         if (emitterAircraftId <= 0) {
             return;
         }
-        if (!isAircraftMannedForEmission(emitter) || !emitter.isRadarEnabledRuntime() || emitter.isDestroyed() || emitter.getAcInfo() == null || !emitter.getAcInfo().enableRadar) {
+        if (!canEmitRadarThreat(emitter)) {
             gunnerTrackingReports.remove(emitterAircraftId);
             return;
         }
@@ -86,11 +84,35 @@ public class MCH_RWRThreatManager {
         }
         long now = this.threatManagerTick;
         MCH_EntityAircraft target = resolveThreatReceiverAircraft(targetEntity);
-        if (target == null || target == emitter || target.isDead || isSameTeam(emitter, target)) {
+        if (!validRadarTarget(emitter, target)) {
             gunnerTrackingReports.remove(emitterAircraftId);
             return;
         }
         gunnerTrackingReports.put(emitterAircraftId, new RadarTrackingReport(target.getEntityId(), now + LOCK_REPORT_EXPIRE_TICK));
+    }
+
+    private boolean validRadarTarget(MCH_EntityAircraft emitter, Entity entity) {
+        if (entity == null || entity == emitter || entity.isDead || entity.worldObj != emitter.worldObj) return false;
+        if (!(entity instanceof MCH_EntityAircraft)) return true;
+        MCH_EntityAircraft target = (MCH_EntityAircraft)entity;
+        return !target.isDestroyed() && !isSameTeam(emitter, target)
+            && MCH_RadarSignature.inRange(emitter.getAcInfo(), target.getAcInfo(),
+                emitter.posX - target.posX, emitter.posY - target.posY, emitter.posZ - target.posZ, target.rotationYaw);
+    }
+
+    // Recheck both sources even when one is masked by a higher priority report.
+    void validateRadarTracks(MCH_EntityAircraft emitter) {
+        validateReport(emitter, trackingReports);
+        validateReport(emitter, gunnerTrackingReports);
+    }
+
+    private void validateReport(MCH_EntityAircraft emitter, Map<Integer, RadarTrackingReport> reports) {
+        int id = emitter.getEntityId();
+        RadarTrackingReport report = reports.get(id);
+        if (report != null && !validRadarTarget(emitter, emitter.worldObj.getEntityByID(report.targetEntityId))) {
+            // A packet may have replaced this report since the lookup.
+            reports.remove(id, report);
+        }
     }
 
     public String getEmitterTrackingDebugLine(int emitterAircraftId) {
@@ -146,8 +168,11 @@ public class MCH_RWRThreatManager {
                 }
                 MCH_EntityAircraft emitter = (MCH_EntityAircraft) entity;
                 if (!canEmitRadarThreat(emitter)) {
+                    trackingReports.remove(emitter.getEntityId());
+                    gunnerTrackingReports.remove(emitter.getEntityId());
                     continue;
                 }
+                validateRadarTracks(emitter);
                 if (shouldWatchLog) {
                     RadarTrackingReport report = trackingReports.get(emitter.getEntityId());
                     if (report != null && report.expireTick >= now && report.targetEntityId > 0) {
@@ -550,6 +575,10 @@ public class MCH_RWRThreatManager {
         double dz = target.posZ - emitter.posZ;
         double distSq = dx * dx + dy * dy + dz * dz;
         if (distSq < MIN_SCAN_DISTANCE * MIN_SCAN_DISTANCE || distSq > maxRange * maxRange) {
+            return false;
+        }
+        if (MCH_RadarSignature.hasReducedAspect(target.getAcInfo())
+            && !MCH_RadarSignature.inRange(emitter.getAcInfo(), target.getAcInfo(), -dx, -dy, -dz, target.rotationYaw)) {
             return false;
         }
         double yaw = Math.toRadians(interpolateRotation(emitter.prevRotationYaw, emitter.rotationYaw, 1.0F));

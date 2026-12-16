@@ -1,5 +1,7 @@
 package mcheli.particles;
 
+import mcheli.MCH_Explosion;
+import mcheli.MCH_PacketEffectExplosion;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
 import net.minecraft.profiler.Profiler;
@@ -23,8 +25,41 @@ public class MCH_SmokeBatchTest {
     @Test public void farEffectsKeepAngularSizeUntilVehicleCutoff() {
         double limit = mcheli.MCH_Config.vehicleRenderDistance();
         assertEquals(1, MCH_ParticlesUtil.projectionScale(1, 8), 0);
+        assertEquals(1F, MCH_ParticlesUtil.projectionScale(96 * 96, 8), 0);
+        assertEquals(0.5F, MCH_ParticlesUtil.projectionScale(192 * 192, 8), 0);
+        assertEquals(0.25F, MCH_ParticlesUtil.projectionScale(384 * 384, 8), 0);
         assertTrue(MCH_ParticlesUtil.projectionScale(limit * limit, 8) > 0);
         assertEquals(0, MCH_ParticlesUtil.projectionScale(limit * limit + 1, 8), 0);
+    }
+
+    @Test public void distantExplosionMatchesLocalSmokeScaleAndLifetime() {
+        CollisionWorld world = new CollisionWorld();
+        world.rand.setSeed(42);
+        MCH_PacketEffectExplosion.ExplosionParam effect = MCH_PacketEffectExplosion.create();
+        effect.posX = 400;
+        effect.isSmoking = true;
+        for (float size : new float[]{1, 2, 3, 8, 20, 40}) {
+            effect.size = size;
+            MCH_ParticleParam puff = MCH_ParticlesUtil.distantPuff(world, effect);
+            assertEquals("explode", puff.name);
+            assertEquals(MCH_Explosion.getExplosionParticleSize(size), puff.size, 0);
+            assertTrue(puff.diffusible);
+            assertTrue(puff.age >= 5 * Math.max(6, size / 2));
+            assertTrue(puff.age <= 14 * Math.max(6, size / 2));
+            assertTrue(Math.abs(puff.posX - effect.posX) <= size / 1.5D);
+            assertTrue(puff.a >= 0.4F && puff.a <= 0.8F);
+        }
+        assertEquals(12F, MCH_ParticlesUtil.distantPuff(world, effect).size, 0);
+        assertFalse(MCH_Explosion.shouldUseHugeExplosionParticle(2));
+        assertTrue(MCH_Explosion.shouldUseHugeExplosionParticle(3));
+        effect.inWater = true;
+        MCH_ParticleParam splash = MCH_ParticlesUtil.distantPuff(world, effect);
+        assertEquals("splash", splash.name);
+        MCH_EntityParticleSplash particle = new MCH_EntityParticleSplash(world, splash.posX, splash.posY,
+            splash.posZ, splash.motionX, splash.motionY, splash.motionZ);
+        particle.noClip = true;
+        particle.onUpdate();
+        assertEquals(0, world.queries);
     }
 
     @Test

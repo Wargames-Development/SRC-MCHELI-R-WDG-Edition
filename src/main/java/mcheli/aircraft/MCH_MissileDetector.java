@@ -15,8 +15,6 @@ import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.weapon.MCH_EntityTvMissile;
 import mcheli.wrapper.W_Entity;
 import mcheli.wrapper.W_Lib;
-import mcheli.wrapper.W_McClient;
-import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -36,6 +34,11 @@ public class MCH_MissileDetector {
     private MCH_EntityAircraft ac;
     private World world;
     private int alertCount;
+    private long clientWarningUntil = -1L;
+
+    public boolean hasClientMissileWarning() {
+        return this.world.getTotalWorldTime() < clientWarningUntil;
+    }
 
     public MCH_MissileDetector(MCH_EntityAircraft aircraft, World w) {
         this.world = w;
@@ -96,13 +99,6 @@ public class MCH_MissileDetector {
                         MissileProximityResult mawsResult = getNearestMissileThreat(MAWS_TRIGGER_RANGE);
                         if (this.alertCount == 0 && (result.isLock || (!missileOnly && isLocked))) {
                             this.alertCount = 20;
-                            if(ac.jammingTick <= 0) {
-                                if (result.isRadarMissile) {
-                                    W_WorldFunc.MOD_playSoundAtEntity(var4, "alert_radar", 3.0F, 1.0F);
-                                } else if (result.isHeetseeker || missileOnly) {
-                                    W_WorldFunc.MOD_playSoundAtEntity(var4, "alert", 3.0F, 1.0F);
-                                }
-                            }
                         }
                         if (ac.jammingTick <= 0) {
                             MCH_EntityBaseBullet rwrSource = selectRwrMissileSource(result, mawsResult);
@@ -161,7 +157,7 @@ public class MCH_MissileDetector {
                     } else if (this.ac.isUAV() && this.world.isRemote && this.alertCount == 0 && (isLocked || isLockedByMissile().isLock)) {
                         this.alertCount = 20;
                         if (W_Lib.isClientPlayer(var4)) {
-                            W_McClient.MOD_playSoundFX("alert", 1.0F, 1.0F);
+                            clientWarningUntil = this.world.getTotalWorldTime() + 20;
                         }
                     }
                 }
@@ -427,6 +423,8 @@ public class MCH_MissileDetector {
         if (this.ac == null || this.ac.worldObj == null || !this.ac.worldObj.isRemote) {
             return;
         }
+        // The server refreshes lock data every five ticks. Expire it if updates stop.
+        clientWarningUntil = missileLockType > 0 ? this.world.getTotalWorldTime() + RWR_MISSILE_REFRESH_TICK : -1L;
         if (rwrSignalType <= 0) {
             return;
         }

@@ -20,17 +20,17 @@ public class MCH_VehicleZoomInputTest {
     @Test
     public void firstHoldZoomsImmediatelyAndReleaseKeepsMagnification() {
         MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
-        assertFalse(zoom.consumeWheel());
+        assertFalse(zoom.consumeWheel(false));
         zoom.update(true);
-        assertTrue(zoom.consumeWheel());
+        assertTrue(zoom.consumeWheel(true));
         assertEquals(1.5F, zoom.adjust(1), 0.0F);
-        assertTrue(zoom.consumeWheel());
+        assertTrue(zoom.consumeWheel(true));
         assertEquals(3.0F, zoom.adjust(3), 0.0F);
         assertFalse(zoom.update(false));
-        assertFalse(zoom.consumeWheel());
+        assertFalse(zoom.consumeWheel(false));
         assertEquals(3.0F, zoom.adjust(0), 0.0F);
         zoom.update(true);
-        assertTrue(zoom.consumeWheel());
+        assertTrue(zoom.consumeWheel(true));
         assertEquals(1.0F, zoom.adjust(-4), 0.0F);
         assertFalse(zoom.update(false));
     }
@@ -52,6 +52,23 @@ public class MCH_VehicleZoomInputTest {
         zoom.update(true);
         zoom.cancel();
         assertFalse(zoom.update(false));
-        assertFalse(zoom.consumeWheel());
+        assertFalse(zoom.consumeWheel(false));
+    }
+
+    @Test
+    public void wheelRecoversHeldButtonAfterSeatChangeWithoutTriggeringTap() {
+        MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
+        zoom.update(true);
+        zoom.reset();
+        assertTrue(zoom.consumeWheel(true));
+        assertFalse(zoom.update(false));
+    }
+
+    @Test
+    public void missedReleaseDoesNotStealNormalScrolling() {
+        MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
+        zoom.update(true);
+        assertFalse(zoom.consumeWheel(false));
+        assertFalse(zoom.update(false));
     }
 }

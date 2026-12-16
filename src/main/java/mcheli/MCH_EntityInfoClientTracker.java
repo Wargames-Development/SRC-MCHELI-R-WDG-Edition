@@ -7,6 +7,7 @@ import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_PacketStatusRequest;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.vehicle.MCH_EntityVehicle;
 import net.minecraft.entity.Entity;
@@ -255,6 +256,7 @@ public class MCH_EntityInfoClientTracker {
         return className.equals(MCP_EntityPlane.class.getName())
             || className.equals(MCH_EntityHeli.class.getName())
             || className.equals(MCH_EntityTank.class.getName())
+            || className.equals(MCH_EntityShip.class.getName())
             || className.equals(MCH_EntityVehicle.class.getName());
     }
 

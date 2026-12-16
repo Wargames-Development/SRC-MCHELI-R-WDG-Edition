@@ -13,13 +13,13 @@ public class MCH_GpsHoldTest {
             valid, ms * 1_000_000L);
     }
 
-    @Test public void clearFiresOnceAtFiveSecondsAndDoesNotTapOnRelease() {
+    @Test public void clearFiresOnceAtThreeSecondsAndDoesNotTapOnRelease() {
         poll(MIDDLE, 0, 0, true, 0);
         assertEquals(START, poll(MIDDLE, 0, MIDDLE, true, 100));
-        assertEquals(NONE, poll(MIDDLE, 0, MIDDLE, true, 5099));
-        assertEquals("Clear all GPS in 1s", hold.countdown(5_099_000_000L));
-        assertEquals(CLEAR_ALL, poll(MIDDLE, 0, MIDDLE, true, 5100));
-        assertNull(hold.countdown(5_100_000_000L));
+        assertEquals(NONE, poll(MIDDLE, 0, MIDDLE, true, 3099));
+        assertEquals("Clear all GPS in 1s", hold.countdown(3_099_000_000L));
+        assertEquals(CLEAR_ALL, poll(MIDDLE, 0, MIDDLE, true, 3100));
+        assertNull(hold.countdown(3_100_000_000L));
         assertEquals(NONE, poll(MIDDLE, 0, MIDDLE, true, 12000));
         assertEquals(NONE, poll(MIDDLE, 0, 0, true, 12100));
     }
@@ -29,14 +29,14 @@ public class MCH_GpsHoldTest {
         poll(MIDDLE, 0, MIDDLE, true, 50);
         assertEquals(TAP, poll(MIDDLE, 0, 0, true, 200));
         poll(MIDDLE, 0, MIDDLE, true, 300);
-        assertEquals(NONE, poll(MIDDLE, 0, 0, true, 5200));
+        assertEquals(NONE, poll(MIDDLE, 0, 0, true, 3200));
     }
 
     @Test public void aimWinsSharedBindingAndAlsoWorksAlone() {
         for (int clear : new int[] {MIDDLE, 0, 42}) {
             poll(clear, MIDDLE, 0, true, 0);
             assertEquals(START, poll(clear, MIDDLE, MIDDLE, true, 50));
-            assertEquals(DELETE_AIMED, poll(clear, MIDDLE, MIDDLE, true, 5050));
+            assertEquals(DELETE_AIMED, poll(clear, MIDDLE, MIDDLE, true, 3050));
         }
     }
 
