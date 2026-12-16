@@ -72,7 +72,8 @@ public class MCH_ShipTest {
 
     @Test
     public void rhibLoadsFromTheShipDirectoryWithAllAssets() throws Exception {
-        File root = new File("src/main/resources/assets/mcheli");
+        File root = new File("content");
+        assertFalse(new File("src/main/resources/assets/mcheli/ships/ship_rhib.txt").exists());
         MCH_ShipInfo info = MCH_ShipInfoManager.getInstance().newInfo("ship_rhib");
         try {
             // Directory loading logs through the FML proxy, which requires LaunchWrapper.

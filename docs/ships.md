@@ -5,12 +5,14 @@ unarmed RHIB with a helm and three passenger seats. Its item is
 `mcheli:ship_rhib`. This name leaves older packs with a plane named `rhib`
 alone. Existing worlds need no conversion.
 
-## Installing the update
+## Installing the optional four-seat prototype
 
 Update the existing unpacked MCHR mod on both client and server while the game
-is closed. Merge the production jar's `mcheli/` classes, `mcmod.info`, and
-the four assets below into the mod root. Keep the rest of the content pack,
-including `assets/mcheli/sounds/boat.ogg`. The loaders look for real
+is closed. Copy the production jar's `mcheli/` classes and `mcmod.info` into
+the mod root. The prototype ships separately in the content pack. Copy the
+four files below from `content/` to the matching paths under `assets/mcheli/`
+only if you want the four-seat variant. Keep the rest of the pack, including
+`assets/mcheli/sounds/boat.ogg`. The loaders look for real
 directories inside the mod. Installing a second copy of MCHR causes a
 duplicate mod ID.
 
