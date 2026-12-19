@@ -2397,25 +2397,28 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 java.util.UUID ownerParty = this.shootingEntity != null ? this.shootingEntity.getUniqueID() : null;
                 float hbmExplosionSize = getEffectiveHbmExplosionSize(exp, expBlock);
                 int hbmEffectYield = getEffectiveHbmEffectYield(exp, expBlock);
-                boolean composeHbmVisualEffect = this.getInfo().explosionType.contains("_Bomb")
-                    || this.getInfo().explosionType.contains("_Shell");
+                boolean bombEffect = this.getInfo().explosionType.contains("_Bomb");
+                boolean shellEffect = this.getInfo().explosionType.contains("_Shell");
                 Object ExplosionVNT = MCH_HBMUtil.ExplosionVNT(super.worldObj, x, y, z, hbmExplosionSize, ownerParty, this);
                 boolean hbmExplosionHandled = false;
                 if (ExplosionVNT != null) {
                     hbmExplosionHandled = MCH_HBMUtil.ExplosionVNT_Explode(
                         ExplosionVNT,
                         destroyBlocks,
-                        !composeHbmVisualEffect
+                        !bombEffect && !shellEffect
                     );
                 }
                 if (hbmExplosionHandled) {
-                    // HBM handles the local effect and bypasses MCH_Explosion's visual packet.
-                    MCH_PacketEffectExplosion.sendOutsideTracking(worldObj, x, y, z, hbmExplosionSize, getEntityId());
-                    if (composeHbmVisualEffect && this.getInfo().explosionType.contains("_Bomb")) {
+                    // Match the native packet radii in HBM's ExplosionEffectStandard and particle creators.
+                    double nativeRange = 250.0D;
+                    if (bombEffect) {
+                        nativeRange = hbmEffectYield >= 10 ? 350.0D : 300.0D;
                         MCH_HBMUtil.ExplosionCreator_composeEffect(worldObj, x + 0.5, y + 1, z + 0.5, hbmEffectYield);
-                    } else if (composeHbmVisualEffect && this.getInfo().explosionType.contains("_Shell")) {
+                    } else if (shellEffect) {
+                        nativeRange = 200.0D;
                         MCH_HBMUtil.ExplosionSmallCreator_composeEffect(worldObj, x + 0.5, y + 1, z + 0.5, hbmEffectYield);
                     }
+                    MCH_PacketEffectExplosion.sendOutsideTracking(worldObj, x, y, z, hbmExplosionSize, getEntityId(), nativeRange);
                     if (this.getInfo().explosionType.contains("_frag")) {
                         MCH_HBMUtil.Frag_Effect(worldObj, x, y, z);
                     }

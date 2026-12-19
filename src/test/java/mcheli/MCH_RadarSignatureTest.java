@@ -78,6 +78,41 @@ public class MCH_RadarSignatureTest {
         fixture.acmCannotBypassStealthRange();
         fixture.bothServerReportsDropOnTurnAndRequireFreshAcquisition();
         fixture.handheldIrFollowsAircraftAcrossTrackingBoundary();
+        fixture.advancedAaSeesFlyingBombers();
+    }
+
+    private void advancedAaSeesFlyingBombers() {
+        radar.radarType = mcheli.aircraft.EnumRadarType.ADVANCED_AA;
+        radar.radarSearchType = "TWS";
+        radar.radarScanAzimuthDeg = 360;
+        radar.radarMinScanAltitude = 5;
+        int id = 8200;
+        for (int range : new int[]{2600, 1500}) {
+            radar.radarMaxTargetRange = range;
+            radar.radarScanTick = range == 2600 ? 10 : 16;
+            for (String name : new String[]{"tu160m", "b1b", "b2a"}) {
+                MCP_PlaneInfo bomber = new MCP_PlaneInfo(name);
+                boolean stealth = name.equals("b2a");
+                bomber.nameOnModernAARadar = stealth ? "B2" : name.equals("tu160m") ? "T16" : "B1";
+                if (stealth) {
+                    bomber.radarRcsFrontFactor = 0.015F;
+                    bomber.radarRcsSideFactor = 0.08F;
+                    bomber.radarRcsRearFactor = 0.04F;
+                    bomber.radarDetectionRangeFactor = 0.5F;
+                }
+                MCP_PlaneInfoManager.map.put(name, bomber);
+                MCP_PlaneInfo.allAircraftInfo.put(name, bomber);
+                world.time += 100;
+                double z = stealth ? 80 : range - 100;
+                MCH_EntityInfo contact = new MCH_EntityInfo(++id, "world", name, "MCP_EntityPlane",
+                    0, 20, z, 0, 20, z + 1);
+                contact.rotationYaw = 180;
+                contact.altitudeAboveGround = 100;
+                MCH_EntityInfoClientTracker.updateEntities(Collections.singletonList(contact), world.time);
+                assertTrue(name, MCH_RenderRWR.isRadarContactVisible(emitter, pilot, contact, 1));
+                assertEquals(bomber.nameOnModernAARadar, emitter.getNameOnMyRadar(contact));
+            }
+        }
     }
 
     private void setup() throws Exception {

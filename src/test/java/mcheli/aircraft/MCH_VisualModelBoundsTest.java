@@ -1,6 +1,7 @@
 package mcheli.aircraft;
 
 import mcheli.helicopter.MCH_HeliInfo;
+import mcheli.plane.MCP_PlaneInfo;
 import mcheli.wrapper.modelloader.W_ModelCustom;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -12,6 +13,34 @@ public class MCH_VisualModelBoundsTest {
         public void renderPart(String name) { }public void renderAllExcept(String... names) { }public boolean containsPart(String name) { return true; }
         public void renderAll(int start,int count) { }public void renderAllLine(int start,int count) { }public int getVertexNum() { return 8; }public int getFaceNum() { return 12; }
     }
+    @Test public void bomberMarkersFitDhWithoutShrinkingRenderedAircraft() {
+        checkBomber("tu160m", "T16", 36.23F, 16.36F, 57.44F, 9.65F, -47.1F);
+        checkBomber("b1b", "B1", 31.83F, 15.17F, 54.65F, 9.19F, -46.69F);
+        checkBomber("b2a", "B2", 30.15F, 5.38F, 19.85F, 0, 0);
+    }
+
+    private void checkBomber(String name, String label, float x, float y, float z, float py, float pz) {
+        MCP_PlaneInfo info = new MCP_PlaneInfo(name);
+        Model model = new Model(0);
+        model.maxX = x;
+        model.maxY = y;
+        model.minZ = -z;
+        info.model = model;
+        if (pz != 0) {
+            info.partSteeringWheel.add(info.new PartWheel(0, py, pz, 1, 0, 0, 10, "steering_wheel0"));
+        }
+        double full = MCH_VisualModelBounds.radius(info);
+        assertEquals(pz != 0, full > 128);
+        double marker = MCH_VisualModelBounds.markerRadius(info);
+        assertTrue(marker >= z && marker <= 128);
+        if (pz == 0) assertEquals(full, marker, 0.0D);
+        assertEquals(full, MCH_VisualModelBounds.radius(info), 0.0D);
+        info.nameOnModernAARadar = label;
+        assertEquals(label, MCH_EntityAircraft.advancedAirRadarName(info));
+        info.nameOnAdvancedAARadar = "custom";
+        assertEquals("custom", MCH_EntityAircraft.advancedAirRadarName(info));
+    }
+
     @Test public void namedBodyPartsRemainInsideBoundsDuringPivotRotation() {
         MCH_HeliInfo info=new MCH_HeliInfo("bounds");info.model=new Model(1);
         info.partRotPart.add(info.new RotPart(10,0,0,0,1,0,2,true,"part"));

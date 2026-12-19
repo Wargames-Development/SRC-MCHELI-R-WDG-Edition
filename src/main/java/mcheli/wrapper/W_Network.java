@@ -45,4 +45,9 @@ public class W_Network {
         MCH_NetworkProfiler.recordServerSend("MCHeli_CH", pkt, MCH_NetworkProfiler.getPlayerCount());
         INSTANCE.sendToAll((IMessage) pkt);
     }
+
+    public static void sendToDimension(W_PacketBase pkt, int dimension) {
+        MCH_NetworkProfiler.recordServerSend("MCHeli_CH", pkt, MCH_NetworkProfiler.countPlayersInDimension(dimension));
+        INSTANCE.sendToDimension(pkt, dimension);
+    }
 }

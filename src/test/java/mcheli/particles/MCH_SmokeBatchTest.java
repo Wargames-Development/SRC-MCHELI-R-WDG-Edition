@@ -2,8 +2,14 @@ package mcheli.particles;
 
 import mcheli.MCH_Explosion;
 import mcheli.MCH_PacketEffectExplosion;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ChunkProviderClient;
+import net.minecraft.client.particle.EffectRenderer;
+import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.settings.GameSettings;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.World;
@@ -13,6 +19,7 @@ import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -24,12 +31,89 @@ import static org.junit.Assert.assertTrue;
 public class MCH_SmokeBatchTest {
     @Test public void farEffectsKeepAngularSizeUntilVehicleCutoff() {
         double limit = mcheli.MCH_Config.vehicleRenderDistance();
-        assertEquals(1, MCH_ParticlesUtil.projectionScale(1, 8), 0);
-        assertEquals(1F, MCH_ParticlesUtil.projectionScale(96 * 96, 8), 0);
-        assertEquals(0.5F, MCH_ParticlesUtil.projectionScale(192 * 192, 8), 0);
-        assertEquals(0.25F, MCH_ParticlesUtil.projectionScale(384 * 384, 8), 0);
-        assertTrue(MCH_ParticlesUtil.projectionScale(limit * limit, 8) > 0);
-        assertEquals(0, MCH_ParticlesUtil.projectionScale(limit * limit + 1, 8), 0);
+        assertEquals(1, MCH_ParticlesUtil.projectionScale(1, 8, false), 0);
+        assertEquals(1F, MCH_ParticlesUtil.projectionScale(96 * 96, 8, false), 0);
+        assertEquals(0.5F, MCH_ParticlesUtil.projectionScale(192 * 192, 8, false), 0);
+        assertEquals(0.25F, MCH_ParticlesUtil.projectionScale(384 * 384, 8, false), 0);
+        assertTrue(MCH_ParticlesUtil.projectionScale(limit * limit, 8, false) > 0);
+        assertEquals(0, MCH_ParticlesUtil.projectionScale(limit * limit + 1, 8, false), 0);
+        assertTrue(MCH_ParticlesUtil.projectionScale(4096 * 4096, 8, true) > 0);
+        assertEquals(0, MCH_ParticlesUtil.projectionScale(4096 * 4096 + 1, 8, true), 0);
+        assertEquals(0, MCH_ParticlesUtil.projectionScale(Double.NaN, 8, true), 0);
+    }
+
+    @Test public void loadedTargetGetsLocalEffectWhileFarCameraGetsProjectedBurst() throws Exception {
+        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        sun.misc.Unsafe allocator = (sun.misc.Unsafe) field.get(null);
+        Minecraft mc = (Minecraft) allocator.allocateInstance(Minecraft.class);
+        mc.gameSettings = (GameSettings) allocator.allocateInstance(GameSettings.class);
+        mc.gameSettings.renderDistanceChunks = 8;
+        CollisionWorld world = new CollisionWorld();
+        world.isRemote = true;
+        world.loadImpactChunk();
+        EntityPlayerMP viewer = (EntityPlayerMP) allocator.allocateInstance(EntityPlayerMP.class);
+        viewer.worldObj = world;
+        mc.renderViewEntity = viewer;
+        List<EntityFX> effects = new ArrayList<>();
+        mc.effectRenderer = new EffectRenderer(world, null) {
+            @Override public void addEffect(EntityFX particle) {
+                effects.add(particle);
+                super.addEffect(particle);
+            }
+        };
+        MCH_PacketEffectExplosion.ExplosionParam impact = MCH_PacketEffectExplosion.create();
+        impact.size = 3;
+        impact.isSmoking = true;
+        Field client = Minecraft.class.getDeclaredField("theMinecraft");
+        client.setAccessible(true);
+        Object previous = client.get(null);
+        try {
+            client.set(null, mc);
+            assertTrue(MCH_ParticlesUtil.useLocalExplosionEffects(viewer, impact));
+            assertTrue(effects.isEmpty());
+            // A nearby client missing the impact chunk must use the terrain-independent path too.
+            impact.posX = -0.5;
+            impact.size = 2;
+            assertFalse(MCH_ParticlesUtil.useLocalExplosionEffects(viewer, impact));
+            assertTrue(effects.get(0) instanceof MCH_EntityParticleExplode);
+            mc.effectRenderer.clearEffects(world);
+            effects.clear();
+            impact.posX = 0;
+            impact.size = 3;
+            for (int distance : new int[]{400, 1200}) {
+                viewer.lastTickPosZ = viewer.posZ = distance;
+                assertFalse(MCH_ParticlesUtil.useLocalExplosionEffects(viewer, impact));
+                mc.effectRenderer.updateEffects();
+                int flashes = 0, puffs = 0;
+                for (EntityFX particle : effects) {
+                    if (particle instanceof MCH_EntityParticleExplode) flashes++;
+                    else if (particle instanceof MCH_EntityParticleSmoke) puffs++;
+                    else continue;
+                    assertTrue(Math.abs(particle.posZ) < 10);
+                    assertTrue(particle.boundingBox.minZ < distance - 96);
+                    assertTrue(particle.boundingBox.maxZ > distance - 96);
+                }
+                assertEquals(6, flashes);
+                assertTrue(puffs > 0);
+                mc.effectRenderer.clearEffects(world);
+                effects.clear();
+            }
+            impact.inWater = true;
+            assertFalse(MCH_ParticlesUtil.useLocalExplosionEffects(viewer, impact));
+            viewer.lastTickPosZ = viewer.posZ = 900;
+            mc.effectRenderer.updateEffects();
+            assertFalse(effects.isEmpty());
+            for (EntityFX particle : effects) {
+                assertTrue(particle instanceof MCH_EntityParticleSplash);
+                assertTrue(Math.abs(particle.posZ) < 10);
+                assertTrue(particle.boundingBox.minZ < 900 - 96);
+                assertTrue(particle.boundingBox.maxZ > 900 - 96);
+            }
+            assertEquals(0, world.queries);
+        } finally {
+            client.set(null, previous);
+        }
     }
 
     @Test public void distantExplosionMatchesLocalSmokeScaleAndLifetime() {
@@ -97,6 +181,11 @@ public class MCH_SmokeBatchTest {
                 @Override protected void registerWorldChunkManager() { }
                 @Override public void calculateInitialWeather() { }
             }, new WorldSettings(0, WorldSettings.GameType.SURVIVAL, false, false, WorldType.DEFAULT), new Profiler());
+        }
+
+        void loadImpactChunk() {
+            chunkProvider = new ChunkProviderClient(this);
+            chunkProvider.loadChunk(0, 0);
         }
 
         @Override protected IChunkProvider createChunkProvider() { return null; }

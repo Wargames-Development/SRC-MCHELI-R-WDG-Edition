@@ -3,6 +3,7 @@ package mcheli.particles;
 import mcheli.wrapper.W_EntityFX;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
 import net.minecraft.crash.CrashReport;
 import net.minecraft.crash.CrashReportCategory;
 import net.minecraft.entity.Entity;
@@ -23,6 +24,7 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
     public float particleMaxScale;
     public float gravity;
     public float moutionYUpAge;
+    boolean distantExplosion;
 
 
     public MCH_EntityParticleBase(World par1World, double x, double y, double z, double mx, double my, double mz) {
@@ -54,8 +56,43 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
         return 2;
     }
 
+    void setDistantExplosion() {
+        distantExplosion = true;
+        noClip = true;
+        prevPosX = posX;
+        prevPosY = posY;
+        prevPosZ = posZ;
+        updateExplosionBounds();
+    }
+
+    void updateExplosionBounds() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.renderViewEntity != null) {
+            updateExplosionBounds(mc.renderViewEntity, mc.gameSettings.renderDistanceChunks);
+        }
+    }
+
+    // Angelica tests the box before renderParticle can project the billboard inside the far plane.
+    // Only collision-free impact particles can use a render box independent of their world position.
+    void updateExplosionBounds(Entity eye, int chunks) {
+        double dx = posX - eye.posX, dy = posY - eye.posY, dz = posZ - eye.posZ;
+        float scale = MCH_ParticlesUtil.projectionScale(dx * dx + dy * dy + dz * dz, chunks, true);
+        if (scale == 0) scale = 1;
+        double x = eye.posX + dx * scale, y = eye.posY + dy * scale, z = eye.posZ + dz * scale;
+        // Cover camera movement between ticks and the width of the flash/smoke quad.
+        double rx = 4 + Math.abs(eye.posX - eye.lastTickPosX);
+        double ry = 4 + Math.abs(eye.posY - eye.lastTickPosY);
+        double rz = 4 + Math.abs(eye.posZ - eye.lastTickPosZ);
+        boundingBox.setBounds(x - rx, y - ry, z - rz, x + rx, y + ry, z + rz);
+    }
+
     public void moveEntity(double par1, double par3, double par5) {
-        if (super.noClip) {
+        if (distantExplosion) {
+            posX += par1;
+            posY += par3;
+            posZ += par5;
+            updateExplosionBounds();
+        } else if (super.noClip) {
             super.boundingBox.offset(par1, par3, par5);
             super.posX = (super.boundingBox.minX + super.boundingBox.maxX) / 2.0D;
             super.posY = super.boundingBox.minY + (double) super.yOffset - (double) super.ySize;

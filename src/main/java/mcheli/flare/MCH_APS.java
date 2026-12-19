@@ -127,7 +127,7 @@ public class MCH_APS {
         effect.size = size;
         effect.inWater = false;
         effect.isSmoking = smoking;
-        MCH_PacketEffectExplosion.send(effect);
+        MCH_PacketEffectExplosion.send(worldObj, effect);
     }
 
     private boolean isHostileMissile(MCH_EntityBaseBullet bullet) {

@@ -7500,10 +7500,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.towedChainEntity = towedChainEntity;
     }
 
+    static String advancedAirRadarName(MCH_AircraftInfo target) {
+        // Older plane packs only supply a modern AA label.
+        if (target instanceof mcheli.plane.MCP_PlaneInfo && target.nameOnAdvancedAARadar.isEmpty()) {
+            return target.nameOnModernAARadar;
+        }
+        return target.nameOnAdvancedAARadar;
+    }
+
     public String getNameOnOtherRadar(MCH_EntityAircraft other) {
         switch (other.getAcInfo().radarType) {
             case ADVANCED_AA:
-                return getAcInfo().nameOnAdvancedAARadar;
+                return advancedAirRadarName(getAcInfo());
             case MODERN_AA:
                 return getAcInfo().nameOnModernAARadar;
             case EARLY_AA:
@@ -7523,7 +7531,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         String name = "";
         switch (this.getAcInfo().radarType) {
-            case ADVANCED_AA: name = other.getAcInfo().nameOnAdvancedAARadar; break;
+            case ADVANCED_AA: name = advancedAirRadarName(other.getAcInfo()); break;
             case MODERN_AA: name = other.getAcInfo().nameOnModernAARadar; break;
             case EARLY_AA:  name = other.getAcInfo().nameOnEarlyAARadar;  break;
             case MODERN_AS: name = other.getAcInfo().nameOnModernASRadar; break;
@@ -7572,7 +7580,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         String name = "";
         switch (this.getAcInfo().radarType) {
             case ADVANCED_AA:
-                name = targetInfo.nameOnAdvancedAARadar;
+                name = advancedAirRadarName(targetInfo);
                 break;
             case MODERN_AA:
                 name = targetInfo.nameOnModernAARadar;

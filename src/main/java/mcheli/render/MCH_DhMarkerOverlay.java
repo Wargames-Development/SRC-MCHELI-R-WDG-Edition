@@ -67,6 +67,6 @@ final class MCH_DhMarkerOverlay {
         else if(type.contains("MCH_EntityTank")) info=mcheli.tank.MCH_TankInfoManager.get(name);
         else if(type.contains("MCH_EntityShip")) info=mcheli.ship.MCH_ShipInfoManager.get(name);
         else if(type.contains("MCH_EntityVehicle")) info=mcheli.vehicle.MCH_VehicleInfoManager.get(name);
-        return info==null?1:MCH_VisualModelBounds.radius(info);
+        return info==null?1:MCH_VisualModelBounds.markerRadius(info);
     }
 }

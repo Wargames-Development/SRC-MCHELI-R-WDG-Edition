@@ -260,7 +260,7 @@ public class MCH_EntityParticleSmoke extends MCH_EntityParticleBase {
         float z = (float) (super.prevPosZ + (super.posZ - super.prevPosZ) * partialTicks - cameraZ);
         if (worldObj != null) {
             float scale = MCH_ParticlesUtil.projectionScale(x*x + y*y + z*z,
-                Minecraft.getMinecraft().gameSettings.renderDistanceChunks);
+                Minecraft.getMinecraft().gameSettings.renderDistanceChunks, distantExplosion);
             if (scale == 0) return;
             x *= scale;
             y *= scale;

@@ -33,7 +33,7 @@ public class MCH_EntityParticleExplode extends MCH_EntityParticleBase {
         if (i <= 15) {
             double dx = posX - EntityFX.interpPosX, dy = posY - EntityFX.interpPosY, dz = posZ - EntityFX.interpPosZ;
             float scale = MCH_ParticlesUtil.projectionScale(dx*dx + dy*dy + dz*dz,
-                net.minecraft.client.Minecraft.getMinecraft().gameSettings.renderDistanceChunks);
+                Minecraft.getMinecraft().gameSettings.renderDistanceChunks, distantExplosion);
             if (scale == 0) return;
             boolean depthWrite = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
             GL11.glDepthMask(false);
@@ -91,6 +91,7 @@ public class MCH_EntityParticleExplode extends MCH_EntityParticleBase {
         super.prevPosX = super.posX;
         super.prevPosY = super.posY;
         super.prevPosZ = super.posZ;
+        if (distantExplosion) updateExplosionBounds();
         ++this.nowCount;
         if (this.nowCount == this.endCount) {
             this.setDead();

@@ -16,6 +16,16 @@ public final class MCH_VisualModelBounds {
     private int remaining=8192;
     private final double body;
     private MCH_VisualModelBounds(double body) { this.body=body; }
+    public static double markerRadius(MCH_AircraftInfo info) {
+        double envelope = radius(info);
+        // DH rejects markers above 128 blocks. Long pivot arms can exceed that
+        // even when the entire airframe fits. Keep full bounds for model rendering.
+        if (info instanceof MCP_PlaneInfo && Double.isFinite(envelope) && envelope > 128.0D) {
+            return model(info.model) + 1.0D;
+        }
+        return envelope;
+    }
+
     public static double radius(MCH_AircraftInfo info) {
         if(info==null) return Double.NaN;
         double body=model(info.model);MCH_VisualModelBounds bounds=new MCH_VisualModelBounds(body);double radius=body;

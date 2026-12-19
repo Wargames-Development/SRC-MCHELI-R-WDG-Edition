@@ -6,6 +6,7 @@ import cpw.mods.fml.client.FMLClientHandler;
 import mcheli.MCH_Config;
 import mcheli.MCH_EntityInfo;
 import mcheli.MCH_EntityInfoClientTracker;
+import mcheli.MCH_EntityInfoManager;
 import mcheli.MCH_Explosion;
 import mcheli.MCH_PacketEffectExplosion;
 import mcheli.weapon.MCH_WeaponInfo;
@@ -34,9 +35,9 @@ public class MCH_ParticlesUtil {
         MCH_EntityParticleSmoke.renderQueued(event.partialTicks);
     }
 
-    static float projectionScale(double distanceSq, int chunks) {
-        double limit = MCH_Config.vehicleRenderDistance();
-        if (!(distanceSq <= limit * limit)) return 0;
+    static float projectionScale(double distanceSq, int chunks, boolean explosion) {
+        double limit = explosion ? MCH_EntityInfoManager.ENTITY_INFO_SYNC_RANGE : MCH_Config.vehicleRenderDistance();
+        if (!(distanceSq >= 0 && distanceSq <= limit * limit)) return 0;
         // Keep distant billboards inside terrain fog and the far plane without changing angular size.
         double safe = Math.max(2, chunks) * 12.0D;
         return distanceSq <= safe * safe ? 1 : (float)(safe / Math.sqrt(distanceSq));
@@ -46,7 +47,7 @@ public class MCH_ParticlesUtil {
         Minecraft mc = Minecraft.getMinecraft();
         net.minecraft.entity.Entity eye = mc.renderViewEntity != null ? mc.renderViewEntity : player;
         double distanceSq = eye.getDistanceSq(effect.posX, effect.posY, effect.posZ);
-        float scale = projectionScale(distanceSq, mc.gameSettings.renderDistanceChunks);
+        float scale = projectionScale(distanceSq, mc.gameSettings.renderDistanceChunks, true);
         if (scale == 0) return false;
         // Client chunkExists always returns true in 1.7.10, even outside server view distance.
         if (scale == 1 && distanceSq <= 40000.0D
@@ -89,7 +90,10 @@ public class MCH_ParticlesUtil {
 
     private static void explosionFlash(World world, double x, double y, double z, float scale) {
         float gray = 0.4F + world.rand.nextFloat() * 0.6F;
-        spawnParticleExplode(world, x, y, z, scale, gray, gray, gray, 1, 5 + world.rand.nextInt(4));
+        MCH_EntityParticleExplode flash = new MCH_EntityParticleExplode(world, x, y, z, scale, 5 + world.rand.nextInt(4), 0);
+        flash.setRBGColorF(gray, gray, gray);
+        flash.setDistantExplosion();
+        Minecraft.getMinecraft().effectRenderer.addEffect(flash);
     }
 
     static MCH_ParticleParam distantPuff(World world, MCH_PacketEffectExplosion.ExplosionParam effect) {
@@ -368,7 +372,7 @@ public class MCH_ParticlesUtil {
                 ((MCH_EntityParticleSmoke)entityFX).thermalHot = p.name.equalsIgnoreCase("explode");
             }
 
-            if (distant) entityFX.noClip = true;
+            if (distant) entityFX.setDistantExplosion();
             entityFX.setRBGColorF(p.r, p.g, p.b);
             entityFX.setAlphaF(p.a);
             if (p.age > 0) {
@@ -389,7 +393,7 @@ public class MCH_ParticlesUtil {
                 entityFX.setParticleScale(p.size);
             }
 
-            FMLClientHandler.instance().getClient().effectRenderer.addEffect(entityFX);
+            Minecraft.getMinecraft().effectRenderer.addEffect(entityFX);
         }
 
     }

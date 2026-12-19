@@ -79,7 +79,7 @@ public class MCH_Explosion extends Explosion {
         net.size = p.size;
         net.inWater = p.isInWater;
         net.isSmoking = p.isSmoking;
-        MCH_PacketEffectExplosion.send(net);
+        MCH_PacketEffectExplosion.send(w, net);
         return exp.result;
     }
 

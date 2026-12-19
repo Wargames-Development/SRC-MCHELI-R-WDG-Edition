@@ -71,7 +71,7 @@ public class MCH_EntityParticleSplash extends MCH_EntityParticleBase {
         float f13 = (float) (super.prevPosZ + (super.posZ - super.prevPosZ) * (double) par2 - EntityFX.interpPosZ);
         if (this.noClip) {
             float scale = MCH_ParticlesUtil.projectionScale(f11 * f11 + f12 * f12 + f13 * f13,
-                net.minecraft.client.Minecraft.getMinecraft().gameSettings.renderDistanceChunks);
+                net.minecraft.client.Minecraft.getMinecraft().gameSettings.renderDistanceChunks, distantExplosion);
             if (scale == 0) return;
             f10 *= scale;
             f11 *= scale;
