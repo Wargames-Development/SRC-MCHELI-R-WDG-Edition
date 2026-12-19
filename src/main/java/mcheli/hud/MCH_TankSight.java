@@ -4,6 +4,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_3rdCamera;
 import mcheli.MCH_Lib;
+import mcheli.MCH_Math;
 import mcheli.MCH_ViewEntityDummy;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.render.MCH_RenderGPSPosition;
@@ -43,8 +44,9 @@ final class MCH_TankSight {
 
         boolean frameAim = mc.renderViewEntity instanceof MCH_3rdCamera
             || (mc.gameSettings.thirdPersonView == 0 && mc.renderViewEntity instanceof MCH_ViewEntityDummy);
-        Vec3 look = MCH_Lib._Rot2Vec3(frameAim ? player.rotationYaw : MCH_Lib.smoothRot(player.rotationYaw, player.prevRotationYaw, ticks),
-            frameAim ? player.rotationPitch : MCH_Lib.smooth(player.rotationPitch, player.prevRotationPitch, ticks), 0.0F);
+        Vec3 look = MCH_Math.aimDirection(
+            frameAim ? player.rotationYaw : MCH_Lib.smoothRot(player.rotationYaw, player.prevRotationYaw, ticks),
+            frameAim ? player.rotationPitch : MCH_Lib.smooth(player.rotationPitch, player.prevRotationPitch, ticks));
         Vec3 aim = projectAim(tank, origin, look);
         ring(mesh, cx + offset(aim, true, cx, cy), cy + offset(aim, false, cx, cy), 12.0F, fill, green);
         if (barrel != null) ring(mesh, cx + offset(barrel, true, cx, cy), cy + offset(barrel, false, cx, cy), 5.0F, 1.0F, green);

@@ -4,7 +4,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Config;
 import mcheli.MCH_KeyName;
-import mcheli.MCH_Lib;
+import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
 import mcheli.MCH_MOD;
 import mcheli.gui.MCH_Gui;
 import mcheli.wrapper.W_McClient;
@@ -82,15 +82,12 @@ public class MCH_GuiRangeFinder extends MCH_Gui {
 
         px = (CX - 20.0D * SCALE_FACTOR) / SCALE_FACTOR;
         if (damage > 0) {
-            Vec3 mode = Vec3.createVectorHelper(player.posX, player.posY + (double) player.getEyeHeight(), player.posZ);
-            Vec3 s = MCH_Lib.Rot2Vec3(player.rotationYaw, player.rotationPitch);
-            s = mode.addVector(s.xCoord * 300.0D, s.yCoord * 300.0D, s.zCoord * 300.0D);
-            MovingObjectPosition mop = player.worldObj.rayTraceBlocks(mode, s, true);
-            mcheli.integration.wgmap.client.WGMapLaserClientBridge.Trace terrain =
-                    mcheli.integration.wgmap.client.WGMapLaserClientBridge.traceDetailed(player.worldObj, mode, s, mop);
-            mop = terrain.known ? terrain.hit : null;
+            Vec3 eye = player.getPosition(1.0F);
+            Vec3 end = MCH_ItemRangeFinder.laserEnd(eye, player.rotationYaw, player.rotationPitch);
+            WGMapLaserClientBridge.Trace terrain = WGMapLaserClientBridge.traceDetailed(player.worldObj, eye, end, null, true);
+            MovingObjectPosition mop = terrain.known ? terrain.hit : null;
             if (mop != null && mop.typeOfHit != MovingObjectType.MISS) {
-                int range = (int) player.getDistance(mop.hitVec.xCoord, mop.hitVec.yCoord, mop.hitVec.zCoord);
+                int range = (int) eye.distanceTo(mop.hitVec);
                 this.drawDigit(String.format("%4d", new Object[]{Integer.valueOf(range)}), (int) px, (int) py, 13, -15663328);
             } else {
                 this.drawDigit(String.format("----", new Object[0]), (int) px, (int) py, 13, -61424);
@@ -124,7 +121,7 @@ public class MCH_GuiRangeFinder extends MCH_Gui {
         MCH_Config var10001 = MCH_MOD.config;
         String s1 = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyAttack.prmInt)).toString();
         this.drawString(s1, (int) px, (int) py + 0, -1);
-        this.drawString("Zoom      : " + MCH_KeyName.getDescOrName(MCH_Config.KeyZoom.prmInt) + " + Wheel", (int) px, (int) py + 10, -1);
+        this.drawString("Zoom      : Wheel", (int) px, (int) py + 10, -1);
         var10000 = (new StringBuilder()).append("Mode      : ");
         var10001 = MCH_MOD.config;
         s1 = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyFlare.prmInt)).toString();

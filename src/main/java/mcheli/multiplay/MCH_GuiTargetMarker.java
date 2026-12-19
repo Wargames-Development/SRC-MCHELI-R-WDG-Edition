@@ -152,7 +152,7 @@ public class MCH_GuiTargetMarker extends MCH_Gui {
             }
 
             if (spotType == MCH_TargetType.NONE && isSpotedEntity(entity)) {
-                spotType = MCH_Multiplay.canSpotEntity(clientPlayer, clientPlayer.posX, clientPlayer.posY + (double) clientPlayer.getEyeHeight(), clientPlayer.posZ, entity, false);
+                spotType = MCH_Multiplay.rangeFinderType(clientPlayer, entity);
             }
 
             if (MCH_FMURUtil.isSoldier(entity)) {
@@ -198,29 +198,36 @@ public class MCH_GuiTargetMarker extends MCH_Gui {
     }
 
     public static void addMarkEntityInfoPos(MCH_EntityInfo info, double x, double y, double z) {
-        if (!collectingEntityMarkers || !isEnableEntityMarker() || info == null || info.entityId <= 0
-            || info.teamName == null || info.teamName.isEmpty()) {
+        if (!collectingEntityMarkers || !isEnableEntityMarker() || info == null || info.entityId <= 0) {
             return;
         }
         EntityClientPlayerMP clientPlayer = s_minecraft.thePlayer;
         MCH_EntityAircraft ownAircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(clientPlayer);
         Entity localEntity = clientPlayer != null && clientPlayer.worldObj != null
             ? clientPlayer.worldObj.getEntityByID(info.entityId) : null;
-        if (clientPlayer == null || clientPlayer.getTeam() == null
+        if (clientPlayer == null
             || info.entityId == clientPlayer.getEntityId()
             || (ownAircraft != null && info.entityId == ownAircraft.getEntityId())
             || isPlayerMountedInAircraft(localEntity)
-            || !clientPlayer.getTeam().getRegisteredName().equals(info.teamName)
             || markedEntityIds.contains(Integer.valueOf(info.entityId))) {
             return;
         }
 
-        MCH_MarkEntityPos marker = new MCH_MarkEntityPos(MCH_TargetType.SAME_TEAM_PLAYER.ordinal());
+        MCH_TargetType type = snapshotMarkerType(clientPlayer.getTeam() == null ? null : clientPlayer.getTeam().getRegisteredName(),
+                info.teamName, spotedEntity.containsKey(info.entityId));
+        if (type == MCH_TargetType.NONE) return;
+        MCH_MarkEntityPos marker = new MCH_MarkEntityPos(type.ordinal());
         if (!projectMarker(x, y, z, marker, false) || !isFrontProjection(marker)
             || !markedEntityIds.add(Integer.valueOf(info.entityId))) {
             return;
         }
         entityPos.add(marker);
+    }
+
+    static MCH_TargetType snapshotMarkerType(String playerTeam, String targetTeam, boolean spotted) {
+        if (playerTeam != null && !playerTeam.isEmpty() && playerTeam.equals(targetTeam)) return MCH_TargetType.SAME_TEAM_PLAYER;
+        if (!spotted) return MCH_TargetType.NONE;
+        return targetTeam == null || targetTeam.isEmpty() ? MCH_TargetType.NO_TEAM_PLAYER : MCH_TargetType.OTHER_TEAM_PLAYER;
     }
 
     private static boolean projectMarker(double x, double y, double z, MCH_MarkEntityPos marker, boolean nazo) {

@@ -4,6 +4,7 @@ import mcheli.MCH_EntityInfo;
 import mcheli.MCH_ModelManager;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_RenderAircraft;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_RenderPlane;
 import mcheli.tank.MCH_EntityTank;
@@ -337,6 +338,58 @@ public class MCH_FarVehicleDepthLayerLightingTest {
         render.invoke(renderer, info, pose);
         assertNotEquals(nativeTurret[2], turret.values[2], 0.00001F);
         assertNotEquals(nativeBarrel[4], barrel.values[4], 0.00001F);
+    }
+
+    @Test public void distantTomcatsAndLancerSweepBothWingsWithTheirNativeControls() throws Exception {
+        Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        sun.misc.Unsafe allocator = (sun.misc.Unsafe) singleton.get(null);
+        Object renderer = allocator.allocateInstance(MCH_RenderFarVehicle.class);
+        MCP_EntityPlane detached = (MCP_EntityPlane) allocator.allocateInstance(
+                Class.forName("mcheli.lod.MCH_ExternalVehicleRenderer$VisualPlane"));
+        Class<?> poseType = Class.forName(MCH_RenderFarVehicle.class.getName() + "$SmoothedPose");
+        Constructor<?> constructor = poseType.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        Method update = poseType.getDeclaredMethod("update", MCH_EntityInfo.class, long.class, int.class);
+        Method render = MCH_RenderFarVehicle.class.getDeclaredMethod("renderLightweightParts", MCH_AircraftInfo.class, poseType);
+        update.setAccessible(true);
+        render.setAccessible(true);
+        for (String name : new String[]{"f14a", "f14d", "b1b"}) {
+            MCP_PlaneInfo info = new MCP_PlaneInfo(name);
+            boolean bomber = name.equals("b1b");
+            if (bomber) {
+                info.loadItemData("addpartwing", "7.02,4.99,-21.06,0,1,0,45");
+                info.loadItemData("addpartwing", "-7.02,4.99,-21.06,0,-1,0,45");
+            } else {
+                info.loadItemData("addpartwing", "0,1.999,-7.922,1,0,0,40");
+                info.loadItemData("addpartwing", "0,1.647,-7.715,1,0,0,-40");
+                info.loadItemData("addpartthrottle", "-0.3785,2.618,2.350,0,0,0,0,0,0,0.25");
+                info.loadItemData("addpartthrottle", "3.371,2.579,-1.692,0,1,0,45");
+                info.loadItemData("addpartthrottle", "-3.353,2.604,-1.668,0,-1,0,45");
+            }
+            MatrixProbe left = new MatrixProbe(), right = new MatrixProbe();
+            java.util.List parts = bomber ? info.wingList : info.partThrottle;
+            ((MCH_AircraftInfo.DrawnPart) parts.get(bomber ? 0 : 1)).model = left;
+            ((MCH_AircraftInfo.DrawnPart) parts.get(bomber ? 1 : 2)).model = right;
+            Object pose = constructor.newInstance();
+            MCH_EntityInfo contact = new MCH_EntityInfo(1, "world", name, "mcheli.plane.MCP_EntityPlane", 0, 64, 0, 0, 64, 0);
+            for (float sweep : new float[]{1, 0.5F, 0}) {
+                contact.wingRotation = bomber ? 90 * sweep : 0;
+                contact.planeThrottle = bomber ? Float.NaN : sweep;
+                update.invoke(pose, contact, contact.lastUpdateTime, 1);
+                render.invoke(renderer, info, pose);
+                double sine = Math.sin(Math.toRadians(45 * sweep));
+                assertEquals(name, sine, left.values[8], 0.00001);
+                assertEquals(name, -sine, right.values[8], 0.00001);
+                if (!bomber) {
+                    float[] expectedLeft = left.values, expectedRight = right.values;
+                    detached.setCurrentThrottle(sweep);
+                    MCH_RenderAircraft.renderThrottle(detached, info, 0.25F);
+                    assertArrayEquals(expectedLeft, left.values, 0.00001F);
+                    assertArrayEquals(expectedRight, right.values, 0.00001F);
+                }
+            }
+        }
     }
 
     private static class MatrixProbe implements IModelCustom {

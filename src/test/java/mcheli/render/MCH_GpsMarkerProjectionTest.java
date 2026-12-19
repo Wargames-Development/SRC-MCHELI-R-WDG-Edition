@@ -9,6 +9,21 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_GpsMarkerProjectionTest {
+    @Test public void vehicleMouseGainAccountsForNarrowedFovWithoutCountingOpticalZoomTwice() {
+        FloatBuffer projection = FloatBuffer.allocate(16);
+        projection.put(11, -1.0F);
+        for (float zoom : new float[]{1.5F, 2, 6, 12}) {
+            for (float fov : new float[]{70, 45, 35, 7}) {
+                double focalLength = 1.0D / Math.tan(Math.toRadians(fov / 2.0D));
+                projection.put(5, (float) (zoom * focalLength));
+                double expected = focalLength * Math.tan(Math.toRadians(35));
+                assertEquals(expected, MCH_RenderGPSPosition.fovMagnification(projection, 70, zoom), 0.00001D);
+            }
+        }
+        projection.put(11, 0);
+        assertEquals(1, MCH_RenderGPSPosition.fovMagnification(projection, 70, 12), 0);
+    }
+
     @Test public void barrelDirectionIgnoresCameraTranslationAndPreservesTurnSide() {
         FloatBuffer model = FloatBuffer.allocate(16);
         model.put(0, 1.0F);

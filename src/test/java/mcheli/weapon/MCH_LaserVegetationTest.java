@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
+import mcheli.tool.rangefinder.MCH_ItemRangeFinder;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.multiplayer.ChunkProviderClient;
@@ -46,6 +47,8 @@ public class MCH_LaserVegetationTest {
         try (LaunchClassLoader loader = loader(true)) {
             Class<?> type = loader.loadClass("mcheli.weapon.MCH_LaserTargeting");
             type.getDeclaredFields(); type.getDeclaredMethods();
+            loader.loadClass("mcheli.tool.MCH_ToolPacketHandler").getDeclaredMethods();
+            loader.loadClass("mcheli.tool.rangefinder.MCH_ItemRangeFinder").getDeclaredMethods();
         }
     }
 
@@ -123,6 +126,28 @@ public class MCH_LaserVegetationTest {
         WGMapLaserClientBridge.Trace cover = WGMapLaserClientBridge.traceDetailed(world, from, to, entity);
         assertTrue(cover.known); assertNull(cover.hit.entityHit);
         assertEquals(67.0, cover.hit.hitVec.yCoord, 0.000001);
+        rangeFinderCases(world, from);
+    }
+
+    private static void rangeFinderCases(TestWorld world, Vec3 eye) {
+        for (int z = 1; z <= 94; z++) world.chunks.loadChunk(0, z);
+        world.plant = Blocks.tallgrass;
+        Vec3 end = MCH_ItemRangeFinder.laserEnd(eye, 0, 0.3F);
+        assertEquals(1500.0D, eye.distanceTo(end), 0.001D);
+        WGMapLaserClientBridge.Trace hud = WGMapLaserClientBridge.traceDetailed(world, eye, end, null, true);
+        assertTrue(hud.known);
+        assertNotNull(hud.hit);
+        assertTrue(eye.distanceTo(hud.hit.hitVec) > 1000);
+        world.isRemote = false;
+        Vec3 mark = MCH_LaserTargeting.traceServer(world, eye, end, true);
+        assertNotNull(mark);
+        assertEquals(0.0D, mark.distanceTo(hud.hit.hitVec), 0.001D);
+        assertEquals(65.0D, mark.yCoord, 0.001D);
+        Vec3 sky = MCH_ItemRangeFinder.laserEnd(eye, 0, -1);
+        assertSame(sky, MCH_LaserTargeting.traceServer(world, eye, sky, true));
+        world.plant = Blocks.water;
+        assertEquals(67.0D, MCH_LaserTargeting.traceServer(world, eye, end, true).yCoord, 0.001D);
+        assertEquals(65.0D, MCH_LaserTargeting.traceServer(world, eye, end, false).yCoord, 0.001D);
     }
 
     private static final class TestWorld extends World {

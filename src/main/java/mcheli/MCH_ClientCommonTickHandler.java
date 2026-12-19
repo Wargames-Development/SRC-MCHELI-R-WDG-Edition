@@ -28,6 +28,7 @@ import mcheli.multiplay.MCH_GuiTargetMarker;
 import mcheli.multiplay.MCH_MultiplayClient;
 import mcheli.plane.MCP_ClientPlaneTickHandler;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.render.MCH_RenderGPSPosition;
 import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_ClientTankTickHandler;
 import mcheli.tank.MCH_EntityTank;
@@ -35,9 +36,11 @@ import mcheli.tool.MCH_ClientToolTickHandler;
 import mcheli.tool.MCH_GuiWrench;
 import mcheli.tool.MCH_ItemWrench;
 import mcheli.tool.rangefinder.MCH_GuiRangeFinder;
+import mcheli.tool.rangefinder.MCH_ItemRangeFinder;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.vehicle.MCH_ClientVehicleTickHandler;
 import mcheli.vehicle.MCH_EntityVehicle;
+import mcheli.weapon.MCH_EntityTvMissile;
 import mcheli.weapon.MCH_GPSPosition;
 import mcheli.weapon.MCH_LaserStateStore;
 import mcheli.weapon.MCH_RenderLaser;
@@ -463,6 +466,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         Minecraft minecraft = Minecraft.getMinecraft();
         MCH_ClientTickHandlerBase.initRotLimit();
         MCH_VehicleControls.updateMount(mc);
+        updateTvCameraLink();
         MCH_VehicleControls.suppressVanilla(mc);
         MCH_Key[] player = this.Keys;
         int inOtherGui = player.length;
@@ -932,13 +936,24 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         ownsRenderMouse = true;
     }
 
-    private void applyZoomMouseSensitivity() {
+    private void applyZoomMouseSensitivity(MCH_EntityAircraft aircraft) {
         if (this.mc.gameSettings.thirdPersonView != 0 || this.mc.currentScreen != null
-                || !this.mc.inGameHasFocus || !Display.isActive()
-                || !(this.mc.renderViewEntity instanceof MCH_ViewEntityDummy)) {
+                || !this.mc.inGameHasFocus || !Display.isActive()) {
             return;
         }
-        float zoom = ((MCH_ViewEntityDummy) this.mc.renderViewEntity).getCameraZoom();
+        float zoom;
+        if (aircraft != null) {
+            // Seats can use either the player or the dummy camera. Both use the vehicle optic.
+            zoom = aircraft.camera.getCameraZoom();
+            if (zoom <= 1.0F || aircraft.isMissileCameraMode(this.mc.thePlayer)) return;
+            zoom *= MCH_RenderGPSPosition.vehicleFovMagnification(aircraft);
+        } else if (MCH_ItemRangeFinder.isUsingScope(this.mc.thePlayer)) {
+            zoom = MCH_ItemRangeFinder.zoom;
+        } else if (this.mc.renderViewEntity instanceof MCH_ViewEntityDummy) {
+            zoom = ((MCH_ViewEntityDummy) this.mc.renderViewEntity).getCameraZoom();
+        } else {
+            return;
+        }
         float sensitivity = this.mc.gameSettings.mouseSensitivity;
         float adjusted = MCH_RenderMouseHelper.getZoomSensitivity(sensitivity, zoom);
         if (adjusted != sensitivity) {
@@ -1019,11 +1034,13 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             return;
         }
 
+        updateTvCameraLink();
+        MCH_VehicleControls.updateOptics(this.mc);
         if (!W_McClient.isGamePaused()) {
-            this.applyZoomMouseSensitivity();
             EntityClientPlayerMP var17 = super.mc.thePlayer;
             if (var17 != null) {
                 MCH_EntityAircraft controlledAircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(var17);
+                this.applyZoomMouseSensitivity(controlledAircraft);
                 if (controlledAircraft != null && !controlledAircraft.isDead
                     && controlledAircraft.worldObj == super.mc.theWorld) {
                     captureRiderRenderPositions(controlledAircraft);
@@ -1320,7 +1337,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
         // Older FMUR clients install their MCHeli camera at client tick END.
         // Select the chase camera after tick handlers finish and before vanilla picks and draws the world.
-        MCH_VehicleControls.updateOptics(this.mc);
         updateThirdPersonCamera(this.mc, partialTicks);
         if (camera instanceof MCH_3rdCamera) {
             ((MCH_3rdCamera) camera).beginRenderFrame();
@@ -1328,31 +1344,51 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         beginTvView(partialTicks);
     }
 
+    private void updateTvCameraLink() {
+        MCH_EntityAircraft aircraft = MCH_VehicleControls.occupied(mc);
+        if (aircraft != null) aircraft.updateTvCameraLink(mc.thePlayer);
+    }
+
     private void beginTvView(float partialTicks) {
         EntityPlayer operator = mc.thePlayer;
         if (mc.gameSettings.thirdPersonView != 0 || operator == null) return;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(operator);
         if (aircraft == null || !aircraft.isMissileCameraMode(operator)) return;
-        mcheli.weapon.MCH_EntityTvMissile missile = aircraft.getTVMissile();
+        MCH_EntityTvMissile missile = aircraft.getTVMissile();
         if (missile == null) return;
         tvView = MCH_ViewEntityDummy.getInstance(operator.worldObj);
         if (tvView == null) return;
         beforeTvView = mc.renderViewEntity;
         beforeTvPosition = Vec3.createVectorHelper(tvView.posX, tvView.posY, tvView.posZ);
         beforeTvRoll = W_Reflection.getPrevCameraRoll();
-        float heading = MCH_Lib.smoothRot(missile.rotationYaw, missile.prevRotationYaw, partialTicks);
-        float elevation = MCH_Lib.smooth(missile.rotationPitch, missile.prevRotationPitch, partialTicks);
+        MCH_EntityInfo snapshot = aircraft.getTvCameraSnapshot();
+        double x, y, z;
+        float heading, elevation;
+        if (snapshot == null) {
+            x = missile.lastTickPosX + (missile.posX - missile.lastTickPosX) * partialTicks;
+            y = missile.lastTickPosY + (missile.posY - missile.lastTickPosY) * partialTicks;
+            z = missile.lastTickPosZ + (missile.posZ - missile.lastTickPosZ) * partialTicks;
+            heading = MCH_Lib.smoothRot(missile.rotationYaw, missile.prevRotationYaw, partialTicks);
+            elevation = MCH_Lib.smooth(missile.rotationPitch, missile.prevRotationPitch, partialTicks);
+        } else {
+            double ticks = MCH_EntityTvMissile.cameraSnapshotTicks(snapshot, System.currentTimeMillis());
+            x = snapshot.lastTickPosX + (snapshot.posX - snapshot.lastTickPosX) * ticks;
+            y = snapshot.lastTickPosY + (snapshot.posY - snapshot.lastTickPosY) * ticks;
+            z = snapshot.lastTickPosZ + (snapshot.posZ - snapshot.lastTickPosZ) * ticks;
+            heading = snapshot.rotationYaw;
+            elevation = snapshot.rotationPitch;
+        }
         tvView.rotationYaw = tvView.prevRotationYaw = heading
             + MathHelper.clamp_float(MathHelper.wrapAngleTo180_float(operator.rotationYaw - heading), -35.0F, 35.0F);
-        tvView.rotationPitch = tvView.prevRotationPitch = mcheli.weapon.MCH_EntityTvMissile.clampManualPitch(
+        tvView.rotationPitch = tvView.prevRotationPitch = MCH_EntityTvMissile.clampManualPitch(
             elevation + MathHelper.clamp_float(operator.rotationPitch - elevation, -35.0F, 35.0F));
         // Advance the camera along the missile body, independently of the operator's look angle.
         Vec3 nose = MCH_Lib._Rot2Vec3(heading, elevation, 0.0F);
         double noseOffset = 1.25D;
         MCH_ViewEntityDummy.setCameraPosition(
-            missile.lastTickPosX + (missile.posX - missile.lastTickPosX) * partialTicks + nose.xCoord * noseOffset,
-            missile.lastTickPosY + (missile.posY - missile.lastTickPosY) * partialTicks + nose.yCoord * noseOffset - (1.62F - tvView.yOffset),
-            missile.lastTickPosZ + (missile.posZ - missile.lastTickPosZ) * partialTicks + nose.zCoord * noseOffset);
+            x + nose.xCoord * noseOffset,
+            y + nose.yCoord * noseOffset - (1.62F - tvView.yOffset),
+            z + nose.zCoord * noseOffset);
         mc.renderViewEntity = tvView;
         W_Reflection.setCameraRoll(0.0F);
     }

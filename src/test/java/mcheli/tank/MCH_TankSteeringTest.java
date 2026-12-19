@@ -185,6 +185,22 @@ public class MCH_TankSteeringTest {
         return weapon;
     }
 
+    @Test public void turretPreservesFineZoomedAimOnBothAxes() throws Exception {
+        TestTank tank = tank(false);
+        EntityPlayerMP driver = allocate(EntityPlayerMP.class);
+        tank.riddenByEntity = driver;
+        MCH_WeaponSet weapon = installTurret(tank);
+        for (float angle : new float[]{-0.002F, -0.001F, 0, 0.001F, 0.002F}) {
+            driver.rotationYaw = angle;
+            driver.rotationPitch = angle;
+            tank.lastRiderYaw = MCH_WeaponSet.groundTurretTargetYaw(tank, driver);
+            weapon.updateGroundTurretAim(tank, tank.info.getWeaponById(0), driver);
+            Vec3 direction = weapon.getTurretDirection(tank, weapon.getCurrentWeapon(), 1.0F);
+            assertEquals(angle, Math.toDegrees(Math.atan2(-direction.xCoord, direction.zCoord)), 0.000001D);
+            assertEquals(angle, Math.toDegrees(Math.asin(-direction.yCoord)), 0.000001D);
+        }
+    }
+
     @Test public void barrelElevationSlewsAndStopsAtTheMountLimit() throws Exception {
         TestTank tank = tank(false);
         EntityPlayerMP driver = allocate(EntityPlayerMP.class);

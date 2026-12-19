@@ -49,6 +49,8 @@ public class MCH_RenderGPSPosition {
     private final FloatBuffer worldProjection = BufferUtils.createFloatBuffer(16);
     private WeakReference<World> projectionWorld = new WeakReference<>(null);
     private boolean projectionReady;
+    private int opticVehicleId;
+    private float opticFovScale;
     private double originX,originY,originZ;
     private final double[] eyeOffset=new double[3];
     private static EntityPlayer aimOwner;
@@ -79,6 +81,21 @@ public class MCH_RenderGPSPosition {
             : MCH_MarkerProjection.screenDirection(frame.worldModelView, frame.worldProjection, direction);
     }
 
+    public static float vehicleFovMagnification(MCH_EntityAircraft aircraft) {
+        MCH_RenderGPSPosition frame = activeProjection;
+        return frame != null && frame.projectionWorld.get() == aircraft.worldObj
+            && frame.opticVehicleId == aircraft.getEntityId() && frame.opticFovScale > 0
+            ? frame.opticFovScale : 1.0F;
+    }
+
+    static float fovMagnification(FloatBuffer projection, float baseFov, float opticalZoom) {
+        // Forge narrows the dummy camera FOV over several ticks. Remove the separate GL zoom
+        // from the last world projection so input can use this frame's optical zoom exactly once.
+        double scale = Math.abs(projection.get(5) / projection.get(11))
+            * Math.tan(Math.toRadians(baseFov * 0.5D)) / opticalZoom;
+        return Double.isFinite(scale) && scale > 1.0D ? (float) scale : 1.0F;
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (MCH_FMURThermal.isHeatPass() || MCH_FMURThermal.isParticlePass()) return;
@@ -97,6 +114,12 @@ public class MCH_RenderGPSPosition {
         activeProjection = this;
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
+        this.opticFovScale = 1.0F;
+        if (aircraft != null && mc.gameSettings.thirdPersonView == 0 && aircraft.camera.getCameraZoom() > 1.0F
+                && mc.renderViewEntity instanceof mcheli.MCH_ViewEntityDummy) {
+            this.opticVehicleId = aircraft.getEntityId();
+            this.opticFovScale = fovMagnification(worldProjection, mc.gameSettings.fovSetting, aircraft.camera.getCameraZoom());
+        }
         if (aircraft != null && mc.gameSettings.thirdPersonView == 0
             && !(mc.renderViewEntity instanceof mcheli.MCH_3rdCamera)
             && (aircraft.getIsGunnerMode(player) || aircraft.canCreateGpsWaypoint(player))) {

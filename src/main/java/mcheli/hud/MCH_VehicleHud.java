@@ -220,7 +220,10 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                     GL11.glEnable(GL11.GL_BLEND);
                     GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                     mesh.startDrawingQuads();
-                    drawReticle(centerX, centerY, WeaponHudProfile.AUTO, null, false, false, thirdPerson);
+                    float cx = (float) viewport.width * 0.5F;
+                    float cy = (float) viewport.height * 0.5F;
+                    quad(cx - 1, cy - 1, cx + 1, cy + 1, 0xcc101010);
+                    quad(cx - 0.65F, cy - 0.65F, cx + 0.65F, cy + 0.65F, GREEN);
                     mesh.draw();
                 }
                 return;

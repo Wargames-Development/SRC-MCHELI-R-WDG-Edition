@@ -97,7 +97,9 @@ final class MCH_GunnerBlockLock {
         if (point == null) {
             // Manual helicopter aim is already sampled per render frame. Trace from the
             // current optic when the mouse stops so aircraft motion can't shift the lock.
-            Vec3 direction = view.getLook(helicopter ? 1.0F : partialTicks);
+            Vec3 direction = helicopter ? MCH_Math.aimDirection(view.rotationYaw, view.rotationPitch)
+                : MCH_Math.aimDirection(MCH_Lib.smooth(view.rotationYaw, view.prevRotationYaw, partialTicks),
+                    MCH_Lib.smooth(view.rotationPitch, view.prevRotationPitch, partialTicks));
             AimRay aim = helicopter && mouseMoving ? null : aimToTrace(eye, direction, mouseMoving);
 
             if (aim != null) acquire(world, aim);

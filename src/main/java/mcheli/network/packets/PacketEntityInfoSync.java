@@ -29,6 +29,7 @@ public class PacketEntityInfoSync extends PacketBase {
     private static final int LANDING_GEAR_EXTENSION_MAGIC = 0x47454152; // "GEAR"
     private static final int TANK_AIM_EXTENSION_MAGIC = 0x41494D31; // "AIM1"
     private static final int WING_EXTENSION_MAGIC = 0x574E4731; // "WNG1"
+    private static final int THROTTLE_EXTENSION_MAGIC = 0x54485231; // "THR1"
     private static final int CARGO_CANOPY_EXTENSION_MAGIC = 0x434E5031; // "CNP1"
     private static final int WEAPON_AIM_BYTES = 4 * Float.BYTES;
 
@@ -115,6 +116,7 @@ public class PacketEntityInfoSync extends PacketBase {
         writeTankAimExtension(buf);
         writePartExtension(buf, CARGO_CANOPY_EXTENSION_MAGIC);
         writePartExtension(buf, WING_EXTENSION_MAGIC);
+        writePartExtension(buf, THROTTLE_EXTENSION_MAGIC);
     }
 
     @Override
@@ -154,6 +156,7 @@ public class PacketEntityInfoSync extends PacketBase {
         readTankAimExtension(buf);
         readPartExtension(buf, CARGO_CANOPY_EXTENSION_MAGIC);
         readPartExtension(buf, WING_EXTENSION_MAGIC);
+        readPartExtension(buf, THROTTLE_EXTENSION_MAGIC);
     }
 
     private void writePartExtension(ByteBuf buf, int magic) {
@@ -161,7 +164,8 @@ public class PacketEntityInfoSync extends PacketBase {
         int records = 0;
         for (int i = 0; i < entities.size(); ++i) {
             MCH_EntityInfo info = entities.get(i);
-            float value = magic == WING_EXTENSION_MAGIC ? info.wingRotation : info.cargoCanopyOffset;
+            float value = magic == WING_EXTENSION_MAGIC ? info.wingRotation
+                    : magic == THROTTLE_EXTENSION_MAGIC ? info.planeThrottle : info.cargoCanopyOffset;
             if (!validPartValue(magic, value)) continue;
             if (countIndex < 0) {
                 buf.writeInt(magic);
@@ -187,11 +191,13 @@ public class PacketEntityInfoSync extends PacketBase {
             previousIndex = index;
             if (!validPartValue(magic, value)) continue;
             if (magic == WING_EXTENSION_MAGIC) entities.get(index).wingRotation = value;
+            else if (magic == THROTTLE_EXTENSION_MAGIC) entities.get(index).planeThrottle = value;
             else entities.get(index).cargoCanopyOffset = value;
         }
     }
 
     private static boolean validPartValue(int magic, float value) {
+        if (magic == THROTTLE_EXTENSION_MAGIC) return value >= 0 && value <= 1;
         return magic == WING_EXTENSION_MAGIC ? value >= 0 && value <= 90 : Math.abs(value) <= 16;
     }
 

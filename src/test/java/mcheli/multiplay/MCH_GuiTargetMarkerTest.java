@@ -14,6 +14,14 @@ import java.util.HashSet;
 import static org.junit.Assert.*;
 
 public class MCH_GuiTargetMarkerTest {
+    @Test public void distantVehiclesRequireAnActiveSpotOrMatchingTeam() {
+        assertEquals(MCH_TargetType.NONE, MCH_GuiTargetMarker.snapshotMarkerType(null, null, false));
+        assertEquals(MCH_TargetType.NONE, MCH_GuiTargetMarker.snapshotMarkerType("red", "blue", false));
+        assertEquals(MCH_TargetType.SAME_TEAM_PLAYER, MCH_GuiTargetMarker.snapshotMarkerType("red", "red", false));
+        assertEquals(MCH_TargetType.NO_TEAM_PLAYER, MCH_GuiTargetMarker.snapshotMarkerType(null, null, true));
+        assertEquals(MCH_TargetType.OTHER_TEAM_PLAYER, MCH_GuiTargetMarker.snapshotMarkerType("red", "blue", true));
+    }
+
     @After
     public void clearMarkers() {
         MCH_GuiTargetMarker.clearMarkEntityPos();

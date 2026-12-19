@@ -954,13 +954,18 @@ public class MCH_RenderFarVehicle {
     }
 
     static float snapshotWingRotation(MCH_EntityInfo contact, MCH_EntityInfo previous, float fallback, long now) {
-        float end = contact.wingRotation;
-        if (!(end >= 0 && end <= 90)) return fallback;
-        if (previous == null || !(previous.wingRotation >= 0 && previous.wingRotation <= 90)) return end;
+        return snapshotPart(contact, previous, previous == null ? Float.NaN : previous.wingRotation,
+                contact.wingRotation, 90, fallback, now);
+    }
+
+    private static float snapshotPart(MCH_EntityInfo contact, MCH_EntityInfo previous,
+            float start, float end, float maximum, float fallback, long now) {
+        if (!(end >= 0 && end <= maximum)) return fallback;
+        if (previous == null || !(start >= 0 && start <= maximum)) return end;
         long interval = contact.lastUpdateTime - previous.lastUpdateTime;
         if (interval <= 0 || interval > 250L) return end;
         float blend = clamp((float)(now - contact.lastUpdateTime) / interval, 0.0F, 1.0F);
-        return previous.wingRotation + (end - previous.wingRotation) * blend;
+        return start + (end - start) * blend;
     }
 
     static float snapshotLandingGearRotation(MCH_EntityInfo contact, float previous) {
@@ -976,7 +981,7 @@ public class MCH_RenderFarVehicle {
         this.renderRestingParts(info, info.partTurretWeaponBay);
         this.renderRestingParts(info, info.canopyList);
         MCH_RenderAircraft.renderLandingGear(info, pose.landingGearRotation, pose.landingGearRotation, 0.0F);
-        this.renderRestingParts(info, info.partThrottle);
+        MCH_RenderAircraft.renderThrottle(info, pose.planeThrottle);
         this.renderRestingParts(info, info.partRotPart);
         this.renderRestingParts(info, info.partTurretRotPart);
         this.renderRestingParts(info, info.partTrackRoller);
@@ -1348,6 +1353,7 @@ public class MCH_RenderFarVehicle {
         private float[] savedTankAim = new float[0];
         private float landingGearRotation;
         private float wingRotation;
+        private float planeThrottle;
         private ResourceLocation texture;
         private String textureName;
         private String entityClassName;
@@ -1390,6 +1396,7 @@ public class MCH_RenderFarVehicle {
                 this.lightmapBrightness = -1;
                 this.landingGearRotation = 0.0F;
                 this.wingRotation = 0.0F;
+                this.planeThrottle = 0.0F;
                 this.clearTerrainOcclusion();
                 this.initialized = false;
             }
@@ -1412,6 +1419,7 @@ public class MCH_RenderFarVehicle {
                 this.initialized = false;
                 this.landingGearRotation = 0.0F;
                 this.wingRotation = 0.0F;
+                this.planeThrottle = 0.0F;
                 this.clearTerrainOcclusion();
             }
             this.aircraftUuid = aircraft.getUniqueID();
@@ -1419,6 +1427,8 @@ public class MCH_RenderFarVehicle {
                 MCP_EntityPlane plane = (MCP_EntityPlane) aircraft;
                 float start = plane.getPrevWingRotation();
                 this.wingRotation = start + (plane.getWingRotation() - start) * partialTicks;
+                this.planeThrottle = MCH_Lib.smooth((float) plane.getCurrentThrottle(),
+                        (float) plane.getPrevCurrentThrottle(), partialTicks);
             }
             this.landingGearRotation = aircraft.getPrevLandingGearRotation()
                 + (aircraft.getLandingGearRotation() - aircraft.getPrevLandingGearRotation()) * partialTicks;
@@ -1486,6 +1496,9 @@ public class MCH_RenderFarVehicle {
             this.ensureIdentity(contact.entityClassName, contact.entityName);
             this.landingGearRotation = snapshotLandingGearRotation(contact, this.landingGearRotation);
             this.wingRotation = snapshotWingRotation(contact, this.previousContact, this.wingRotation, now);
+            this.planeThrottle = snapshotPart(contact, this.previousContact,
+                    this.previousContact == null ? Float.NaN : this.previousContact.planeThrottle,
+                    contact.planeThrottle, 1, this.planeThrottle, now);
             double ageTicks = Math.max(0.0D, Math.min(2.0D, (now - contact.lastUpdateTime) / 50.0D));
             double targetX = contact.posX + (contact.posX - contact.lastTickPosX) * ageTicks;
             double targetY = contact.posY + (contact.posY - contact.lastTickPosY) * ageTicks;
@@ -1597,6 +1610,7 @@ public class MCH_RenderFarVehicle {
                 this.lightmapBrightness = -1;
                 this.landingGearRotation = 0.0F;
                 this.wingRotation = 0.0F;
+                this.planeThrottle = 0.0F;
                 this.clearTerrainOcclusion();
                 this.initialized = false;
             }

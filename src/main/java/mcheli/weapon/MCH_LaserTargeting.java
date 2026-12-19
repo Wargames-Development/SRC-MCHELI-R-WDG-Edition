@@ -59,16 +59,7 @@ public final class MCH_LaserTargeting {
         double extend = Math.min(MAX_RANGE, distance + 0.1D) / distance;
         Vec3 end = start.addVector((target.xCoord - start.xCoord) * extend,
                 (target.yCoord - start.yCoord) * extend, (target.zCoord - start.zCoord) * extend);
-        Vec3 hit = trace(new Terrain() {
-            public boolean loaded(int bx, int bz) { return world.getChunkProvider().chunkExists(bx >> 4, bz >> 4); }
-            public Vec3 blockHit(int bx, int by, int bz, Vec3 from, Vec3 to) {
-                return nativeBlockHit(world, bx, by, bz, from, to);
-            }
-            public Vec3 missingHit(Vec3 from, Vec3 to) {
-                if(mcheli.integration.dh.DhLaserTerrainBridge.isPresent()) return mcheli.integration.dh.DhLaserTerrainBridge.trace(world,from,to);
-                return Loader.isModLoaded("wgmap") ? WGMapLaserServerBridge.trace(world, from, to) : null;
-            }
-        }, start, end);
+        Vec3 hit = traceServer(world, start, end, false);
         if (hit == null || hit != end) return hit;
         if (vehicleTarget != null) return vehicleTarget; // Authoritative current pose, after actual LOS validation.
         if (info.lockEntity) {
@@ -128,6 +119,21 @@ public final class MCH_LaserTargeting {
         return Double.isFinite(distanceSq) && distanceSq > 0.0001D && distanceSq <= MAX_RANGE * MAX_RANGE
                 && Double.isFinite(dot) && dot > 0
                 && (dot >= Math.sqrt(distanceSq) * AIM_COS || distanceSq - dot * dot <= 64.0D);
+    }
+
+    /** Server tick only. The exact end object means clear, null means unknown terrain. */
+    public static Vec3 traceServer(World world, Vec3 start, Vec3 end, boolean stopOnLiquid) {
+        if (world == null || world.isRemote) return null;
+        return trace(new Terrain() {
+            public boolean loaded(int bx, int bz) { return world.getChunkProvider().chunkExists(bx >> 4, bz >> 4); }
+            public Vec3 blockHit(int bx, int by, int bz, Vec3 from, Vec3 to) {
+                return nativeBlockHit(world, bx, by, bz, from, to, stopOnLiquid);
+            }
+            public Vec3 missingHit(Vec3 from, Vec3 to) {
+                if(mcheli.integration.dh.DhLaserTerrainBridge.isPresent()) return mcheli.integration.dh.DhLaserTerrainBridge.trace(world,from,to);
+                return Loader.isModLoaded("wgmap") ? WGMapLaserServerBridge.trace(world, from, to) : null;
+            }
+        }, start, end);
     }
 
     /** Voxel traversal is bounded; unloaded spans are queried once per chunk without loading it. */
@@ -193,8 +199,12 @@ public final class MCH_LaserTargeting {
 
     /** Caller must have established that this chunk is already loaded on the owning thread. */
     public static Vec3 nativeBlockHit(World world, int x, int y, int z, Vec3 from, Vec3 to) {
+        return nativeBlockHit(world, x, y, z, from, to, false);
+    }
+
+    public static Vec3 nativeBlockHit(World world, int x, int y, int z, Vec3 from, Vec3 to, boolean stopOnLiquid) {
         Block block = world.getBlock(x, y, z);
-        if (ignoresPlant(block) || !block.canCollideCheck(world.getBlockMetadata(x, y, z), false)) return null;
+        if (ignoresPlant(block) || !block.canCollideCheck(world.getBlockMetadata(x, y, z), stopOnLiquid)) return null;
         MovingObjectPosition result = block.collisionRayTrace(world, x, y, z, from, to);
         return result == null ? null : result.hitVec;
     }

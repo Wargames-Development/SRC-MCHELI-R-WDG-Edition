@@ -523,7 +523,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             return;
         }
         MCH_EntityTvMissile missile = ac.getTVMissile();
-        if (missile == null || !missile.isTVMissile || missile.isDead
+        if (missile == null || !missile.isTVMissile
             || !W_Entity.isEqual(missile.shootingEntity, player)) {
             return;
         }

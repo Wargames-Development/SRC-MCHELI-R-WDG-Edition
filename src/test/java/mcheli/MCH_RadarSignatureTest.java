@@ -4,9 +4,11 @@ import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.render.MCH_RenderRWR;
+import mcheli.weapon.MCH_EntityTvMissile;
 import mcheli.weapon.MCH_WeaponAAMissile;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponParam;
+import net.minecraft.client.multiplayer.ChunkProviderClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
@@ -79,6 +81,55 @@ public class MCH_RadarSignatureTest {
         fixture.bothServerReportsDropOnTurnAndRequireFreshAcquisition();
         fixture.handheldIrFollowsAircraftAcrossTrackingBoundary();
         fixture.advancedAaSeesFlyingBombers();
+        fixture.manualTvFollowsServerBeyondTrackingUntilChunkEdgeOrImpact();
+    }
+
+    private void manualTvFollowsServerBeyondTrackingUntilChunkEdgeOrImpact() {
+        MCH_EntityInfoClientTracker.resetTracker();
+        world.isRemote = true;
+        world.chunks = new ChunkProviderClient(world);
+        world.chunks.loadChunk(0, 3);
+        world.chunks.loadChunk(0, 6);
+        MCH_EntityTvMissile missile = new MCH_EntityTvMissile(world);
+        missile.setEntityId(42);
+        missile.setInfo("tow", new MCH_WeaponInfo("tow"));
+        missile.shootingEntity = pilot;
+        missile.shootingAircraft = emitter;
+        missile.setTVMissile(true);
+        emitter.setTVMissile(missile);
+        missile.posZ = 60;
+        world.loadedEntityList.add(missile);
+        emitter.updateTvCameraLink(pilot);
+        assertSame(missile, emitter.getTVMissile());
+        assertNull(emitter.getTvCameraSnapshot());
+
+        world.loadedEntityList.remove(missile);
+        missile.isDead = true;
+        MCH_EntityInfo snapshot = new MCH_EntityInfo(42, "world", "tow", missile.getClass().getName(),
+            0, 70, 102, 0, 70, 99);
+        MCH_EntityInfoClientTracker.updateEntities(Collections.singletonList(snapshot), 2);
+        emitter.updateTvCameraLink(pilot);
+        assertSame(missile, emitter.getTVMissile());
+        assertTrue(missile.isDead);
+        assertSame(snapshot, emitter.getTvCameraSnapshot());
+        long time = snapshot.lastUpdateTime;
+        assertFalse(MCH_EntityTvMissile.matchesCameraSnapshot(snapshot, true, 42, "tow", time + 501));
+        assertFalse(MCH_EntityTvMissile.matchesCameraSnapshot(snapshot, true, 43, "tow", time));
+        assertFalse(MCH_EntityTvMissile.matchesCameraSnapshot(snapshot, true, 42, "other", time));
+        assertEquals(0.5, MCH_EntityTvMissile.cameraSnapshotTicks(snapshot, time + 25), 0.0);
+        assertEquals(2.0, MCH_EntityTvMissile.cameraSnapshotTicks(snapshot, time + 250), 0.0);
+
+        MCH_EntityInfoClientTracker.updateEntities(Collections.<MCH_EntityInfo>emptyList(), 4);
+        emitter.updateTvCameraLink(pilot);
+        assertNull(emitter.getTVMissile());
+        assertNull(emitter.getTvCameraSnapshot());
+
+        emitter.setTVMissile(missile);
+        snapshot.posZ = 112;
+        MCH_EntityInfoClientTracker.updateEntities(Collections.singletonList(snapshot), 6);
+        emitter.updateTvCameraLink(pilot);
+        assertNull(emitter.getTVMissile());
+        assertNull(emitter.getTvCameraSnapshot());
     }
 
     private void advancedAaSeesFlyingBombers() {
@@ -353,6 +404,8 @@ public class MCH_RadarSignatureTest {
     }
 
     private static class TestWorld extends World {
+        ChunkProviderClient chunks;
+        @Override public IChunkProvider getChunkProvider() { return chunks; }
         long time;
         Entity localTarget;
         boolean blocked;

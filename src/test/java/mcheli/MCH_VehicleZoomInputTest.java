@@ -1,5 +1,6 @@
 package mcheli;
 
+import mcheli.tool.rangefinder.MCH_ItemRangeFinder;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -7,6 +8,16 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_VehicleZoomInputTest {
+    @Test public void rangeFinderMagnificationMatchesTheDisplayedZoom() {
+        for (float fov : new float[]{45, 70, 100}) {
+            for (float zoom : new float[]{1.2F, 2, 5, 10}) {
+                float multiplier = MCH_ItemRangeFinder.scopeFov(fov, 1, zoom);
+                double half = Math.toRadians(fov) / 2;
+                assertEquals(zoom, Math.tan(half) / Math.tan(half * multiplier), 0.00001D);
+            }
+        }
+    }
+
     @Test
     public void onlyStandaloneHeavyGunsLimitZoomToTwo() {
         MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();

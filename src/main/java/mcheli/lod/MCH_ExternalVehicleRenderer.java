@@ -288,6 +288,8 @@ public final class MCH_ExternalVehicleRenderer {
     }
     private static final class VisualPlane extends MCP_EntityPlane implements Detached {
         private final Context context;VisualPlane(World world,Context context) { super(world);this.context=context; }
+        // Detached planes never tick. Their throttle is already interpolated by the visual track.
+        @Override public double getPrevCurrentThrottle() { return getCurrentThrottle(); }
         public boolean isWeaponNotCooldown(MCH_WeaponSet weapon,int index) { return context.cooldown(weapon,index); }
     }
     private static final class VisualTank extends MCH_EntityTank implements Detached {

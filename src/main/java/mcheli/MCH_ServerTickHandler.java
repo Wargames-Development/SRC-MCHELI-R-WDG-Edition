@@ -27,6 +27,7 @@ public class MCH_ServerTickHandler {
         }
         if (event.phase == Phase.END) {
             mcheli.network.packets.PacketLaserStateSync.drainServerIntents();
+            mcheli.tool.MCH_ToolPacketHandler.drainRangeFinderRequests();
             PacketUseWeapon.drainWaypointShots();
             MCH_TerrainExplosion.tick();
             MCH_StructureDebugLogger.onServerTick();

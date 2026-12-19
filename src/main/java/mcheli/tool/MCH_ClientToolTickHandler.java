@@ -32,7 +32,6 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
         if (!MCH_ItemRangeFinder.continueUsingItem) return;
         float zoom = (float) (MCH_ItemRangeFinder.zoom * Math.pow(1.1D, steps));
         MCH_ItemRangeFinder.zoom = Math.max(1.2F, Math.min(10.0F, zoom));
-        W_Reflection.setCameraZoom(MCH_ItemRangeFinder.zoom);
         W_McClient.MOD_playSoundFX("zoom", 0.05F, steps > 0 ? 1.0F : 0.9F);
     }
 
@@ -54,33 +53,20 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
             --MCH_ItemRangeFinder.rangeFinderUseCooldown;
         }
 
-        ItemStack itemStack = null;
-        if (player != null) {
-            itemStack = super.mc.thePlayer.getCurrentEquippedItem();
-            if (itemStack != null && itemStack.getItem() instanceof MCH_ItemRangeFinder) {
-                boolean usingItem = player.getItemInUseDuration() > 8 && MCH_ItemRangeFinder.canUse(player);
-                if (!MCH_ItemRangeFinder.continueUsingItem && usingItem) {
-                    MCH_ItemRangeFinder.onStartUseItem();
-                }
-
-                if (usingItem) {
-                    if (this.KeyUseItem.isKeyDown()) {
-                        ((MCH_ItemRangeFinder) itemStack.getItem()).spotEntity(player, itemStack);
-                    }
-
-                    if (this.KeySwitchMode.isKeyDown()) {
-                        W_McClient.MOD_playSoundFX("lockon", 1.0F, 0.9F);
-                        MCH_ItemRangeFinder.mode = (MCH_ItemRangeFinder.mode + 1) % 3;
-                        if (super.mc.isSingleplayer() && MCH_ItemRangeFinder.mode == 0) {
-                            MCH_ItemRangeFinder.mode = 1;
-                        }
-                    }
-                }
-            }
+        if (!MCH_ItemRangeFinder.isUsingScope(player)) {
+            if (MCH_ItemRangeFinder.continueUsingItem) MCH_ItemRangeFinder.onStopUseItem();
+            return;
         }
+        if (!MCH_ItemRangeFinder.continueUsingItem) MCH_ItemRangeFinder.onStartUseItem();
+        if (inGUI) return;
 
-        if (MCH_ItemRangeFinder.continueUsingItem && (itemStack == null || !(itemStack.getItem() instanceof MCH_ItemRangeFinder))) {
-            MCH_ItemRangeFinder.onStopUseItem();
+        if (this.KeyUseItem.isKeyDown()) {
+            ItemStack stack = player.getCurrentEquippedItem();
+            ((MCH_ItemRangeFinder) stack.getItem()).spotEntity(player, stack);
+        }
+        if (this.KeySwitchMode.isKeyDown()) {
+            W_McClient.MOD_playSoundFX("lockon", 1.0F, 0.9F);
+            MCH_ItemRangeFinder.mode = (MCH_ItemRangeFinder.mode + 1) % 3;
         }
 
     }

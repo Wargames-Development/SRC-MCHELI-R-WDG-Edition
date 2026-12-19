@@ -56,6 +56,7 @@ import net.minecraft.util.*;
 import net.minecraft.world.Explosion;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.MinecraftForge;
 
 import java.util.*;
@@ -241,6 +242,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private int cameraId;
     private boolean isHoveringMode = false;
     private MCH_EntityTvMissile TVmissile;
+    private MCH_EntityInfo tvCameraSnapshot;
     private int despawnCount;
     private MCH_EntityUavStation uavStation;
     private int modeSwitchCooldown;
@@ -5906,11 +5908,52 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public MCH_EntityTvMissile getTVMissile() {
-        return this.TVmissile != null && !this.TVmissile.isDead ? this.TVmissile : null;
+        if (this.TVmissile == null || this.TVmissile.isDead && this.tvCameraSnapshot == null) return null;
+        return this.TVmissile;
     }
 
     public void setTVMissile(MCH_EntityTvMissile entity) {
         this.TVmissile = entity;
+        this.tvCameraSnapshot = null;
+    }
+
+    @SideOnly(Side.CLIENT)
+    public MCH_EntityInfo getTvCameraSnapshot() {
+        return this.tvCameraSnapshot;
+    }
+
+    @SideOnly(Side.CLIENT)
+    public void updateTvCameraLink(EntityPlayer operator) {
+        MCH_EntityTvMissile missile = this.TVmissile;
+        if (missile == null || !worldObj.isRemote || missile.shootingEntity != operator || !missile.isPlayerControlledTv()) return;
+
+        // Forge can drop the client entity while the server still simulates it in a visible chunk.
+        // Keep the launch object only for the confirmed operator and missile ID.
+        MCH_EntityInfo snapshot = null;
+        if (missile.isDead || worldObj.getEntityByID(missile.getEntityId()) != missile) {
+            int id = missile.getEntityId();
+            snapshot = MCH_EntityInfoClientTracker.getEntityInfo(id);
+            boolean inLatest = MCH_EntityInfoClientTracker.isEntityInLatestSnapshot(id);
+            if (!MCH_EntityTvMissile.matchesCameraSnapshot(snapshot, inLatest,
+                    id, missile.getInfo() == null ? null : missile.getInfo().name, System.currentTimeMillis())) {
+                MCH_Lib.DbgTrace(worldObj, "event=tv_camera_end id=%d reason=no_live_snapshot inLatest=%s", id, inLatest);
+                setTVMissile(null);
+                return;
+            }
+        }
+        int x = MathHelper.floor_double(snapshot == null ? missile.posX : snapshot.posX) >> 4;
+        int z = MathHelper.floor_double(snapshot == null ? missile.posZ : snapshot.posZ) >> 4;
+        // ChunkProviderClient.chunkExists also returns true for its empty placeholder.
+        Chunk chunk = worldObj.getChunkProvider().provideChunk(x, z);
+        if (chunk == null || chunk.isEmpty()) {
+            MCH_Lib.DbgTrace(worldObj, "event=tv_camera_end id=%d reason=outside_view chunk=%d,%d", missile.getEntityId(), x, z);
+            setTVMissile(null);
+            return;
+        }
+        if (snapshot != null && this.tvCameraSnapshot == null) {
+            MCH_Lib.DbgTrace(worldObj, "event=tv_camera_snapshot id=%d chunk=%d,%d", missile.getEntityId(), x, z);
+        }
+        this.tvCameraSnapshot = snapshot;
     }
 
     public MCH_WeaponSet[] createWeapon(int seat_num) {

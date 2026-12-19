@@ -603,6 +603,15 @@ public class MCH_Math {
         lpTo.z = lpFrom.z;
     }
 
+    // At high zoom, fine mouse adjustments can fall inside one step of MathHelper's sine table.
+    public static Vec3 aimDirection(float yaw, float pitch) {
+        double azimuth = Math.toRadians(yaw);
+        double elevation = Math.toRadians(pitch);
+        double horizontal = Math.cos(elevation);
+        return Vec3.createVectorHelper(-Math.sin(azimuth) * horizontal, -Math.sin(elevation),
+                Math.cos(azimuth) * horizontal);
+    }
+
     public static Vec3 rotateWorldVecToLocal(double x, double y, double z, float yaw, float pitch, float roll) {
         // 将角度转换为弧度，取负号表示从世界坐标系反向旋转到本地坐标系
         double yawRad = -Math.toRadians(yaw);

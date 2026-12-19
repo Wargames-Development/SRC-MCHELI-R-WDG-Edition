@@ -668,18 +668,20 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     public static void renderThrottle(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
         if (info.havePartThrottle()) {
-            float throttle = MCH_Lib.smooth((float) ac.getCurrentThrottle(), (float) ac.getPrevCurrentThrottle(), tickTime);
-            for (Object o : info.partThrottle) {
-                MCH_AircraftInfo.Throttle h = (MCH_AircraftInfo.Throttle) o;
-                GL11.glPushMatrix();
-                GL11.glTranslated(h.pos.xCoord, h.pos.yCoord, h.pos.zCoord);
-                GL11.glRotatef(throttle * h.rot2, (float) h.rot.xCoord, (float) h.rot.yCoord, (float) h.rot.zCoord);
-                GL11.glTranslated(-h.pos.xCoord, -h.pos.yCoord, -h.pos.zCoord);
-                GL11.glTranslated(h.slide.xCoord * (double) throttle, h.slide.yCoord * (double) throttle, h.slide.zCoord * (double) throttle);
-                renderPart(h.model, info.model, h.modelName);
-                GL11.glPopMatrix();
-            }
+            renderThrottle(info, MCH_Lib.smooth((float) ac.getCurrentThrottle(), (float) ac.getPrevCurrentThrottle(), tickTime));
+        }
+    }
 
+    public static void renderThrottle(MCH_AircraftInfo info, float throttle) {
+        for (Object o : info.partThrottle) {
+            MCH_AircraftInfo.Throttle h = (MCH_AircraftInfo.Throttle) o;
+            GL11.glPushMatrix();
+            GL11.glTranslated(h.pos.xCoord, h.pos.yCoord, h.pos.zCoord);
+            GL11.glRotatef(throttle * h.rot2, (float) h.rot.xCoord, (float) h.rot.yCoord, (float) h.rot.zCoord);
+            GL11.glTranslated(-h.pos.xCoord, -h.pos.yCoord, -h.pos.zCoord);
+            GL11.glTranslated(h.slide.xCoord * (double) throttle, h.slide.yCoord * (double) throttle, h.slide.zCoord * (double) throttle);
+            renderPart(h.model, info.model, h.modelName);
+            GL11.glPopMatrix();
         }
     }
 

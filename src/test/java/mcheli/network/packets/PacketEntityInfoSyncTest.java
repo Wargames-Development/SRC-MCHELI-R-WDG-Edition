@@ -199,6 +199,33 @@ public final class PacketEntityInfoSyncTest {
         }
     }
 
+    @Test public void throttleTrailerIsIndependentOfWingRotationAndOptional() throws Exception {
+        MCH_EntityInfo lancer = aircraft(1);
+        lancer.wingRotation = 90;
+        MCH_EntityInfo tomcat = aircraft(2);
+        tomcat.wingRotation = 0;
+        tomcat.planeThrottle = 0.75F;
+        ByteBuf bytes = Unpooled.buffer();
+        try {
+            new PacketEntityInfoSync(java.util.Arrays.asList(lancer, tomcat), 9L).encodeInto(null, bytes);
+            PacketEntityInfoSync decoded = new PacketEntityInfoSync();
+            decoded.decodeInto(null, bytes.duplicate());
+            assertTrue(Float.isNaN(getEntities(decoded).get(0).planeThrottle));
+            assertEquals(0, getEntities(decoded).get(1).wingRotation, 0);
+            assertEquals(0.75F, getEntities(decoded).get(1).planeThrottle, 0);
+            int end = bytes.writerIndex();
+            bytes.setFloat(end - 4, 1.1F);
+            for (int length : new int[]{end, end - 1, end - 16}) {
+                bytes.writerIndex(length);
+                decoded.decodeInto(null, bytes.duplicate());
+                assertEquals(90, getEntities(decoded).get(0).wingRotation, 0);
+                assertTrue(Float.isNaN(getEntities(decoded).get(1).planeThrottle));
+            }
+        } finally {
+            bytes.release();
+        }
+    }
+
     @Test public void wingTrailerIsSparseOptionalAndBounded() throws Exception {
         MCH_EntityInfo cargo = aircraft(1);
         cargo.cargoCanopyOffset = 1;

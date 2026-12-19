@@ -1,15 +1,18 @@
 package mcheli.weapon;
 
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.MCH_EntityInfo;
 import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
 import mcheli.mob.MCH_EntityGunner;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 
 import java.util.List;
 
@@ -56,6 +59,22 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
     public boolean isPlayerControlledTv() {
         return this.isTVMissile && this.shootingEntity instanceof EntityPlayer
             && this.shootingAircraft instanceof MCH_EntityAircraft;
+    }
+
+    public static boolean matchesCameraSnapshot(MCH_EntityInfo info, boolean inLatest, int missileId,
+                                                String weaponName, long now) {
+        return inLatest && info != null && !info.destroyed && info.entityId == missileId
+            && MCH_EntityTvMissile.class.getName().equals(info.entityClassName)
+            && weaponName != null && weaponName.equals(info.entityName)
+            && now - info.lastUpdateTime <= 500L
+            && Double.isFinite(info.posX) && Double.isFinite(info.posY) && Double.isFinite(info.posZ)
+            && Double.isFinite(info.lastTickPosX) && Double.isFinite(info.lastTickPosY) && Double.isFinite(info.lastTickPosZ)
+            && Float.isFinite(info.rotationYaw) && Float.isFinite(info.rotationPitch);
+    }
+
+    public static double cameraSnapshotTicks(MCH_EntityInfo info, long now) {
+        // Snapshots arrive every two ticks and contain the last tick's displacement.
+        return Math.max(0.0D, Math.min(2.0D, (now - info.lastUpdateTime) / 50.0D));
     }
 
     static float manualYaw(float launch, float current, float requested) {
@@ -148,6 +167,12 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
         if (isPlayerControlledTv()) {
             MCH_EntityAircraft ac = MCH_EntityAircraft.getAircraft_RiddenOrControl(e);
             if (e.isEntityAlive() && ac == this.shootingAircraft && !ac.isDestroyed() && ac.getTVMissile() == this) {
+                if (e instanceof EntityPlayerMP && worldObj instanceof WorldServer
+                    && !((WorldServer) worldObj).getPlayerManager().isPlayerWatchingChunk((EntityPlayerMP) e,
+                        MathHelper.floor_double(posX) >> 4, MathHelper.floor_double(posZ) >> 4)) {
+                    ac.setTVMissile(null);
+                    return;
+                }
                 steerFromMissileView();
             }
             return;

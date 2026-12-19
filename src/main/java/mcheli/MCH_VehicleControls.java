@@ -238,11 +238,15 @@ public final class MCH_VehicleControls {
     }
 
     private static boolean scrollHandheld(Minecraft mc, int wheel) {
-        if (wheel == 0 || mc.thePlayer == null || mc.currentScreen != null || !mc.inGameHasFocus
-                || !MCH_Key.isKeyDown(mc.thePlayer.ridingEntity instanceof mcheli.gltd.MCH_EntityGLTD
-                    ? MCH_Config.KeyVehicleZoom.prmInt : MCH_Config.KeyZoom.prmInt)) return false;
+        if (wheel == 0 || mc.thePlayer == null || mc.currentScreen != null || !mc.inGameHasFocus) return false;
         int steps = wheel / 120;
         if (steps == 0) steps = Integer.signum(wheel);
+        if (mc.gameSettings.thirdPersonView == 0 && mcheli.tool.rangefinder.MCH_ItemRangeFinder.isUsingScope(mc.thePlayer)) {
+            mcheli.tool.MCH_ClientToolTickHandler.scrollZoom(steps);
+            return true;
+        }
+        if (!MCH_Key.isKeyDown(mc.thePlayer.ridingEntity instanceof mcheli.gltd.MCH_EntityGLTD
+                ? MCH_Config.KeyVehicleZoom.prmInt : MCH_Config.KeyZoom.prmInt)) return false;
         if (mc.thePlayer.ridingEntity instanceof mcheli.gltd.MCH_EntityGLTD) {
             mcheli.gltd.MCH_EntityGLTD gltd = (mcheli.gltd.MCH_EntityGLTD) mc.thePlayer.ridingEntity;
             gltd.zoomCamera(0.1F * steps * gltd.camera.getCameraZoom());
@@ -253,8 +257,6 @@ public final class MCH_VehicleControls {
         if (stack.getItem() instanceof mcheli.lweapon.MCH_ItemLightWeaponBase) {
             mcheli.lweapon.MCH_ClientLightWeaponTickHandler.scrollZoom(
                 (mcheli.lweapon.MCH_ItemLightWeaponBase) stack.getItem(), steps);
-        } else if (stack.getItem() instanceof mcheli.tool.rangefinder.MCH_ItemRangeFinder) {
-            mcheli.tool.MCH_ClientToolTickHandler.scrollZoom(steps);
         } else return false;
         return true;
     }

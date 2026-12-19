@@ -619,7 +619,7 @@ public class MCH_WeaponSet {
     }
 
     private static Vec3 localAim(MCH_EntityAircraft ground, Entity operator) {
-        Vec3 look = MCH_Lib._Rot2Vec3(operator.rotationYaw, operator.rotationPitch, 0.0F);
+        Vec3 look = MCH_Math.aimDirection(operator.rotationYaw, operator.rotationPitch);
         return MCH_Math.rotateWorldVecToLocal(look.xCoord, look.yCoord, look.zCoord,
             ground.getRotYaw(), ground.getRotPitch(), ground.getRotRoll());
     }
@@ -637,7 +637,7 @@ public class MCH_WeaponSet {
     public Vec3 getTurretDirection(MCH_EntityAircraft ground, MCH_WeaponBase weapon, float partialTicks) {
         float yaw = getInterpolatedYaw(ground, partialTicks) + weapon.fixRotationYaw;
         float pitch = MCH_Lib.smooth(this.rotationPitch, this.prevRotationPitch, partialTicks) + weapon.fixRotationPitch;
-        Vec3 forward = MCH_Lib._Rot2Vec3(yaw, pitch, 0.0F);
+        Vec3 forward = MCH_Math.aimDirection(yaw, pitch);
         return MCH_Lib.RotVec3(forward, -ground.calcRotYaw(partialTicks), -ground.calcRotPitch(partialTicks), -ground.calcRotRoll(partialTicks));
     }
 

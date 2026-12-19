@@ -27,6 +27,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.client.event.FOVUpdateEvent;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
@@ -118,6 +119,14 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
                 }
             }
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void rangeFinderFov(FOVUpdateEvent event) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (event.entity != mc.thePlayer || mc.gameSettings.thirdPersonView != 0
+                || !MCH_ItemRangeFinder.isUsingScope(mc.thePlayer)) return;
+        event.newfov = MCH_ItemRangeFinder.scopeFov(mc.gameSettings.fovSetting, event.newfov, MCH_ItemRangeFinder.zoom);
     }
 
     public void mouseEvent(MouseEvent event) {
@@ -370,6 +379,7 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
             return;
         }
         MCH_VehicleControls.clear();
+        MCH_ItemRangeFinder.onStopUseItem();
         MCH_ClientCommonTickHandler.cleanupClientState("world_unload");
         mcheli.weapon.MCH_LaserStateStore.clearClientStates();
         MCH_RadarDisplayTextureManager.clear();

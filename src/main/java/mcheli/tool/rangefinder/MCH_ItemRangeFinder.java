@@ -2,19 +2,22 @@ package mcheli.tool.rangefinder;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import mcheli.MCH_Math;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.multiplay.MCH_PacketIndSpotEntity;
 import mcheli.wrapper.W_Item;
 import mcheli.wrapper.W_McClient;
-import mcheli.wrapper.W_Reflection;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.EnumAction;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 public class MCH_ItemRangeFinder extends W_Item {
 
+    public static final double LASER_RANGE = 1500.0D;
+    public static final int USE_COOLDOWN = 60;
     public static int rangeFinderUseCooldown = 0;
     public static boolean continueUsingItem = false;
     public static float zoom = 2.0F;
@@ -50,18 +53,29 @@ public class MCH_ItemRangeFinder extends W_Item {
         }
     }
 
+    @SideOnly(Side.CLIENT)
     public static boolean isUsingScope(EntityPlayer player) {
-        return player.getItemInUseDuration() > 8 || continueUsingItem;
+        return canUse(player) && player.getItemInUseDuration() > 8;
+    }
+
+    public static Vec3 laserEnd(Vec3 eye, float yaw, float pitch) {
+        Vec3 look = MCH_Math.aimDirection(yaw, pitch);
+        return eye.addVector(look.xCoord * LASER_RANGE, look.yCoord * LASER_RANGE, look.zCoord * LASER_RANGE);
+    }
+
+    // Magnification scales the tangent of the half-angle, leaving the player's saved FOV alone.
+    public static float scopeFov(float degrees, float multiplier, float magnification) {
+        double halfAngle = Math.toRadians(degrees * multiplier) * 0.5D;
+        if (!(halfAngle > 0 && halfAngle < Math.PI / 2)) return multiplier;
+        return (float) (multiplier * Math.atan(Math.tan(halfAngle) / magnification) / halfAngle);
     }
 
     public static void onStartUseItem() {
         zoom = 2.0F;
-        W_Reflection.setCameraZoom(2.0F);
         continueUsingItem = true;
     }
 
     public static void onStopUseItem() {
-        W_Reflection.restoreCameraZoom();
         continueUsingItem = false;
     }
 
@@ -69,10 +83,10 @@ public class MCH_ItemRangeFinder extends W_Item {
     public void spotEntity(EntityPlayer player, ItemStack itemStack) {
         if (player != null && player.worldObj.isRemote && rangeFinderUseCooldown == 0 && player.getItemInUseDuration() > 8) {
             if (mode == 2) {
-                rangeFinderUseCooldown = 60;
+                rangeFinderUseCooldown = USE_COOLDOWN;
                 MCH_PacketIndSpotEntity.send(player, 0);
             } else if (itemStack.getItemDamage() < itemStack.getMaxDamage()) {
-                rangeFinderUseCooldown = 60;
+                rangeFinderUseCooldown = USE_COOLDOWN;
                 MCH_PacketIndSpotEntity.send(player, mode == 0 ? 60 : 3);
             } else {
                 W_McClient.MOD_playSoundFX("ng", 1.0F, 1.0F);

@@ -38,6 +38,10 @@ public final class WGMapLaserClientBridge {
     }
 
     public static Trace traceDetailed(World world, Vec3 start, Vec3 end, MovingObjectPosition liveHit) {
+        return traceDetailed(world, start, end, liveHit, false);
+    }
+
+    public static Trace traceDetailed(World world, Vec3 start, Vec3 end, MovingObjectPosition liveHit, boolean stopOnLiquid) {
         if (world == null || !world.isRemote || world.provider == null) return new Trace(liveHit, false, false);
         // Vanilla's initial aim can hit a soft plant. Do not use it to truncate the laser ray.
         if (isIgnoredPlantHit(world, liveHit)) liveHit = null;
@@ -58,7 +62,7 @@ public final class WGMapLaserClientBridge {
                 return nativeChunkPresent(world.getChunkProvider(), x >> 4, z >> 4);
             }
             @Override public Vec3 blockHit(int x, int y, int z, Vec3 from, Vec3 to) {
-                return MCH_LaserTargeting.nativeBlockHit(world, x, y, z, from, to);
+                return MCH_LaserTargeting.nativeBlockHit(world, x, y, z, from, to, stopOnLiquid);
             }
             @Override public Vec3 missingHit(Vec3 from, Vec3 to) {
                 if (useDh) return traceDhGap(from, to, limit, coordinates, dhQuery);
