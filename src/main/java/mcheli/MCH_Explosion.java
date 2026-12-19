@@ -440,15 +440,7 @@ public class MCH_Explosion extends Explosion {
         double best = closest.squareDistanceTo(point);
         for (MCH_BoundingBox part : aircraft.extraBoundingBox) {
             if (part.isERA && !part.eraActive) continue;
-            Vec3 offset = Vec3.createVectorHelper(point.xCoord - part.center.xCoord,
-                point.yCoord - part.center.yCoord, point.zCoord - part.center.zCoord);
-            double x = Math.max(-part.halfWidth, Math.min(part.halfWidth, offset.dotProduct(part.axisX)));
-            double y = Math.max(-part.halfHeight, Math.min(part.halfHeight, offset.dotProduct(part.axisY)));
-            double z = Math.max(-part.halfDepth, Math.min(part.halfDepth, offset.dotProduct(part.axisZ)));
-            Vec3 surface = part.center.addVector(
-                part.axisX.xCoord * x + part.axisY.xCoord * y + part.axisZ.xCoord * z,
-                part.axisX.yCoord * x + part.axisY.yCoord * y + part.axisZ.yCoord * z,
-                part.axisX.zCoord * x + part.axisY.zCoord * y + part.axisZ.zCoord * z);
+            Vec3 surface = closestPartPoint(part, point);
             double distance = surface.squareDistanceTo(point);
             if (distance < best) {
                 closest = surface;
@@ -456,6 +448,18 @@ public class MCH_Explosion extends Explosion {
             }
         }
         return closest;
+    }
+
+    static Vec3 closestPartPoint(MCH_BoundingBox part, Vec3 point) {
+        Vec3 offset = Vec3.createVectorHelper(point.xCoord - part.center.xCoord,
+            point.yCoord - part.center.yCoord, point.zCoord - part.center.zCoord);
+        double x = Math.max(-part.halfWidth, Math.min(part.halfWidth, offset.dotProduct(part.axisX)));
+        double y = Math.max(-part.halfHeight, Math.min(part.halfHeight, offset.dotProduct(part.axisY)));
+        double z = Math.max(-part.halfDepth, Math.min(part.halfDepth, offset.dotProduct(part.axisZ)));
+        return part.center.addVector(
+            part.axisX.xCoord * x + part.axisY.xCoord * y + part.axisZ.xCoord * z,
+            part.axisX.yCoord * x + part.axisY.yCoord * y + part.axisZ.yCoord * z,
+            part.axisX.zCoord * x + part.axisY.zCoord * y + part.axisZ.zCoord * z);
     }
 
     public boolean isRemote() {
@@ -495,6 +499,10 @@ public class MCH_Explosion extends Explosion {
             this.affectedBlockPositions.addAll(this.wgcoreExplosionDecision.getFilteredAffectedBlocks());
         }
         applyEntityDamage();
+        // Line charges intentionally disable terrain destruction but can still set off mines.
+        if (terrainAllowed && !world.isRemote && explosionSize > 0) {
+            MCH_HBMUtil.triggerLandmines(world, param.player, explosionX, explosionY, explosionZ, explosionSize);
+        }
     }
 
     boolean terrainDamageEnabled() {

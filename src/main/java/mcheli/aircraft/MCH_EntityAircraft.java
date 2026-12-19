@@ -1182,7 +1182,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                             damageExplosion = true;
                             this.timeSinceHit = 0;
                             //触发载具伤害事件
-                            if (isHBMExplosion) {
+                            // NTM contact mines already supply vehicle HP scaled by the struck part.
+                            if (isHBMExplosion && !"explosion.ntmMine".equals(dmt)) {
                                 damage *= (float) MCH_Config.NTMExplosionDamageMultiplier.prmDouble;
                             }
                             damage *= getAcInfo().armorExplosionDamageMultiplier;

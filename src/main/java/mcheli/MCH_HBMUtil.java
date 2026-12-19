@@ -1,6 +1,10 @@
 package mcheli;
 
+import mcheli.aircraft.MCH_BoundingBox;
+import mcheli.aircraft.MCH_EntityAircraft;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.Vec3;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.ChunkCoordIntPair;
@@ -28,10 +32,20 @@ public class MCH_HBMUtil {
     private static Class<?> PacketThreading;
     private static Class<?> explosionVNTClass;
     private static Class<?> integrationsClass;
+    private static Method triggerMines;
     private static final Set<String> warnedFailures = new HashSet<String>();
 
 
     static {
+        Class<?> landmine = optionalClass("com.hbm.blocks.bomb.Landmine");
+        if (landmine != null) {
+            try {
+                triggerMines = landmine.getMethod("triggerNearby", World.class, UUID.class,
+                    double.class, double.class, double.class, float.class);
+            } catch (NoSuchMethodException olderNTM) {
+                // Older NTM versions have no proximity hook.
+            }
+        }
         nukeExplosionMK5Class = optionalClass("com.hbm.entity.logic.EntityNukeExplosionMK5");
         nukeTorexClass = optionalClass("com.hbm.entity.effect.EntityNukeTorex");
         explosionChaosClass = optionalClass("com.hbm.explosion.ExplosionChaos");
@@ -58,6 +72,46 @@ public class MCH_HBMUtil {
         } catch (ClassNotFoundException e) {
             integrationsClass = null;
         }
+    }
+
+    static void triggerLandmines(World world, Entity player, double x, double y, double z, float size) {
+        if (triggerMines == null) return;
+        try {
+            triggerMines.invoke(null, world, player != null ? player.getUniqueID() : null, x, y, z, size);
+        } catch (ReflectiveOperationException e) {
+            warnOnce("Landmine.triggerNearby", e);
+        }
+    }
+
+    /** Optional NTM bridge. NaN means no contact, -1 means a clearing blade, otherwise the armor factor. */
+    public static float landmineContact(Entity entity, AxisAlignedBB zone, boolean land) {
+        MCH_EntityAircraft vehicle = (MCH_EntityAircraft) entity;
+        if (vehicle.isDead || vehicle.isDestroyed() || vehicle.getAcInfo() == null) return Float.NaN;
+
+        // World queries also intersect the generic hull and overwrite lastBB*. Resolve this contact independently.
+        MCH_BoundingBox hit = null;
+        double closest = Double.POSITIVE_INFINITY;
+        Vec3 center = Vec3.createVectorHelper((zone.minX + zone.maxX) / 2, (zone.minY + zone.maxY) / 2,
+            (zone.minZ + zone.maxZ) / 2);
+        for (MCH_BoundingBox part : vehicle.extraBoundingBox) {
+            if (part.isERA && !part.eraActive) continue;
+            if (!part.boundingBox.intersectsWith(zone) || !part.intersectsAABB(zone)) continue;
+            // For simultaneous overlaps use the leading part, independent of definition order.
+            Vec3 previous = center.addVector(part.center.xCoord - part.prevPos.xCoord,
+                part.center.yCoord - part.prevPos.yCoord, part.center.zCoord - part.prevPos.zCoord);
+            double distance = MCH_Explosion.closestPartPoint(part, previous).squareDistanceTo(previous);
+            if (distance < closest) {
+                hit = part;
+                closest = distance;
+            }
+        }
+        if (hit == null) {
+            AxisAlignedBB hull = vehicle.boundingBox;
+            return hull.maxX > zone.minX && hull.minX < zone.maxX && hull.maxY > zone.minY
+                && hull.minY < zone.maxY && hull.maxZ > zone.minZ && hull.minZ < zone.maxZ ? 1F : Float.NaN;
+        }
+        if (land && "m1150".equalsIgnoreCase(vehicle.getAcInfo().name) && "MINE PLOW".equalsIgnoreCase(hit.name)) return -1F;
+        return Math.max(0F, hit.damageFactor);
     }
 
     private static Class<?> optionalClass(String name) {
