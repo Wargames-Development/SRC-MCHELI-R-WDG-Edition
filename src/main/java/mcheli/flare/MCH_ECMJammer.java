@@ -42,29 +42,24 @@ public class MCH_ECMJammer {
     }
 
     public boolean onUse(Entity e) {
-        boolean result = false;
-
+        if (!aircraft.canUseECMJammer()) return false;
+        tick = waitTime;
+        useTick = useTime;
         if (worldObj.isRemote) {
-            if (tick == 0) {
-                tick = waitTime;
-                useTick = useTime;
-                result = true;
-                W_WorldFunc.MOD_playSoundEffect(worldObj, aircraft.posX, aircraft.posY, aircraft.posZ, "iron_curtain", 3.0F, 1.0F);
-            }
+            W_WorldFunc.MOD_playSoundEffect(worldObj, aircraft.posX, aircraft.posY, aircraft.posZ, "iron_curtain", 3.0F, 1.0F);
         } else {
-            result = true;
-            tick = waitTime;
-            useTick = useTime;
-
-            aircraft.getEntityData().setBoolean("ECMJammerUsing", true);
-            this.jamRadarMissilesInRange();
-            int type = aircraft.getAcInfo() != null ? aircraft.getAcInfo().ecmJammerType : 0;
+            int type = 0;
+            if (aircraft.haveECMJammer()) {
+                aircraft.getEntityData().setBoolean("ECMJammerUsing", true);
+                this.jamRadarMissilesInRange();
+                type = aircraft.getAcInfo().ecmJammerType;
+            }
             W_WorldFunc.MOD_playSoundEffect(worldObj, aircraft.posX, aircraft.posY, aircraft.posZ, "iron_curtain", 10.0F, 1.0F);
             MCH_MOD.getPacketHandler().sendToAll(
                 new PacketECMJammerUse(aircraft.getEntityId(), useTick, type, RADAR_JAM_GRACE_TICKS));
         }
 
-        return result;
+        return true;
     }
 
     public void onUpdate() {
@@ -75,7 +70,7 @@ public class MCH_ECMJammer {
             if (this.useTick > 0) {
                 --this.useTick;
             }
-            if (this.useTick > 0) {
+            if (this.useTick > 0 && this.aircraft.haveECMJammer()) {
                 this.onUsing();
             }
             if (!this.isUsing() && this.aircraft.getEntityData().getBoolean("ECMJammerUsing")) {
@@ -175,7 +170,7 @@ public class MCH_ECMJammer {
 
     public boolean isJammingMissile(MCH_EntityBaseBullet missile) {
         if (this.worldObj.isRemote || !this.isUsing() || this.aircraft.isDead
-            || missile.isDead || missile.worldObj != this.worldObj || this.aircraft.getAcInfo() == null) {
+            || missile.isDead || missile.worldObj != this.worldObj || !this.aircraft.haveECMJammer()) {
             return false;
         }
         double range = this.aircraft.getAcInfo().ecmJammerRange;

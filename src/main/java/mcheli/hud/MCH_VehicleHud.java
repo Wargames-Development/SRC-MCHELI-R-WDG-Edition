@@ -213,6 +213,18 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 drawHitBullet(aircraft, 0, seat);
                 return;
             }
+            if (VehicleHudProfile.usesSimpleGunSight(aircraft.getAcInfo().name)) {
+                if (reticle) {
+                    GL11.glDisable(GL11.GL_TEXTURE_2D);
+                    GL11.glDisable(GL11.GL_DEPTH_TEST);
+                    GL11.glEnable(GL11.GL_BLEND);
+                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    mesh.startDrawingQuads();
+                    drawReticle(centerX, centerY, WeaponHudProfile.AUTO, null, false, false, thirdPerson);
+                    mesh.draw();
+                }
+                return;
+            }
             boolean aim9x = irCue && weapon.name.toLowerCase(Locale.ROOT).replace("-", "").contains("aim9x");
             float irBracketOffset = aim9x ? irBracketOffset(showHints) : 0.0F;
             Vec3 irBoundary = irCue && !aim9x ? MCH_RenderGPSPosition.projectHudCone(aircraft.worldObj,
@@ -397,8 +409,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         if (ac.haveChaff()) system("Chaff", MCH_Config.KeyChaff.prmInt, ac.canUseChaff(),
             count(ac.getRemainingChaffPairs(), ac.getChaffCapacity()) + autoSuffix(MCH_CountermeasureProgram.CHAFF));
-        if (ac.haveECMJammer() && MCH_VehicleControls.hasEcmBinding(ac)) {
-            system("ECM", MCH_Config.KeyECMJammer.prmInt, ac.canUseECMJammer(), cooldown(ac.ecmJammer.tick));
+        if (ac.hasJammerControl() && MCH_VehicleControls.hasEcmBinding(ac)) {
+            String label = ac.getAcInfo().hasDIRCM ? (ac.haveECMJammer() ? "ECM/DIRCM" : "DIRCM") : "ECM";
+            system(label, MCH_Config.KeyECMJammer.prmInt, ac.canUseECMJammer(), cooldown(ac.ecmJammer.tick));
         }
         if (ac.haveMaintenance()) system("Maintenance", MCH_Config.KeyMaintenance.prmInt, ac.canUseMaintenance(), cooldown(ac.maintenance.tick));
         if (ac.haveAPS()) {
@@ -1180,7 +1193,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         if (pilot && hasGear && (flying || ac instanceof MCH_EntityTank)) view.add("Landing gear", bind(MCH_Config.KeyGearUpDown));
         if (pilot && ac instanceof MCH_EntityHeli && !lastGunner) {
-            view.add("Hover", bind(MCH_Config.KeyVehicleModifier) + " + " + bind(MCH_Config.KeySwitchHovering));
+            view.add("Hover", (MCH_Config.KeySwitchMode.prmInt == MCH_Config.KeySwitchHovering.prmInt
+                ? bind(MCH_Config.KeyVehicleModifier) + " + " : "") + bind(MCH_Config.KeySwitchHovering));
         }
         if (flying && ac.canEjectSeat(player)) view.add("Eject", bind(MCH_Config.KeyEjectHeli));
         view.add("Dismount", "Hold " + bind(MCH_Config.KeyVehicleDismount));
@@ -1277,7 +1291,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 panel.add("Browse GPS", (wheel ? "Wheel / " : "") + bind(MCH_Config.KeyCurrentWeaponLock));
                 panel.add("Pin / unpin GPS", bind(MCH_Config.KeyFireControlLock));
             } else if (arm && MCH_RenderRWR.isArmNarrowBandCurrentWeapon(ac, player)) {
-                if (seat <= 1 && !ac.isAirToGroundGunnerMode(player)) panel.add("Next emitter", bind(MCH_Config.KeyCycleRadarTarget));
+                if (seat <= 1 && !ac.isAirToGroundGunnerMode(player)) panel.add("Next emitter", wheel ? "Wheel" : bind(MCH_Config.KeyCycleRadarTarget));
                 panel.add("Emitter lock", pair(MCH_Config.KeyFireControlLock, MCH_Config.KeyCurrentWeaponLock));
             } else if (!gps && !arm && active.getGuidanceSystem() instanceof MCH_LaserGuidanceSystem) {
                 panel.add("Laser designation", bind(MCH_Config.KeyLaserDesignation));
@@ -1286,8 +1300,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
             if (missileView) panel.add("Camera steering", "Mouse");
             if (ac.getManualAirburstWeapon(player) != null) {
-                panel.add("Airburst range", MCH_Config.KeyAirburstDistReset.prmInt == MCH_Config.KeyAlternateAirburst.prmInt
-                    ? bind(MCH_Config.KeyAirburstDistReset) : pair(MCH_Config.KeyAirburstDistReset, MCH_Config.KeyAlternateAirburst));
+                panel.add("Airburst range", bind(MCH_Config.KeyAlternateAirburst) + " (hold 1s to reset)");
             }
             if (!MCH_AircraftClientTickHandler.sharesCountermeasureBinding(ac, MCH_Config.KeySwWeaponMode.prmInt)) {
                 if (MCH_AircraftClientTickHandler.canToggleDataLink(info)) panel.add("Toggle data link", bind(MCH_Config.KeySwWeaponMode));
@@ -1295,7 +1308,8 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
         }
         if (tracks && !arm) {
-            panel.add("Next radar track", (wheel && !gps ? "Wheel / " : "") + bind(MCH_Config.KeyCycleRadarTarget));
+            panel.add("Next radar track", wheel && !gps && MCH_Config.KeyCycleRadarTarget.prmInt == 0
+                ? "Wheel" : (wheel && !gps ? "Wheel / " : "") + bind(MCH_Config.KeyCycleRadarTarget));
             if (!gps) panel.add("Radar lock", bind(MCH_Config.KeyFireControlLock));
         } else if (info != null && info.isGun() && ac.getAcInfo().enableBVR && seat <= 1 && !ac.isAirToGroundGunnerMode(player)) {
             panel.add("Target lock", bind(MCH_Config.KeyFireControlLock));

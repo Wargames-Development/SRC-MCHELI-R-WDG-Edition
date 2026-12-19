@@ -38,7 +38,7 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
         this.KeySwitchHovering = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
         this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
         this.KeyExtra = new MCH_Key(MCH_Config.KeyExtra.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, this.KeyExtra, super.KeyGUI};
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, this.KeyExtra, super.KeyGUI};
     }
 
     protected void update(EntityPlayer player, MCH_EntityAircraft vehicle, MCH_AircraftInfo info) {
@@ -149,20 +149,6 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
                     send = true;
                 } else {
                     playSoundNG();
-                }
-            }
-        }
-        if (!vehicle.isDestroyed() && this.KeyAirburstDistReset.isKeyDown()) {
-            if (vehicle.getSeatIdByEntity(player) <= 1) {
-                if (vehicle.getCurrentWeapon(player) != null) {
-                    MCH_WeaponSet ws = vehicle.getCurrentWeapon(player);
-                    if (ws.getCurrentWeapon() != null) {
-                        MCH_WeaponBase wb = ws.getCurrentWeapon();
-                        if (wb.getInfo() != null && wb.getInfo().canAirburst) {
-                            vehicle.resetAirburstDistance(player, wb);
-                            playSoundOK();
-                        }
-                    }
                 }
             }
         }

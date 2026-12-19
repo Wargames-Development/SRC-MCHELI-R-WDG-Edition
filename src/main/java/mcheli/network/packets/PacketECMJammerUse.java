@@ -62,7 +62,13 @@ public class PacketECMJammerUse extends PacketBase {
             }
         }
         if (e instanceof MCH_EntityAircraft) {
-            ((MCH_EntityAircraft) e).ecmJammerUseTime = time;
+            MCH_EntityAircraft source = (MCH_EntityAircraft) e;
+            source.ecmJammerUseTime = time;
+            // The other crew member did not start a predicted cooldown.
+            if (source == ac && source.getAcInfo() != null && source.getAcInfo().hasDIRCM
+                    && time == source.getAcInfo().ecmJammerUseTime && source.ecmJammer.tick == 0) {
+                source.ecmJammer.tick = source.getAcInfo().ecmJammerWaitTime * source.getCountermeasureCooldownMultiplier();
+            }
         }
     }
 }

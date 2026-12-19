@@ -461,8 +461,8 @@ public class MCH_ClientProxy extends MCH_CommonProxy {
         MCH_ModelManager.setForceReloadMode(reload);
         try {
             MCH_ShipInfo info = MCH_ShipInfoManager.get(name);
-            info.model = MCH_ModelManager.load("ships", name);
-            registerCommonPart("ships", info);
+            info.model = MCH_ModelManager.load(info.getDirectoryName(), info.name);
+            registerCommonPart(info.getDirectoryName(), info);
         } finally {
             MCH_ModelManager.setForceReloadMode(false);
         }

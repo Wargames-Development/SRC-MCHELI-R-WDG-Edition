@@ -199,6 +199,31 @@ public final class PacketEntityInfoSyncTest {
         }
     }
 
+    @Test public void wingTrailerIsSparseOptionalAndBounded() throws Exception {
+        MCH_EntityInfo cargo = aircraft(1);
+        cargo.cargoCanopyOffset = 1;
+        MCH_EntityInfo plane = aircraft(2);
+        plane.wingRotation = 72.5F;
+        ByteBuf bytes = Unpooled.buffer();
+        try {
+            new PacketEntityInfoSync(java.util.Arrays.asList(cargo, plane), 9L).encodeInto(null, bytes);
+            PacketEntityInfoSync decoded = new PacketEntityInfoSync();
+            decoded.decodeInto(null, bytes.duplicate());
+            assertEquals(1, getEntities(decoded).get(0).cargoCanopyOffset, 0);
+            assertTrue(Float.isNaN(getEntities(decoded).get(0).wingRotation));
+            assertEquals(72.5F, getEntities(decoded).get(1).wingRotation, 0);
+            int end = bytes.writerIndex();
+            bytes.setFloat(end - 4, 91);
+            for (int length : new int[]{end, end - 1, end - 16}) {
+                bytes.writerIndex(length);
+                decoded.decodeInto(null, bytes.duplicate());
+                assertTrue(Float.isNaN(getEntities(decoded).get(1).wingRotation));
+            }
+        } finally {
+            bytes.release();
+        }
+    }
+
     @Test public void cargoCanopyTrailerCoexistsWithTankAimAndIsOptional() throws Exception {
         MCH_EntityInfo tank = aircraft(1);
         MCH_EntityInfo unaffected = aircraft(2);

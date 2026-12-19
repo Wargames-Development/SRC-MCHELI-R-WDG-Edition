@@ -59,6 +59,10 @@ final class MCH_FarVehicleDepthLayer {
     private int left, bottom, right, top;
     private boolean active, unavailable;
 
+    boolean isActive() {
+        return active;
+    }
+
     boolean begin(double worldX, double worldY, double worldZ, MCH_AircraftInfo info,
             double cameraX, double cameraY, double cameraZ, double transitionStart,
             FloatBuffer modelview, FloatBuffer projection) {

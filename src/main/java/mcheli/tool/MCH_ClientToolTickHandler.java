@@ -13,8 +13,6 @@ import net.minecraft.item.ItemStack;
 public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
 
     public MCH_Key KeyUseItem;
-    public MCH_Key KeyZoomIn;
-    public MCH_Key KeyZoomOut;
     public MCH_Key KeySwitchMode;
     public MCH_Key[] Keys;
 
@@ -26,10 +24,16 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
 
     public void updateKeybind(MCH_Config config) {
         this.KeyUseItem = new MCH_Key(MCH_Config.KeyAttack.prmInt);
-        this.KeyZoomIn = new MCH_Key(MCH_Config.KeyZoom.prmInt);
-        this.KeyZoomOut = new MCH_Key(MCH_Config.KeySwWeaponMode.prmInt);
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeyFlare.prmInt);
-        this.Keys = new MCH_Key[]{this.KeyUseItem, this.KeyZoomIn, this.KeyZoomOut, this.KeySwitchMode};
+        this.Keys = new MCH_Key[]{this.KeyUseItem, this.KeySwitchMode};
+    }
+
+    public static void scrollZoom(int steps) {
+        if (!MCH_ItemRangeFinder.continueUsingItem) return;
+        float zoom = (float) (MCH_ItemRangeFinder.zoom * Math.pow(1.1D, steps));
+        MCH_ItemRangeFinder.zoom = Math.max(1.2F, Math.min(10.0F, zoom));
+        W_Reflection.setCameraZoom(MCH_ItemRangeFinder.zoom);
+        W_McClient.MOD_playSoundFX("zoom", 0.05F, steps > 0 ? 1.0F : 0.9F);
     }
 
     protected void onTick(boolean inGUI) {
@@ -62,26 +66,6 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
                 if (usingItem) {
                     if (this.KeyUseItem.isKeyDown()) {
                         ((MCH_ItemRangeFinder) itemStack.getItem()).spotEntity(player, itemStack);
-                    }
-
-                    if (this.KeyZoomIn.isKeyPress() && MCH_ItemRangeFinder.zoom < 10.0F) {
-                        MCH_ItemRangeFinder.zoom += MCH_ItemRangeFinder.zoom / 10.0F;
-                        if (MCH_ItemRangeFinder.zoom > 10.0F) {
-                            MCH_ItemRangeFinder.zoom = 10.0F;
-                        }
-
-                        W_McClient.MOD_playSoundFX("zoom", 0.05F, 1.0F);
-                        W_Reflection.setCameraZoom(MCH_ItemRangeFinder.zoom);
-                    }
-
-                    if (this.KeyZoomOut.isKeyPress() && MCH_ItemRangeFinder.zoom > 1.2F) {
-                        MCH_ItemRangeFinder.zoom -= MCH_ItemRangeFinder.zoom / 10.0F;
-                        if (MCH_ItemRangeFinder.zoom < 1.2F) {
-                            MCH_ItemRangeFinder.zoom = 1.2F;
-                        }
-
-                        W_McClient.MOD_playSoundFX("zoom", 0.05F, 0.9F);
-                        W_Reflection.setCameraZoom(MCH_ItemRangeFinder.zoom);
                     }
 
                     if (this.KeySwitchMode.isKeyDown()) {

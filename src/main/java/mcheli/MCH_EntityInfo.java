@@ -1,6 +1,7 @@
 package mcheli;
 
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.weapon.MCH_WeaponSet;
@@ -37,6 +38,7 @@ public class MCH_EntityInfo {
     public WeaponAim[] tankWeaponAim;
     /** Server part rotation: 0 is extended, 90 is retracted; NaN means unavailable. */
     public float landingGearRotation = Float.NaN;
+    public float wingRotation = Float.NaN;
     public boolean destroyed;
     /** Server-owned ARM eligibility; false when an older server does not supply it. */
     public boolean armEmitter;
@@ -187,6 +189,9 @@ public class MCH_EntityInfo {
             info.cargoCanopyOffset = mcheli.parachute.MCH_EntityParachute.cargoCanopyOffset(aircraft);
             info.armEmitter = aircraft.isArmEmitterRadiating();
             info.landingGearRotation = aircraft.getLandingGearRotation();
+            if (aircraft instanceof MCP_EntityPlane && ((MCP_EntityPlane) aircraft).partWing != null) {
+                info.wingRotation = ((MCP_EntityPlane) aircraft).getWingRotation();
+            }
             if (aircraft instanceof MCH_EntityTank && aircraft.getAcInfo() != null && !destroyed) {
                 info.tankWeaponAim = captureTankWeaponAim(aircraft.weapons, aircraft.getAcInfo().getWeaponNum());
             }

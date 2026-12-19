@@ -209,6 +209,30 @@ public class MCH_RadarNotchTest {
         assertEquals(0, missile.motionZ, 0);
     }
 
+    @Test public void dircmUsesTheJammerControlWithoutBlockingRadar() {
+        target.info = new MCP_PlaneInfo("dircm_test");
+        target.ecmJammer = new MCH_ECMJammer(world, target);
+        assertFalse(target.hasJammerControl());
+        target.info.loadItemData("hasdircm", "true");
+        assertTrue(target.hasJammerControl());
+        assertTrue(target.canUseECMJammer());
+        assertFalse(target.isDIRCMUsing());
+
+        target.ecmJammer.tick = target.info.ecmJammerWaitTime;
+        target.ecmJammer.useTick = target.info.ecmJammerUseTime;
+        missile.setPosition(25, 0, 0);
+        assertTrue(target.isDIRCMUsing());
+        assertFalse(target.canUseECMJammer());
+        assertFalse(target.ecmJammer.onUse(null));
+        assertFalse(target.isECMJammerUsing());
+        assertFalse(target.ecmJammer.isJammingMissile(missile));
+        for (int i = 0; i < target.info.ecmJammerUseTime; ++i) target.ecmJammer.onUpdate();
+        assertFalse(target.isDIRCMUsing());
+        assertFalse(target.canUseECMJammer());
+        while (target.ecmJammer.tick > 0) target.ecmJammer.onUpdate();
+        assertTrue(target.canUseECMJammer());
+    }
+
     @Test public void jammerRejectsNewRadarTracksUntilItStops() {
         activateJammer();
         target.motionX = 1;
@@ -249,6 +273,7 @@ public class MCH_RadarNotchTest {
 
     private void activateJammer() {
         target.info = new MCP_PlaneInfo("ecm_test");
+        target.info.loadItemData("hasecmjammer", "true");
         target.info.ecmJammerRange = 80;
         target.ecmJammer = new MCH_ECMJammer(world, target);
         target.ecmJammer.useTick = 200;

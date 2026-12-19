@@ -7,6 +7,7 @@ import io.netty.buffer.ByteBuf;
 import mcheli.*;
 import mcheli.chain.MCH_EntityChain;
 import mcheli.command.MCH_Command;
+import mcheli.command.MCH_PacketTitle;
 import mcheli.event.AircraftDamageEvent;
 import mcheli.event.AircraftDestoryEvent;
 import mcheli.flare.*;
@@ -1092,6 +1093,22 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         nbt.setBoolean("AcDismounted", this.dismountedUserCtrl);
     }
 
+    private static boolean isDirectPlayerStrike(DamageSource source) {
+        Entity attacker = source.getEntity();
+        return attacker instanceof EntityPlayer && source.getSourceOfDamage() == attacker
+            && !source.isProjectile() && !source.isExplosion() && !source.isMagicDamage() && !source.isFireDamage()
+            && !source.getDamageType().startsWith("explosion") && !MCH_FMURUtil.isFMURExplosion(source);
+    }
+
+    private boolean canPickUpByAttack(EntityPlayer player) {
+        if (player.capabilities.isCreativeMode) return true;
+        MCH_AircraftInfo info = getAcInfo();
+        if (info == null || MCH_Config.PreventingBroken.prmBool || !info.isSurvivalPickupAllowed()) return false;
+        if (!info.requiresPickaxeForSurvivalPickup()) return !isRidePlayer();
+        ItemStack held = player.getCurrentEquippedItem();
+        return held != null && held.getItem() instanceof ItemPickaxe;
+    }
+
     public boolean attackEntityFrom(DamageSource damageSource, float org_damage) {
         if (ironCurtainRunningTick > 0) {
             return false;
@@ -1118,6 +1135,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             } else if (super.worldObj.isRemote) {
                 return true;
             } else {
+                // A melee click may request pickup, but a rejected pickup must never become combat damage.
+                boolean pickup = isDirectPlayerStrike(damageSource);
+                if (pickup && (!dmt.equalsIgnoreCase("player") || !canPickUpByAttack((EntityPlayer) damageSource.getEntity()))) {
+                    return false;
+                }
                 float damage = MCH_Config.applyDamageByExternal(this, damageSource, org_damage);
                 if (!MCH_Multiplay.canAttackEntity(damageSource, this)) {
                     return false;
@@ -1177,35 +1199,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     }
                     boolean isCreative = false;
                     boolean isSneaking = false;
-                    boolean isDamageSourcePlayer = false;
                     boolean playDamageSound = false;
                     if (entity instanceof EntityPlayer) {
                         EntityPlayer cmd = (EntityPlayer) entity;
                         isCreative = cmd.capabilities.isCreativeMode;
                         isSneaking = cmd.isSneaking();
-                        if (dmt.equalsIgnoreCase("player")) {
-                            if (isCreative) {
-                                isDamageSourcePlayer = true;
-                            } else if (getAcInfo() != null) {
-                                if (!MCH_Config.PreventingBroken.prmBool && getAcInfo().isSurvivalPickupAllowed()) {
-                                    if (getAcInfo().requiresPickaxeForSurvivalPickup()) {
-                                        if (cmd.getCurrentEquippedItem() != null && cmd.getCurrentEquippedItem().getItem() instanceof ItemPickaxe) {
-                                            isDamageSourcePlayer = true;
-                                        }
-                                    } else {
-                                        isDamageSourcePlayer = !this.isRidePlayer();
-                                    }
-                                }
-                            }
-                        }
-
                         W_WorldFunc.MOD_playSoundAtEntity(this, "hit", 1.0F, 1.0F);
                     } else {
                         playDamageSound = true;
                     }
 
                     if (!this.isDestroyed()) {
-                        if (!isDamageSourcePlayer && !damageExplosion) {
+                        if (!pickup && !damageExplosion) {
                             damage = MCH_FMURUtil.applyMountedHeliDamage(this, damageSource, damage);
                             MCH_AircraftInfo acInfo = this.getAcInfo();
                             if (acInfo != null) {
@@ -1293,8 +1298,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                             this.notifyAppliedDamage(attackerEntity, bbName == null ? "" : bbName, hpBefore, (byte) 0, impactAngleForDisplay);
                         }
                         this.setBeenAttacked();
-                        if (this.getDamageTaken() >= this.getMaxHP() || isDamageSourcePlayer) {
-                            if (!isDamageSourcePlayer) {
+                        if (this.getDamageTaken() >= this.getMaxHP() || pickup) {
+                            if (!pickup) {
                                 this.setDamageTaken(this.getMaxHP());
                                 //触发载具击杀事件
                                 String name = (String) getAcInfo().displayNameLang.get("en_US");
@@ -1343,7 +1348,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                 this.setDead(true);
                             }
                         }
-                    } else if (isDamageSourcePlayer && isCreative) {
+                    } else if (pickup && isCreative) {
                         this.setDead(true);
                     }
                     if (playDamageSound) {
@@ -3519,6 +3524,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void moveEntity(double par1, double par3, double par5) {
+        moveEntity(par1, par3, par5, 0.0D);
+    }
+
+    protected void moveEntity(double par1, double par3, double par5, double levelStepHeight) {
         // Ensure the entity's AcInfo is not null
         if (this.getAcInfo() != null) {
             // Start profiling section for movement
@@ -3585,7 +3594,22 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
             // Handle step height logic
             if (super.stepHeight > 0.0F && onGround && super.ySize < 0.05F && (deltaX != par1 || deltaZ != par5)) {
-                handleStepHeightMovement(par1, par3, par5, deltaX, deltaY, deltaZ, initialBoundingBox, collisionBoxes);
+                boolean fullStep = handleStepHeightMovement(par1, par5, deltaX, deltaY, deltaZ, initialBoundingBox);
+                if (fullStep && levelStepHeight > 0.0D && deltaY <= 0.0D) {
+                    // The step trial raises the box by the entire step height. Settle onto the
+                    // actual runway before using the first attempt's clipped movement as a stop.
+                    double rise = super.boundingBox.minY - initialBoundingBox.minY;
+                    double down = par3 - rise;
+                    for (AxisAlignedBB box : collisionBoxes) {
+                        down = box.calculateYOffset(super.boundingBox, down);
+                    }
+                    if (Math.abs(rise + down) <= levelStepHeight) {
+                        super.boundingBox.offset(0.0D, down, 0.0D);
+                        par1 = deltaX;
+                        par3 = rise + down;
+                        par5 = deltaZ;
+                    }
+                }
             }
 
             // Update entity position based on bounding box
@@ -3613,16 +3637,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
     }
 
-    private void handleStepHeightMovement(double par1, double par3, double par5, double deltaX, double deltaY, double deltaZ, AxisAlignedBB initialBoundingBox, List<AxisAlignedBB> collisionBoxes) {
-        // Store initial deltas
-        double initialDeltaX = par1;
-        double initialDeltaY = par3;
-        double initialDeltaZ = par5;
-
+    private boolean handleStepHeightMovement(double initialDeltaX, double initialDeltaZ, double deltaX, double deltaY, double deltaZ, AxisAlignedBB initialBoundingBox) {
         // Attempt step height movement
-        par1 = deltaX;
-        par3 = (double) super.stepHeight;
-        par5 = deltaZ;
+        double par1 = deltaX;
+        double par3 = (double) super.stepHeight;
+        double par5 = deltaZ;
 
         // Create a copy of the bounding box
         AxisAlignedBB stepBoundingBox = super.boundingBox.copy();
@@ -3672,11 +3691,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         // Revert to initial deltas if step movement was less efficient
         if (initialDeltaX * initialDeltaX + initialDeltaZ * initialDeltaZ >= par1 * par1 + par5 * par5) {
-            par1 = initialDeltaX;
-            par3 = initialDeltaY;
-            par5 = initialDeltaZ;
             super.boundingBox.setBB(stepBoundingBox);
+            return false;
         }
+        return par1 == deltaX && par5 == deltaZ;
     }
 
     private void updateEntityPosition() {
@@ -3717,7 +3735,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (!snow && block != Blocks.waterlily && block != Blocks.cake) {
             return;
         }
-        if (this instanceof MCH_EntityTank && (this.worldObj.isRemote ||
+        boolean checkProtection = this instanceof MCH_EntityTank
+            || (block == Blocks.waterlily && this instanceof mcheli.ship.MCH_EntityShip);
+        if (checkProtection && (this.worldObj.isRemote ||
                 !Integrations.canVehicleDamageBlockWGC(this.worldObj, this.getRiddenByEntity(),
                         x, y, z, "mcheli:vehicle_collision"))) {
             return;
@@ -3932,14 +3952,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean useECMJammer(Entity e) {
-        if (this.getAcInfo() != null && this.getAcInfo().haveECMJammer()) {
-            if (this.ecmJammer.onUse(e)) {
-                return true;
-            }
-            return false;
-        } else {
-            return false;
-        }
+        return !isDestroyed() && canOperateCountermeasures(e) && canUseECMJammer() && ecmJammer.onUse(e);
     }
 
     public int getCurrentFlareType() {
@@ -3954,8 +3967,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canUseFlare() {
+        // Like chaff, use the local timer for prediction and the server timer for acceptance.
+        // The replicated flare flag can still be set when the next release is due.
         return this.getAcInfo() != null && this.getAcInfo().haveFlare() && this.getRemainingFlarePairs() > 0
-            && !this.getCommonStatus(0) && this.flareDv.tick == 0;
+            && this.flareDv.tick == 0;
     }
 
     public boolean isFlarePreparation() {
@@ -3998,8 +4013,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.chaff.isUsing();
     }
 
+    public boolean hasJammerControl() {
+        return getAcInfo() != null && (getAcInfo().haveECMJammer() || getAcInfo().hasDIRCM);
+    }
+
+    public boolean isDIRCMUsing() {
+        return getAcInfo() != null && getAcInfo().hasDIRCM && (ecmJammerUseTime > 0 || ecmJammer.isUsing());
+    }
+
     public boolean isECMJammerUsing() {
-        return ecmJammerUseTime > 0 || this.ecmJammer.isUsing();
+        return haveECMJammer() && (ecmJammerUseTime > 0 || ecmJammer.isUsing());
     }
 
     public boolean canUseMaintenance() {
@@ -4018,7 +4041,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canUseECMJammer() {
-        return this.getAcInfo() != null && this.getAcInfo().haveECMJammer() && this.ecmJammer.tick == 0;
+        return hasJammerControl() && this.ecmJammer.tick == 0;
     }
 
     public boolean isGunnerDrivingMode() {
@@ -4591,27 +4614,32 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean interactFirstSeat(EntityPlayer player) {
-        if (this.getSeats() == null) {
-            return false;
-        } else {
-            int seatId = 1;
-            MCH_EntitySeat[] arr$ = this.getSeats();
-            int len$ = arr$.length;
-
-            for (int i$ = 0; i$ < len$; ++i$) {
-                MCH_EntitySeat seat = arr$[i$];
-                if (seat != null && seat.riddenByEntity == null && !this.isMountedEntity(player) && this.canRideSeatOrRack(seatId, player)) {
-                    if (!super.worldObj.isRemote) {
-                        player.mountEntity(seat);
-                    }
-                    break;
-                }
-
-                ++seatId;
+        if (player.ridingEntity != null || getAcInfo() == null) return false;
+        MCH_EntitySeat[] passengers = getSeats();
+        boolean missingSeat = false;
+        // Seat zero is the pilot. Cargo racks follow the numbered passenger seats.
+        for (int id = 1; id < getAcInfo().getNumSeat(); ++id) {
+            MCH_EntitySeat seat = id <= passengers.length ? passengers[id - 1] : null;
+            if (seat == null || seat.isDead || seat.getParent() != this) {
+                missingSeat = true;
+                continue;
             }
-
+            if (seat.riddenByEntity != null || !canRideSeatOrRack(id, player)) continue;
+            if (!worldObj.isRemote) player.mountEntity(seat);
             return true;
         }
+
+        // Allow the normal seat repair tick to restore missing children without reporting a full vehicle.
+        if (!missingSeat) showBoardingMessage(player, "Vehicle is full");
+        return true;
+    }
+
+    protected void showBoardingMessage(EntityPlayer player, String message) {
+        if (worldObj.isRemote || !(player instanceof EntityPlayerMP)) return;
+        MCH_PacketTitle title = new MCH_PacketTitle();
+        title.chatComponent = new ChatComponentText(message);
+        title.showTime = 40;
+        W_Network.sendToPlayer(title, player);
     }
 
     public void onMountPlayerSeat(MCH_EntitySeat seat, Entity entity) {
@@ -5591,11 +5619,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (player.isSneaking() && this.riddenByEntity instanceof MCH_EntityGunner) {
             return this.riddenByEntity.interactFirst(player);
         }
+        ItemStack itemStack = player.getCurrentEquippedItem();
+        boolean usingWrench = itemStack != null && itemStack.getItem() instanceof mcheli.tool.MCH_ItemWrench;
         if (!checkTeam(player)) {
+            if (!player.isSneaking() && !usingWrench && player.ridingEntity == null && getAcInfo().canRide) {
+                showBoardingMessage(player, "Boarding denied. You must be in the same faction or team.");
+            }
             return false;
         }
-        ItemStack itemStack = player.getCurrentEquippedItem();
-        if (itemStack != null && itemStack.getItem() instanceof mcheli.tool.MCH_ItemWrench) {
+        if (usingWrench) {
             if (!this.worldObj.isRemote && player.isSneaking()) {
                 switchNextTextureName();
             }
@@ -5605,14 +5637,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             openInventory(player);
             return false;
         }
-        if (!(getAcInfo()).canRide)
-            return false;
-        if (this.riddenByEntity == null && !isUAV()) {
-            if (player.ridingEntity instanceof MCH_EntitySeat)
-                return false;
-            if (!canRideSeatOrRack(0, player)) {
-                return false;
-            }
+        if (!getAcInfo().canRide || player.ridingEntity != null) return false;
+        if (this.riddenByEntity == null && !isUAV() && canRideSeatOrRack(0, player)) {
             if (!this.switchSeat) {
                 if (getAcInfo().haveCanopy() && isCanopyClose()) {
                     openCanopy();

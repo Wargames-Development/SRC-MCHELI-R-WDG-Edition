@@ -11,8 +11,6 @@ public class MCH_ClientGLTDTickHandler extends MCH_ClientTickHandlerBase {
     public MCH_Key KeyUseWeapon;
     public MCH_Key KeySwitchWeapon1;
     public MCH_Key KeySwitchWeapon2;
-    public MCH_Key KeySwWeaponMode;
-    public MCH_Key KeyZoom;
     public MCH_Key KeyCameraMode;
     public MCH_Key KeyUnmount;
     public MCH_Key[] Keys;
@@ -29,11 +27,9 @@ public class MCH_ClientGLTDTickHandler extends MCH_ClientTickHandlerBase {
         this.KeyUseWeapon = new MCH_Key(MCH_Config.KeyUseWeapon.prmInt);
         this.KeySwitchWeapon1 = new MCH_Key(MCH_Config.KeySwitchWeapon1.prmInt);
         this.KeySwitchWeapon2 = new MCH_Key(MCH_Config.KeySwitchWeapon2.prmInt);
-        this.KeySwWeaponMode = new MCH_Key(MCH_Config.KeySwWeaponMode.prmInt);
-        this.KeyZoom = new MCH_Key(MCH_Config.KeyZoom.prmInt);
         this.KeyCameraMode = new MCH_Key(MCH_Config.KeyCameraMode.prmInt);
         this.KeyUnmount = new MCH_Key(MCH_Config.KeyUnmount.prmInt);
-        this.Keys = new MCH_Key[]{this.KeyUseWeapon, this.KeySwWeaponMode, this.KeySwitchWeapon1, this.KeySwitchWeapon2, this.KeyZoom, this.KeyCameraMode, this.KeyUnmount};
+        this.Keys = new MCH_Key[]{this.KeyUseWeapon, this.KeySwitchWeapon1, this.KeySwitchWeapon2, this.KeyCameraMode, this.KeyUnmount};
     }
 
     protected void updateGLTD(EntityPlayer player, MCH_EntityGLTD gltd) {
@@ -116,19 +112,6 @@ public class MCH_ClientGLTDTickHandler extends MCH_ClientTickHandlerBase {
             } else if (this.KeyUseWeapon.isKeyDown()) {
                 playSoundNG();
             }
-        }
-
-        float prevZoom = gltd.camera.getCameraZoom();
-        if (this.KeyZoom.isKeyPress() && !this.KeySwWeaponMode.isKeyPress()) {
-            gltd.zoomCamera(0.1F * gltd.camera.getCameraZoom());
-        }
-
-        if (!this.KeyZoom.isKeyPress() && this.KeySwWeaponMode.isKeyPress()) {
-            gltd.zoomCamera(-0.1F * gltd.camera.getCameraZoom());
-        }
-
-        if (prevZoom != gltd.camera.getCameraZoom()) {
-            playSound("zoom", 0.1F, prevZoom < gltd.camera.getCameraZoom() ? 1.0F : 0.85F);
         }
 
         if (this.KeyCameraMode.isKeyDown()) {

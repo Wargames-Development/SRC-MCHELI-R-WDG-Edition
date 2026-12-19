@@ -234,8 +234,17 @@ public class MCH_EventHook extends W_EventHook {
                 event.setCanceled(true);
             } else if (item.getItem() instanceof MCH_ItemAircraft) {
                 ((MCH_ItemAircraft) item.getItem()).rideEntity(item, event.target, event.entityPlayer);
+                return;
             }
+        }
 
+        // A rider's hitbox can intercept the click before the hull or seat receives it.
+        if (event.isCanceled() || event.entityPlayer.isSneaking() || event.entityPlayer.ridingEntity != null
+            || !(event.target instanceof EntityPlayer || event.target instanceof MCH_EntityGunner)) return;
+        Entity mount = event.target.ridingEntity;
+        if ((mount instanceof MCH_EntityAircraft || mount instanceof MCH_EntitySeat)
+            && mount.riddenByEntity == event.target && mount.interactFirst(event.entityPlayer)) {
+            event.setCanceled(true);
         }
     }
 

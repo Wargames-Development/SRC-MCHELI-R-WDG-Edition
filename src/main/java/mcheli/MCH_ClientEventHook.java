@@ -32,6 +32,7 @@ import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.client.event.RenderLivingEvent.Specials.Post;
 import net.minecraftforge.client.event.RenderLivingEvent.Specials.Pre;
+import mcheli.plane.MCP_EntityPlane;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.world.WorldEvent.Unload;
 import org.lwjgl.opengl.GL11;
@@ -378,6 +379,16 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
     }
 
     public void entityJoinWorldEvent(EntityJoinWorldEvent event) {
+        // Re-enter tracking range at the last observed sweep instead of unfolding on spawn.
+        if (event.world.isRemote && event.entity instanceof MCP_EntityPlane) {
+            MCP_EntityPlane plane = (MCP_EntityPlane) event.entity;
+            MCH_EntityInfo info = MCH_EntityInfoClientTracker.getEntityInfo(plane.getEntityId());
+            if (plane.partWing != null && info != null && plane.getUniqueID().equals(info.aircraftUuid)
+                    && MCH_EntityInfoClientTracker.isEntityInLatestSnapshot(plane.getEntityId())
+                    && info.wingRotation >= 0 && info.wingRotation <= 90) {
+                plane.partWing.prevRotation = plane.partWing.rotation = info.wingRotation;
+            }
+        }
         if (event.entity.isEntityEqual(MCH_Lib.getClientPlayer())) {
             MCH_EntityInfoClientTracker.resetTracker();
             MCH_Lib.DbgLog(true, "MCH_ClientEventHook.entityJoinWorldEvent : " + event.entity, new Object[0]);

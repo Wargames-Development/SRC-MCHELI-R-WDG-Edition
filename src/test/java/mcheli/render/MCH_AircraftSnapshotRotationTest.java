@@ -10,6 +10,20 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_AircraftSnapshotRotationTest {
+    @Test public void distantWingsBlendLiveSamplesAndKeepLastAngleOnLegacyPackets() {
+        MCH_EntityInfo previous = snapshot(0, 0, 0, 0);
+        MCH_EntityInfo current = snapshot(0, 0, 0, 0);
+        previous.lastUpdateTime = 100;
+        current.lastUpdateTime = 200;
+        previous.wingRotation = 60;
+        current.wingRotation = 90;
+        assertEquals(90, MCH_RenderFarVehicle.snapshotWingRotation(current, null, 0, 200), 0);
+        assertEquals(75, MCH_RenderFarVehicle.snapshotWingRotation(current, previous, 0, 250), 0);
+        assertEquals(90, MCH_RenderFarVehicle.snapshotWingRotation(current, previous, 0, 350), 0);
+        current.wingRotation = Float.NaN;
+        assertEquals(75, MCH_RenderFarVehicle.snapshotWingRotation(current, previous, 75, 350), 0);
+    }
+
     @Test public void distantGearUsesSnapshotRotationAndLegacyPacketsPreserveTheLastPose() {
         MCH_EntityInfo sample = snapshot(0, 0, 0, 0);
         assertEquals(90, MCH_RenderFarVehicle.snapshotLandingGearRotation(sample, 90), 0);

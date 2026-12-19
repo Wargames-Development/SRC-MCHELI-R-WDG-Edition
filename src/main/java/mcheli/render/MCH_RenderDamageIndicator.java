@@ -3,10 +3,6 @@ package mcheli.render;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import mcheli.MCH_DamageIndicator;
 import mcheli.aircraft.MCH_EntityAircraft;
-import mcheli.helicopter.MCH_EntityHeli;
-import mcheli.plane.MCP_EntityPlane;
-import mcheli.tank.MCH_EntityTank;
-import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.wrapper.W_MOD;
 import mcheli.wrapper.W_ScaledResolution;
 import mcheli.wrapper.modelloader.W_ModelCustom;
@@ -123,21 +119,7 @@ public class MCH_RenderDamageIndicator {
      * 根据载具类型获取对应的贴图路径。
      */
     private static ResourceLocation getTextureForAircraft(MCH_EntityAircraft ac) {
-        if (ac.getTextureName() == null) return null;
-
-        String texturePath;
-        if (ac instanceof MCH_EntityHeli) {
-            texturePath = "textures/helicopters/" + ac.getTextureName() + ".png";
-        } else if (ac instanceof MCP_EntityPlane) {
-            texturePath = "textures/planes/" + ac.getTextureName() + ".png";
-        } else if (ac instanceof MCH_EntityTank) {
-            texturePath = "textures/tanks/" + ac.getTextureName() + ".png";
-        } else if (ac instanceof MCH_EntityVehicle) {
-            texturePath = "textures/vehicles/" + ac.getTextureName() + ".png";
-        } else {
-            texturePath = null;
-        }
-        return texturePath != null ? new ResourceLocation(W_MOD.DOMAIN, texturePath) : null;
+        return new ResourceLocation(W_MOD.DOMAIN, ac.getAcInfo().getTexturePath(ac.getTextureName()));
     }
 
     /**

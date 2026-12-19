@@ -252,6 +252,16 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * partialTicks);
     }
 
+    public double getClientHeatSeekerDistance(Entity observer) {
+        if (guidanceSystem.getLockCount() <= 0) return -1.0D;
+        if (this.snapshotHeatSeekerLockActive) {
+            MCH_EntityInfo snapshot = MCH_EntityInfoClientTracker.getEntityInfo(this.snapshotHeatSeekerTargetId);
+            return snapshot == null ? -1.0D : Math.sqrt(snapshot.getDistanceSqToEntity(observer));
+        }
+        Entity target = guidanceSystem.getLockingEntity();
+        return target == null ? -1.0D : Math.sqrt(observer.getDistanceSqToEntity(target));
+    }
+
     public boolean isClientHeatSeekerLocked() {
         return worldObj.isRemote && isPureHeatSeeker() && this.optionParameter1 > 0;
     }
@@ -514,10 +524,15 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             }
 
             double distanceSq = snapshot.getDistanceSqToEntity(cueOrigin);
-            if (distanceSq < bestDistanceSq) {
-                best = snapshot;
-                bestDistanceSq = distanceSq;
+            if (distanceSq >= bestDistanceSq) continue;
+            if (cueOrigin instanceof EntityPlayer) {
+                // A snapshot must not bypass a wall blocking the handheld sight.
+                Vec3 from = Vec3.createVectorHelper(cueOrigin.posX, cueOrigin.posY + cueOrigin.getEyeHeight(), cueOrigin.posZ);
+                Vec3 to = Vec3.createVectorHelper(snapshot.posX, snapshot.posY + 0.5D, snapshot.posZ);
+                if (worldObj.func_147447_a(from, to, false, true, false) != null) continue;
             }
+            best = snapshot;
+            bestDistanceSq = distanceSq;
         }
 
         if (best == null) {
@@ -606,7 +621,10 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         }
 
         double range = Math.max(1.0D, getInfo().maxLockOnRange);
-        return snapshot.getDistanceSqToEntity(prm.entity) <= range * range;
+        if (prm.entity instanceof EntityPlayer) {
+            range = Math.min(range, guidanceSystem.lockRange);
+        }
+        return range > 0.0D && snapshot.getDistanceSqToEntity(prm.entity) <= range * range;
     }
 
     private boolean isSnapshotAirTarget(MCH_EntityInfo snapshot) {

@@ -81,6 +81,23 @@ public class MCH_FmurMountedGunTest {
         }
     }
 
+    @Test public void m2hbBodyHitsRemoveSameHpFromBothHelicopters() throws Exception {
+        for (String mount : new String[]{"lav25", "m1161", "m1a1", "m1a2sepv3", "m2a3", "m2browning", "t90m"}) {
+            String name = "mg_" + mount + "_m2hb";
+            MCH_WeaponInfo gun = new MCH_WeaponInfo(name);
+            for (String line : java.nio.file.Files.readAllLines(java.nio.file.Paths.get("content/weapons", name + ".txt"))) {
+                String[] pair = line.split("=", 2);
+                if (pair.length == 2) gun.loadItemData(pair[0].trim().toLowerCase(java.util.Locale.ROOT), pair[1].trim());
+            }
+            gun.checkData();
+            float impact = gun.fmurBulletDamage * 13F * 0.5F * gun.damageFactor.damageVsHeli;
+            int bodyDamage = (int) (impact - 12F);
+            assertEquals(name, 4, bodyDamage);
+            assertEquals(name, 1F, bodyDamage * 100F / 400F, 0.001F);
+            assertEquals(name, 1.6F, bodyDamage * 100F / 250F, 0.001F);
+        }
+    }
+
     private static MCH_WeaponInfo configured() {
         MCH_WeaponInfo gun = new MCH_WeaponInfo("mounted");
         gun.loadItemData("type", "machinegun1");

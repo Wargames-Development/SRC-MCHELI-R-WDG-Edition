@@ -21,7 +21,7 @@ public class MCH_RenderShip extends MCH_RenderAircraft {
         GL11.glRotatef(yaw, 0.0F, -1.0F, 0.0F);
         GL11.glRotatef(pitch, 1.0F, 0.0F, 0.0F);
         GL11.glRotatef(roll, 0.0F, 0.0F, 1.0F);
-        bindTexture("textures/ships/" + ship.getTextureName() + ".png", ship);
+        bindTexture(ship.getAcInfo().getTexturePath(ship.getTextureName()), ship);
         renderBody(ship.getAcInfo().model);
     }
 

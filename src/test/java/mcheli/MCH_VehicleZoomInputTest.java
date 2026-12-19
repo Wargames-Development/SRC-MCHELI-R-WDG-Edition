@@ -8,13 +8,23 @@ import static org.junit.Assert.assertTrue;
 
 public class MCH_VehicleZoomInputTest {
     @Test
+    public void onlyStandaloneHeavyGunsLimitZoomToTwo() {
+        MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
+        for (String name : new String[]{"m2browning", "kord"}) {
+            assertEquals(2.0F, zoom.adjust(120, name), 0);
+            assertEquals(1.0F, zoom.adjust(-120, name), 0);
+        }
+        assertEquals(12.0F, zoom.adjust(120, "bradley"), 0);
+    }
+
+    @Test
     public void tapForChaseSightDoesNotChangeZoom() {
         MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
         assertFalse(zoom.update(true));
         assertFalse(zoom.update(true));
         assertTrue(zoom.update(false));
         assertFalse(zoom.update(false));
-        assertEquals(1.0F, zoom.adjust(0), 0.0F);
+        assertEquals(1.0F, zoom.adjust(0, "abrams"), 0.0F);
     }
 
     @Test
@@ -23,27 +33,27 @@ public class MCH_VehicleZoomInputTest {
         assertFalse(zoom.consumeWheel(false));
         zoom.update(true);
         assertTrue(zoom.consumeWheel(true));
-        assertEquals(1.5F, zoom.adjust(1), 0.0F);
+        assertEquals(1.5F, zoom.adjust(1, "abrams"), 0.0F);
         assertTrue(zoom.consumeWheel(true));
-        assertEquals(3.0F, zoom.adjust(3), 0.0F);
+        assertEquals(3.0F, zoom.adjust(3, "abrams"), 0.0F);
         assertFalse(zoom.update(false));
         assertFalse(zoom.consumeWheel(false));
-        assertEquals(3.0F, zoom.adjust(0), 0.0F);
+        assertEquals(3.0F, zoom.adjust(0, "abrams"), 0.0F);
         zoom.update(true);
         assertTrue(zoom.consumeWheel(true));
-        assertEquals(1.0F, zoom.adjust(-4), 0.0F);
+        assertEquals(1.0F, zoom.adjust(-4, "abrams"), 0.0F);
         assertFalse(zoom.update(false));
     }
 
     @Test
     public void zoomIsBoundedAndOnlyMountChangesResetSelection() {
         MCH_VehicleControls.ZoomInput zoom = new MCH_VehicleControls.ZoomInput();
-        assertEquals(1.0F, zoom.adjust(-120), 0.0F);
-        assertEquals(12.0F, zoom.adjust(120), 0.0F);
+        assertEquals(1.0F, zoom.adjust(-120, "abrams"), 0.0F);
+        assertEquals(12.0F, zoom.adjust(120, "abrams"), 0.0F);
         zoom.cancel();
-        assertEquals(11.5F, zoom.adjust(-1), 0.0F);
+        assertEquals(11.5F, zoom.adjust(-1, "abrams"), 0.0F);
         zoom.reset();
-        assertEquals(1.0F, zoom.adjust(0), 0.0F);
+        assertEquals(1.0F, zoom.adjust(0, "abrams"), 0.0F);
     }
 
     @Test

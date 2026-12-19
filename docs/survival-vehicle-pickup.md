@@ -28,9 +28,9 @@ survival pickup inherits the server's `BreakableOnlyPickaxe` setting unless its
 definition specifies its own value. With `SurvivalPickup = true` and
 `BreakableOnlyPickaxe = false`, survival players can pick up an empty M220 TOW or
 9M133 Kornet with a bare-hand hit. The normal rider and multiplayer attack
-checks still apply. A denied pickup attack
-follows ordinary combat damage rules; this setting does not make vehicles
-invulnerable.
+checks still apply. A rejected pickup leaves vehicle HP unchanged. This
+applies to direct player strikes with an empty hand or any held item.
+Projectiles and explosions still follow the usual damage rules.
 
 Creative removal bypasses the survival settings. Existing
 `DropItemInCreativeMode` and sneaking behavior still determine whether creative
@@ -49,8 +49,9 @@ content definitions to clients as usual. Definition reload also resets a removed
 
 ## Manual regression checklist
 
-1. With default config and no definition overrides, attack empty A-10 and Abrams
-   vehicles in survival. Neither becomes an item; ordinary damage still applies.
+1. With default config and no definition overrides, strike an M109, A-10 and
+   Abrams in survival with an empty hand, sword and pickaxe. Check that each
+   stays in place at the same HP. Verify a penetrating round can still damage it.
 2. Give the TOW `SurvivalPickup = true`. Pick up and place it in survival at full
    health, then repeat with a damaged launcher. With `ItemDamage = true`, HP must
    remain unchanged across each pickup/placement. Verify fuel/ammunition remain

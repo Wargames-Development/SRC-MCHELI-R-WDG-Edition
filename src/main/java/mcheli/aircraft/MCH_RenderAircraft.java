@@ -4,17 +4,14 @@ import mcheli.*;
 import mcheli.flare.MCH_EntityChaff;
 import mcheli.flare.MCH_EntityFlare;
 import mcheli.gui.MCH_Gui;
-import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
 import mcheli.multiplay.MCH_GuiTargetMarker;
 import mcheli.parachute.MCH_RenderParachute;
-import mcheli.plane.MCP_EntityPlane;
 import mcheli.render.MCH_RadarDisplayTextureManager;
 import mcheli.render.MCH_RenderFarVehicle;
 import mcheli.render.MCH_RWRDisplayTextureManager;
 import mcheli.render.MCH_TextureRenderUtil;
 import mcheli.render.MCH_WGMapOcclusion;
-import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tank.MCH_WheeledControlMath;
 import mcheli.uav.MCH_EntityUavStation;
@@ -1758,19 +1755,8 @@ public abstract class MCH_RenderAircraft extends W_Render {
     }
 
     private void bindAircraftTexture(MCH_EntityAircraft ac) {
-        if (ac == null) {
-            return;
-        }
-        if (ac instanceof MCP_EntityPlane) {
-            this.bindTexture("textures/planes/" + ac.getTextureName() + ".png", ac);
-        } else if (ac instanceof MCH_EntityHeli) {
-            this.bindTexture("textures/helicopters/" + ac.getTextureName() + ".png", ac);
-        } else if (ac instanceof MCH_EntityTank) {
-            this.bindTexture("textures/tanks/" + ac.getTextureName() + ".png", ac);
-        } else if (ac instanceof MCH_EntityVehicle) {
-            this.bindTexture("textures/vehicles/" + ac.getTextureName() + ".png", ac);
-        } else if (ac instanceof MCH_EntityShip) {
-            this.bindTexture("textures/ships/" + ac.getTextureName() + ".png", ac);
+        if (ac != null && ac.getAcInfo() != null) {
+            this.bindTexture(ac.getAcInfo().getTexturePath(ac.getTextureName()), ac);
         }
     }
 

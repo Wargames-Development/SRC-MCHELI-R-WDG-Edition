@@ -39,6 +39,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 
 import static org.junit.Assert.*;
@@ -289,6 +290,58 @@ public class MCH_GunnerEngagementTest {
         }
     }
 
+    @Test public void vehicleRejectsBareAndHeldMeleeBeforeDamageOrAttribution() throws Exception {
+        Fixture f = new Fixture(0);
+        Entity vehicle = (Entity) f.turret;
+        Object info = f.call(vehicle, "getAcInfo", new Class[0]);
+        f.load(info, "survivalpickup", "false");
+        TestPlayer player = TestPlayer.create(f.world);
+        Object before = f.call(vehicle, "getDamageTaken", new Class[0]);
+        assertFalse(vehicle.attackEntityFrom(DamageSource.causePlayerDamage(player), 1));
+        player.held = new ItemStack(new Item());
+        assertFalse(vehicle.attackEntityFrom(DamageSource.causePlayerDamage(player), 1000));
+        assertFalse(vehicle.attackEntityFrom(new net.minecraft.util.EntityDamageSource("melee", player), 1000));
+        assertEquals(before, f.call(vehicle, "getDamageTaken", new Class[0]));
+        assertFalse(vehicle.isDead);
+        assertNull(f.value(vehicle, "lastAttackedEntity"));
+    }
+
+    @Test public void playerProjectilesAndExplosionsAreNotMelee() throws Exception {
+        Fixture f = new Fixture(0);
+        TestPlayer player = TestPlayer.create(f.world);
+        Method direct = f.type("mcheli.aircraft.MCH_EntityAircraft").getDeclaredMethod("isDirectPlayerStrike", DamageSource.class);
+        direct.setAccessible(true);
+        assertEquals(false, direct.invoke(null, DamageSource.causeThrownDamage((Entity) f.gunner, player)));
+        assertEquals(false, direct.invoke(null, new net.minecraft.util.EntityDamageSource("explosion.player", player).setExplosion()));
+        assertEquals(false, direct.invoke(null, new net.minecraft.util.EntityDamageSource("bullet", player).setProjectile()));
+    }
+
+    @Test public void staleServerFlagDoesNotDelayTheFourthTickFlareRelease() throws Exception {
+        Fixture f = new Fixture(0);
+        Object ac = f.turret;
+        Class[] none = new Class[0];
+        Object info = f.call(ac, "getAcInfo", none);
+        f.load(info, "flaretype", "1");
+        f.load(info, "haschaff", "true");
+        f.load(info, "flarereleasecooldown", "4");
+        f.load(info, "chaffreleasecooldown", "4");
+        f.call(ac, "setCountermeasureStateClient", new Class[]{int.class, int.class}, 5, 5);
+        f.world.isRemote = true;
+        f.call(ac, "setCommonStatus", new Class[]{int.class, boolean.class, boolean.class}, 0, true, true);
+        Object flare = f.value(ac, "flareDv");
+        Object chaff = f.value(ac, "chaff");
+        f.field(flare, "flareType").setInt(flare, 1);
+        f.field(flare, "tick").setInt(flare, f.integer(info, "flareReleaseCooldown"));
+        f.field(chaff, "tick").setInt(chaff, f.integer(info, "chaffReleaseCooldown"));
+        for (int tick = 1; tick <= 4; tick++) {
+            f.call(flare, "update", none);
+            f.call(chaff, "onUpdate", none);
+            assertEquals(tick == 4, f.call(ac, "canUseChaff", none));
+            assertEquals(tick == 4, f.call(ac, "canUseFlare", none));
+        }
+        assertEquals(true, f.call(ac, "getCommonStatus", new Class[]{int.class}, 0));
+    }
+
     @Test public void mountedFiftyCalUsesHeliFactorOnlyOnDirectHelicopterHits() throws Exception {
         org.junit.Assume.assumeNotNull(System.getProperty("mcheli.test.fmurClasses"));
         Fixture f = new Fixture(0);
@@ -320,6 +373,11 @@ public class MCH_GunnerEngagementTest {
         assertMountedDamage(f, gun, intent, heli, apply, 13F);
         f.load(info, "fmurtracerinterval", "1");
         assertMountedDamage(f, gun, intent, heli, apply, 13F);
+        f.load(info, "damagefactor", "helicopter,2.5");
+        for (String interval : new String[]{"1", "0"}) {
+            f.load(info, "fmurtracerinterval", interval);
+            assertMountedDamage(f, gun, intent, heli, apply, 16.25F);
+        }
         f.load(info, "damagefactor", "heli,1.9");
         assertMountedDamage(f, gun, intent, heli, apply, 12.35F);
         f.load(info, "fmurtracerinterval", "0");
@@ -332,7 +390,8 @@ public class MCH_GunnerEngagementTest {
         assertTrue((Boolean) f.call(gun, "shot", new Class[]{intent.getClass()}, intent));
         Entity bullet = f.world.spawned.get(f.world.spawned.size() - 1);
         DamageSource source = (DamageSource) f.call(bullet, "getBulletDamage", new Class[]{boolean.class}, false);
-        assertEquals(expected, (Float) apply.invoke(null, heli, source, 6.5F), 0.0001F);
+        float scaled = (Float) apply.invoke(null, heli, source, 6.5F);
+        assertEquals(expected, scaled, 0.0001F);
         assertEquals(6.5F, (Float) apply.invoke(null, f.turret, source, 6.5F), 0F);
         assertEquals(1F, f.field(bullet, "damage").getFloat(bullet), 0F);
     }
@@ -436,6 +495,57 @@ public class MCH_GunnerEngagementTest {
         }
     }
 
+    @Test public void pilotedPlaneTakesOffAcrossMixedDirtPathsButStopsAtLedges() throws Exception {
+        Fixture f = new Fixture(0);
+        f.world.floorY = 63;
+        Object info = f.type("mcheli.plane.MCP_PlaneInfo").getConstructor(String.class).newInstance("path_test");
+        f.load(info, "speed", "1.5");
+        Method update = f.type("mcheli.plane.MCP_EntityPlane").getDeclaredMethod("onUpdate_Server");
+        update.setAccessible(true);
+        Random random = new Random(1710);
+        for (int run = 0; run < 32; ++run) {
+            // Cross a seam in either direction, then vary the density of 15/16-height paths.
+            boolean startOnPath = run % 2 == 0;
+            f.world.paths = new boolean[4][32];
+            for (boolean[] row : f.world.paths) {
+                for (int z = 0; z < 4; ++z) row[z] = startOnPath;
+                row[4] = !startOnPath;
+                for (int z = 5; z < row.length; ++z) {
+                    row[z] = random.nextInt(10) <= run % 10;
+                }
+            }
+            boolean ledge = run >= 30;
+            f.world.riseZ = ledge ? 7 : Integer.MAX_VALUE;
+            f.world.rise = TestWorld.WALL;
+            f.world.wallZ = run == 31 ? 7 : Integer.MIN_VALUE;
+            Entity plane = (Entity) update.getDeclaringClass().getConstructor(World.class).newInstance(f.world);
+            f.call(plane, "setAcInfo", new Class[]{f.type("mcheli.aircraft.MCH_AircraftInfo")}, info);
+            f.field(plane, "planeInfo").set(plane, info);
+            plane.riddenByEntity = TestPlayer.create(f.world);
+            plane.setPosition(2, (startOnPath ? 63.9375D : 64.0D) + plane.yOffset, 1);
+            plane.onGround = true;
+            f.call(plane, "setCurrentThrottle", new Class[]{double.class}, 1.0D);
+            for (int tick = 0; tick < 40; ++tick) {
+                update.invoke(plane);
+                if (!ledge) {
+                    assertTrue("Premature lift at z=" + plane.posZ, plane.posZ >= 9 || plane.boundingBox.minY <= 64);
+                    assertTrue("Roll restarted on runway " + run, plane.posZ < 14 || plane.boundingBox.minY > 64);
+                    assertTrue("Lost speed on runway " + run + " at z=" + plane.posZ, plane.motionZ > 0);
+                    assertFalse(plane.isCollidedHorizontally);
+                }
+                if (plane.boundingBox.minY > 65.0D) break;
+            }
+            if (ledge) {
+                assertTrue(plane.posZ > 3 && plane.boundingBox.maxZ <= 7);
+                assertTrue(plane.boundingBox.minY <= 64);
+                assertEquals(0.0D, (Double) f.call(plane, "getCurrentThrottle", new Class[0]), 0.0D);
+            } else {
+                assertTrue("Grounded on mixed runway " + run, plane.boundingBox.minY > 65);
+                assertFalse(plane.onGround);
+            }
+        }
+    }
+
     @Test public void planeTaxisAcrossSlabsAndStopsAtFullBlockLedges() throws Exception {
         Fixture f = new Fixture(0);
         Entity plane = (Entity) f.type("mcheli.plane.MCP_EntityPlane").getConstructor(World.class).newInstance(f.world);
@@ -510,10 +620,9 @@ public class MCH_GunnerEngagementTest {
         poseConstructor.setAccessible(true);
         Object pose = poseConstructor.newInstance();
         Class<?> definitionType = f.type("mcheli.render.MCH_RenderFarVehicle$RenderDefinition");
-        java.lang.reflect.Constructor<?> definitionConstructor = definitionType.getDeclaredConstructor(
-            infoType, String.class, net.minecraft.util.ResourceLocation.class);
+        java.lang.reflect.Constructor<?> definitionConstructor = definitionType.getDeclaredConstructor(infoType);
         definitionConstructor.setAccessible(true);
-        Object definition = definitionConstructor.newInstance(info, "planes", null);
+        Object definition = definitionConstructor.newInstance(info);
         Class<?> snapshotType = f.type("mcheli.MCH_EntityInfo");
         Method observe = poseType.getDeclaredMethod("observe", snapshotType, long.class);
         observe.setAccessible(true);
@@ -592,6 +701,71 @@ public class MCH_GunnerEngagementTest {
             assertEquals(access, allowed, ((Entity) f.gunner).isDead);
             assertEquals("Occupied turret must not open its inventory on the removal click", 0, player.inventoriesOpened);
         }
+    }
+
+    @Test public void deniedBoardingOnlyNotifiesThePlayerTryingToBoard() throws Exception {
+        Fixture f = new Fixture(0);
+        Entity vehicle = (Entity) f.turret;
+        TestPlayer driver = TestPlayer.create(f.world);
+        TestPlayer visitor = TestPlayer.create(f.world);
+        driver.name = "driver";
+        f.world.getScoreboard().func_151392_a(driver.getCommandSenderName(), "wge_t1");
+        f.world.getScoreboard().func_151392_a(visitor.getCommandSenderName(), "wge_t2");
+        driver.mountEntity(vehicle);
+
+        visitor.setSneaking(true);
+        assertFalse(vehicle.interactFirst(visitor));
+        assertNull(f.value(vehicle, "boardingMessage"));
+        visitor.setSneaking(false);
+        assertFalse(vehicle.interactFirst(visitor));
+        assertSame(visitor, f.value(vehicle, "boardingRecipient"));
+        assertEquals("Boarding denied. You must be in the same faction or team.", f.value(vehicle, "boardingMessage"));
+        assertNull(visitor.ridingEntity);
+        assertSame(driver, vehicle.riddenByEntity);
+    }
+
+    @Test public void boardingUsesLowestFreePassengerEvenWhenClickingAnOccupiedSeat() throws Exception {
+        Fixture f = new Fixture(0);
+        Entity vehicle = (Entity) f.turret;
+        Object info = f.call(vehicle, "getAcInfo", new Class[0]);
+        for (int i = 0; i < 3; i++) f.load(info, "addseat", "0,1,0");
+        f.field(info, "mobSeatNum").setInt(info, 3);
+        Class<?> seatType = f.type("mcheli.aircraft.MCH_EntitySeat");
+        Entity[] seats = (Entity[]) java.lang.reflect.Array.newInstance(seatType, 3);
+        for (int i = 0; i < seats.length; i++) {
+            seats[i] = (Entity) seatType.getConstructor(World.class).newInstance(f.world);
+            f.field(seats[i], "seatID").setInt(seats[i], i);
+            f.call(seats[i], "setParent", new Class[]{f.type("mcheli.aircraft.MCH_EntityAircraft")}, vehicle);
+        }
+        f.field(vehicle, "seats").set(vehicle, seats);
+        TestPlayer driver = TestPlayer.create(f.world);
+        driver.ridingEntity = vehicle;
+        vehicle.riddenByEntity = driver;
+        TestPlayer first = TestPlayer.create(f.world);
+        TestPlayer second = TestPlayer.create(f.world);
+        TestPlayer waiting = TestPlayer.create(f.world);
+        assertTrue(seats[1].interactFirst(first));
+        assertSame(seats[0], first.ridingEntity);
+        assertTrue(seats[0].interactFirst(second));
+        assertSame(seats[1], second.ridingEntity);
+        assertTrue(vehicle.interactFirst(waiting));
+        assertNull(waiting.ridingEntity);
+        assertEquals("Vehicle is full", f.value(vehicle, "boardingMessage"));
+        assertSame(waiting, f.value(vehicle, "boardingRecipient"));
+        assertNull("rack space cannot take players", seats[2].riddenByEntity);
+        first.ridingEntity = null;
+        seats[0].riddenByEntity = null;
+        // The invisible driver's hitbox can receive the click instead of the hull.
+        net.minecraftforge.event.entity.player.EntityInteractEvent click =
+            new net.minecraftforge.event.entity.player.EntityInteractEvent(waiting, driver) {
+                @Override public boolean isCancelable() { return true; }
+            };
+        f.call(f.type("mcheli.MCH_EventHook").newInstance(), "entityInteractEvent",
+            new Class[]{net.minecraftforge.event.entity.player.EntityInteractEvent.class}, click);
+        assertTrue(click.isCanceled());
+        assertSame(seats[0], waiting.ridingEntity);
+        assertSame(second, seats[1].riddenByEntity);
+        assertSame(driver, vehicle.riddenByEntity);
     }
 
     @Test public void shiftRightClickAlsoRemovesAnOccupiedPassengerSeatGunner() throws Exception {
@@ -1291,6 +1465,12 @@ public class MCH_GunnerEngagementTest {
 
     public static class TestVehicle extends MCH_EntityVehicle {
         public int shots;
+        EntityPlayer boardingRecipient;
+        String boardingMessage;
+        @Override protected void showBoardingMessage(EntityPlayer player, String message) {
+            boardingRecipient = player;
+            boardingMessage = message;
+        }
         public TestVehicle(World world) { super(world); }
         @Override public boolean useCurrentWeapon(MCH_WeaponParam intent) {
             ++shots; return true;
@@ -1300,7 +1480,9 @@ public class MCH_GunnerEngagementTest {
     }
 
     private static final class TestPlayer extends EntityPlayer {
+        private String name;
         int inventoriesOpened;
+        ItemStack held;
         private boolean sneaking;
         private UUID identity;
         TestPlayer(World world) { super(world, new GameProfile(UUID.randomUUID(), "test_player")); }
@@ -1316,10 +1498,11 @@ public class MCH_GunnerEngagementTest {
             return player;
         }
         @Override public UUID getUniqueID() { return identity; }
-        @Override public String getCommandSenderName() { return "test_player"; }
+        @Override public String getCommandSenderName() { return name == null ? "test_player" : name; }
         @Override public boolean isSneaking() { return sneaking; }
         @Override public void setSneaking(boolean value) { sneaking = value; }
-        @Override public net.minecraft.item.ItemStack getCurrentEquippedItem() { return null; }
+        @Override public net.minecraft.item.ItemStack getCurrentEquippedItem() { return held; }
+        @Override public net.minecraft.item.ItemStack getHeldItem() { return held; }
         @Override public void addChatMessage(IChatComponent message) { }
         @Override public boolean canCommandSenderUseCommand(int level, String command) { return false; }
         @Override public ChunkCoordinates getPlayerCoordinates() { return new ChunkCoordinates(0, 64, 0); }
@@ -1332,9 +1515,13 @@ public class MCH_GunnerEngagementTest {
             @Override public AxisAlignedBB getCollisionBoundingBoxFromPool(World world, int x, int y, int z) { return null; }
         };
         private static final Block WALL = new Block(Material.rock) { };
+        private static final Block PATH = new Block(Material.grass) {
+            { this.setBlockBounds(0.0F, 0.0F, 0.0F, 1.0F, 0.9375F, 1.0F); }
+        };
         private static final Block SLAB = new Block(Material.rock) {
             { this.setBlockBounds(0.0F, 0.0F, 0.0F, 1.0F, 0.5F, 1.0F); }
         };
+        boolean[][] paths;
         int wallZ = Integer.MIN_VALUE;
         int floorY = Integer.MIN_VALUE;
         int riseZ = Integer.MAX_VALUE;
@@ -1356,6 +1543,8 @@ public class MCH_GunnerEngagementTest {
         @Override public void calculateInitialSkylight() { }
         @Override public Block getBlock(int x, int y, int z) {
             ++blockQueries;
+            if (y == floorY && paths != null && x >= 0 && x < paths.length
+                    && z >= 0 && z < paths[x].length && paths[x][z]) return PATH;
             if (z == wallZ || y == floorY) return WALL;
             return z >= riseZ && y == floorY + 1 ? rise : AIR;
         }

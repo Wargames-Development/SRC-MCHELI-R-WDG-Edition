@@ -566,7 +566,7 @@ public class MCH_RenderFarVehicle {
             if (definition == null) continue;
             String textureName = aircraft != null ? aircraft.getTextureName() : null;
             ResourceLocation texture = textureName == null || textureName.isEmpty() || textureName.equals(definition.info.name)
-                    ? definition.texture : new ResourceLocation("mcheli", "textures/" + definition.directory + "/" + textureName + ".png");
+                    ? definition.texture : new ResourceLocation("mcheli", definition.info.getTexturePath(textureName));
             if (W_TextureUtil.preload(manager, texture)) continue;
             return;
         }
@@ -903,6 +903,10 @@ public class MCH_RenderFarVehicle {
         }
     }
 
+    public static boolean isCapturingModel() {
+        return activeRenderer != null && (activeRenderer.physicalCapture || activeRenderer.precisionLayer.isActive());
+    }
+
     public static void clearNativeShaderDraws() {
         nativeShaderDraws.clear();
     }
@@ -949,6 +953,16 @@ public class MCH_RenderFarVehicle {
         return dx * dx + dy * dy + dz * dz <= range * range;
     }
 
+    static float snapshotWingRotation(MCH_EntityInfo contact, MCH_EntityInfo previous, float fallback, long now) {
+        float end = contact.wingRotation;
+        if (!(end >= 0 && end <= 90)) return fallback;
+        if (previous == null || !(previous.wingRotation >= 0 && previous.wingRotation <= 90)) return end;
+        long interval = contact.lastUpdateTime - previous.lastUpdateTime;
+        if (interval <= 0 || interval > 250L) return end;
+        float blend = clamp((float)(now - contact.lastUpdateTime) / interval, 0.0F, 1.0F);
+        return previous.wingRotation + (end - previous.wingRotation) * blend;
+    }
+
     static float snapshotLandingGearRotation(MCH_EntityInfo contact, float previous) {
         float rotation = contact != null ? contact.landingGearRotation : Float.NaN;
         return Float.isFinite(rotation) && rotation >= 0.0F && rotation <= 90.0F ? rotation : previous;
@@ -979,7 +993,7 @@ public class MCH_RenderFarVehicle {
             this.renderHelicopterRotors((MCH_HeliInfo)info);
         }
         if (info instanceof MCP_PlaneInfo) {
-            this.renderPlaneParts((MCP_PlaneInfo)info);
+            this.renderPlaneParts((MCP_PlaneInfo)info, pose.wingRotation);
         }
         if (!info.partCrawlerTrack.isEmpty()) {
             GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
@@ -1016,15 +1030,9 @@ public class MCH_RenderFarVehicle {
         }
     }
 
-    private void renderPlaneParts(MCP_PlaneInfo info) {
+    private void renderPlaneParts(MCP_PlaneInfo info, float wingRotation) {
         this.renderRestingParts(info, info.nozzles);
-        for (Object object : info.wingList) {
-            MCP_PlaneInfo.Wing wing = (MCP_PlaneInfo.Wing)object;
-            MCH_RenderAircraft.renderPart(wing.model, info.model, wing.modelName);
-            if (wing.pylonList != null) {
-                this.renderRestingParts(info, wing.pylonList);
-            }
-        }
+        MCP_RenderPlane.renderWings(info, wingRotation);
         for (Object object : info.rotorList) {
             MCP_PlaneInfo.Rotor rotor = (MCP_PlaneInfo.Rotor)object;
             MCH_RenderAircraft.renderPart(rotor.model, info.model, rotor.modelName);
@@ -1158,9 +1166,7 @@ public class MCH_RenderFarVehicle {
         if (definition != null) {
             return definition;
         }
-        String directory = info.getDirectoryName();
-        definition = new RenderDefinition(info, directory,
-            new ResourceLocation("mcheli", "textures/" + directory + "/" + info.name + ".png"));
+        definition = new RenderDefinition(info);
         this.definitions.put(className + ':' + info.name, definition);
         return definition;
     }
@@ -1175,27 +1181,19 @@ public class MCH_RenderFarVehicle {
         }
 
         MCH_AircraftInfo info = null;
-        String directory = null;
         if (isVehicleClass(className, "mcheli.helicopter.MCH_EntityHeli", ".helicopter.")) {
             info = MCH_HeliInfoManager.get(entityName);
-            directory = "helicopters";
         } else if (isVehicleClass(className, "mcheli.plane.MCP_EntityPlane", ".plane.")) {
             info = MCP_PlaneInfoManager.get(entityName);
-            directory = "planes";
         } else if (isVehicleClass(className, "mcheli.tank.MCH_EntityTank", ".tank.")) {
             info = MCH_TankInfoManager.get(entityName);
-            directory = "tanks";
         } else if (isVehicleClass(className, "mcheli.vehicle.MCH_EntityVehicle", ".vehicle.")) {
             info = MCH_VehicleInfoManager.get(entityName);
-            directory = "vehicles";
         } else if (isVehicleClass(className, "mcheli.ship.MCH_EntityShip", ".ship.")) {
             info = MCH_ShipInfoManager.get(entityName);
-            directory = "ships";
         }
 
-        RenderDefinition definition = info != null
-            ? new RenderDefinition(info, directory, new ResourceLocation("mcheli", "textures/" + directory + "/" + info.name + ".png"))
-            : null;
+        RenderDefinition definition = info != null ? new RenderDefinition(info) : null;
         if (definition != null) {
             this.definitions.put(key, definition);
         }
@@ -1327,12 +1325,10 @@ public class MCH_RenderFarVehicle {
     private static final class RenderDefinition {
         private final MCH_AircraftInfo info;
         private final ResourceLocation texture;
-        private final String directory;
 
-        private RenderDefinition(MCH_AircraftInfo info, String directory, ResourceLocation texture) {
+        private RenderDefinition(MCH_AircraftInfo info) {
             this.info = info;
-            this.directory = directory;
-            this.texture = texture;
+            this.texture = new ResourceLocation("mcheli", info.getTexturePath(info.name));
         }
     }
 
@@ -1347,10 +1343,11 @@ public class MCH_RenderFarVehicle {
         private float roll;
         private float turretYaw;
         private float turretPitch;
-        private MCH_EntityInfo previousAimContact;
+        private MCH_EntityInfo previousContact;
         private float weaponAimBlend = 1.0F;
         private float[] savedTankAim = new float[0];
         private float landingGearRotation;
+        private float wingRotation;
         private ResourceLocation texture;
         private String textureName;
         private String entityClassName;
@@ -1392,13 +1389,14 @@ public class MCH_RenderFarVehicle {
                 this.visualAircraft = null;
                 this.lightmapBrightness = -1;
                 this.landingGearRotation = 0.0F;
+                this.wingRotation = 0.0F;
                 this.clearTerrainOcclusion();
                 this.initialized = false;
             }
             this.aircraftUuid = contact.aircraftUuid;
             this.lastContactSeenMillis = now;
             if (this.contact == null || contact.lastUpdateTime >= this.contact.lastUpdateTime) {
-                if (contact != this.contact) this.previousAimContact = this.contact;
+                if (contact != this.contact) this.previousContact = this.contact;
                 this.contact = contact;
                 if (contact.packedLight >= 0) {
                     this.lightmapBrightness = contact.packedLight;
@@ -1413,9 +1411,15 @@ public class MCH_RenderFarVehicle {
                 this.contact = null;
                 this.initialized = false;
                 this.landingGearRotation = 0.0F;
+                this.wingRotation = 0.0F;
                 this.clearTerrainOcclusion();
             }
             this.aircraftUuid = aircraft.getUniqueID();
+            if (aircraft instanceof MCP_EntityPlane) {
+                MCP_EntityPlane plane = (MCP_EntityPlane) aircraft;
+                float start = plane.getPrevWingRotation();
+                this.wingRotation = start + (plane.getWingRotation() - start) * partialTicks;
+            }
             this.landingGearRotation = aircraft.getPrevLandingGearRotation()
                 + (aircraft.getLandingGearRotation() - aircraft.getPrevLandingGearRotation()) * partialTicks;
             double targetX = aircraft.lastTickPosX + (aircraft.posX - aircraft.lastTickPosX) * partialTicks;
@@ -1468,8 +1472,7 @@ public class MCH_RenderFarVehicle {
             }
             if (!currentTexture.equals(this.textureName)) {
                 this.textureName = currentTexture;
-                this.texture = new ResourceLocation("mcheli", "textures/" + definition.directory + "/"
-                    + currentTexture + ".png");
+                this.texture = new ResourceLocation("mcheli", definition.info.getTexturePath(currentTexture));
             }
             this.lastUpdateMillis = now;
             this.lastRenderFrame = renderFrame;
@@ -1482,6 +1485,7 @@ public class MCH_RenderFarVehicle {
         private void update(MCH_EntityInfo contact, long now, int renderFrame) {
             this.ensureIdentity(contact.entityClassName, contact.entityName);
             this.landingGearRotation = snapshotLandingGearRotation(contact, this.landingGearRotation);
+            this.wingRotation = snapshotWingRotation(contact, this.previousContact, this.wingRotation, now);
             double ageTicks = Math.max(0.0D, Math.min(2.0D, (now - contact.lastUpdateTime) / 50.0D));
             double targetX = contact.posX + (contact.posX - contact.lastTickPosX) * ageTicks;
             double targetY = contact.posY + (contact.posY - contact.lastTickPosY) * ageTicks;
@@ -1518,7 +1522,7 @@ public class MCH_RenderFarVehicle {
 
         private void updateWeaponAim(long now) {
             if (this.contact == null || this.contact.tankWeaponAim == null) return;
-            MCH_EntityInfo previous = this.previousAimContact;
+            MCH_EntityInfo previous = this.previousContact;
             long interval = previous == null ? 0L : this.contact.lastUpdateTime - previous.lastUpdateTime;
             this.weaponAimBlend = interval > 0L && interval <= 250L
                 ? clamp((float)(now - this.contact.lastUpdateTime) / interval, 0.0F, 1.0F) : 1.0F;
@@ -1577,7 +1581,7 @@ public class MCH_RenderFarVehicle {
 
         private WeaponAim previousWeaponAim(int weaponId, WeaponAim[] current) {
             if (weaponId < 0) return null;
-            WeaponAim[] previous = this.previousAimContact == null ? null : this.previousAimContact.tankWeaponAim;
+            WeaponAim[] previous = this.previousContact == null ? null : this.previousContact.tankWeaponAim;
             return previous != null && previous.length == current.length ? previous[weaponId] : current[weaponId];
         }
 
@@ -1592,6 +1596,7 @@ public class MCH_RenderFarVehicle {
                 this.visualAircraft = null;
                 this.lightmapBrightness = -1;
                 this.landingGearRotation = 0.0F;
+                this.wingRotation = 0.0F;
                 this.clearTerrainOcclusion();
                 this.initialized = false;
             }

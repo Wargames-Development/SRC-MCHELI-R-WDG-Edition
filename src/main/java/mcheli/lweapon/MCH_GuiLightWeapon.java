@@ -11,6 +11,7 @@ import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.gltd.MCH_EntityGLTD;
 import mcheli.gui.MCH_Gui;
 import mcheli.weapon.MCH_LaserStateStore;
+import mcheli.weapon.MCH_WeaponAAMissile;
 import mcheli.weapon.MCH_WeaponBase;
 import mcheli.weapon.MCH_WeaponGuidanceSystem;
 import mcheli.wrapper.W_McClient;
@@ -161,28 +162,21 @@ public class MCH_GuiLightWeapon extends MCH_Gui {
     }
 
     void drawRange(EntityPlayer player, MCH_WeaponGuidanceSystem gs, boolean canFire, int color1, int color2) {
-        //if {
-        //if is not rpg
-        String msgLockDist = "[--.--]";
-
-        int color = color2;
-        if (gs.getLockCount() > 0) {
-            Entity target = gs.getLockingEntity();
-            if (target != null) {
-                double dx = target.posX - player.posX;
-                double dz = target.posZ - player.posZ;
-                msgLockDist = String.format("[%.2f]", new Object[]{Double.valueOf(Math.sqrt(dx * dx + dz * dz))});
-                color = canFire ? color1 : color2;
-                MCH_Config var10000 = MCH_MOD.config;
-                if (!MCH_Config.HideKeybind.prmBool && gs.isLockComplete()) {
-                    var10000 = MCH_MOD.config;
-                    String k = MCH_KeyName.getDescOrName(MCH_Config.KeyAttack.prmInt);
-                    this.drawCenteredString("Shot : " + k, super.centerX, super.centerY + 65, -805306369);
-                }
-            }
+        MCH_WeaponAAMissile seeker = MCH_ClientLightWeaponTickHandler.handheldHeatSeeker();
+        Entity target = gs.getLockingEntity();
+        double distance = -1.0D;
+        if (seeker != null) {
+            distance = seeker.getClientHeatSeekerDistance(player);
+        } else if (target != null) {
+            distance = Math.hypot(target.posX - player.posX, target.posZ - player.posZ);
         }
-
-        this.drawCenteredString(msgLockDist, super.centerX, super.centerY + 50, color);
+        boolean complete = seeker != null ? seeker.isClientHeatSeekerLocked() : gs.isLockComplete();
+        if (distance >= 0.0D && complete && !MCH_Config.HideKeybind.prmBool) {
+            String key = MCH_KeyName.getDescOrName(MCH_Config.KeyAttack.prmInt);
+            this.drawCenteredString("Shot : " + key, super.centerX, super.centerY + 65, -805306369);
+        }
+        String range = distance >= 0.0D ? String.format("[%.2f]", distance) : "[--.--]";
+        this.drawCenteredString(range, super.centerX, super.centerY + 50, distance >= 0.0D && canFire ? color1 : color2);
     }
     //}
 
@@ -371,7 +365,7 @@ public class MCH_GuiLightWeapon extends MCH_Gui {
         MCH_Config var10001 = MCH_MOD.config;
         this.drawString(MCH_KeyName.getDescOrName(MCH_Config.KeyCameraMode.prmInt), OffX, OffY + 10, color);
         var10001 = MCH_MOD.config;
-        this.drawString(MCH_KeyName.getDescOrName(MCH_Config.KeyZoom.prmInt), OffX, OffY + 20, color);
+        this.drawString(MCH_KeyName.getDescOrName(MCH_Config.KeyZoom.prmInt) + " + Wheel", OffX, OffY + 20, color);
         if (canSwitchMode) {
             var10001 = MCH_MOD.config;
             this.drawString(MCH_KeyName.getDescOrName(MCH_Config.KeySwWeaponMode.prmInt), OffX, OffY + 30, color);

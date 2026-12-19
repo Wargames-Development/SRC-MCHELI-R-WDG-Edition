@@ -32,6 +32,7 @@ public final class MCH_RadarSignature {
                 range *= side + (rear - side) * ((aspect - 90.0D) / 90.0D);
             }
         }
+        range *= target.radarDetectionRangeFactor;
         return dx * dx + dy * dy + dz * dz <= range * range;
     }
 

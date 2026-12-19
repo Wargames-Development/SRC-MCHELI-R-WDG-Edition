@@ -4,12 +4,9 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Lib;
 import mcheli.mob.MCH_EntityGunner;
-import mcheli.mob.MCH_ItemSpawnGunner;
-import mcheli.tool.MCH_ItemWrench;
 import mcheli.wrapper.W_Entity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
@@ -184,16 +181,7 @@ public class MCH_EntitySeat extends W_Entity {
             if (player.isSneaking() && this.riddenByEntity instanceof MCH_EntityGunner) {
                 return this.riddenByEntity.interactFirst(player);
             }
-            if (!getParent().checkTeam(player)) return false;
-            ItemStack itemStack = player.getCurrentEquippedItem();
-            if (itemStack != null && itemStack.getItem() instanceof MCH_ItemSpawnGunner)
-                return getParent().interactFirst(player);
-            if (itemStack != null && itemStack.getItem() instanceof MCH_ItemWrench)
-                return getParent().interactFirst(player);
-            if (this.riddenByEntity != null || player.ridingEntity != null) return false;
-            if (!canRideMob(player)) return false;
-            player.mountEntity(this);
-            return true;
+            return getParent().interactFirst(player);
         }
         return false;
     }

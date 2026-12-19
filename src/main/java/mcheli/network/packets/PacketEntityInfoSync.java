@@ -28,6 +28,7 @@ public class PacketEntityInfoSync extends PacketBase {
     private static final int ARM_EXTENSION_MAGIC = 0x41524D31; // "ARM1"
     private static final int LANDING_GEAR_EXTENSION_MAGIC = 0x47454152; // "GEAR"
     private static final int TANK_AIM_EXTENSION_MAGIC = 0x41494D31; // "AIM1"
+    private static final int WING_EXTENSION_MAGIC = 0x574E4731; // "WNG1"
     private static final int CARGO_CANOPY_EXTENSION_MAGIC = 0x434E5031; // "CNP1"
     private static final int WEAPON_AIM_BYTES = 4 * Float.BYTES;
 
@@ -112,7 +113,8 @@ public class PacketEntityInfoSync extends PacketBase {
         buf.writeInt(entities.size());
         for (MCH_EntityInfo info : entities) buf.writeFloat(info.landingGearRotation);
         writeTankAimExtension(buf);
-        writeCargoCanopyExtension(buf);
+        writePartExtension(buf, CARGO_CANOPY_EXTENSION_MAGIC);
+        writePartExtension(buf, WING_EXTENSION_MAGIC);
     }
 
     @Override
@@ -150,39 +152,47 @@ public class PacketEntityInfoSync extends PacketBase {
         readArmExtension(buf);
         readLandingGearExtension(buf);
         readTankAimExtension(buf);
-        readCargoCanopyExtension(buf);
+        readPartExtension(buf, CARGO_CANOPY_EXTENSION_MAGIC);
+        readPartExtension(buf, WING_EXTENSION_MAGIC);
     }
 
-    private void writeCargoCanopyExtension(ByteBuf buf) {
+    private void writePartExtension(ByteBuf buf, int magic) {
         int countIndex = -1;
         int records = 0;
         for (int i = 0; i < entities.size(); ++i) {
-            float offset = entities.get(i).cargoCanopyOffset;
-            if (!Float.isFinite(offset) || Math.abs(offset) > 16) continue;
+            MCH_EntityInfo info = entities.get(i);
+            float value = magic == WING_EXTENSION_MAGIC ? info.wingRotation : info.cargoCanopyOffset;
+            if (!validPartValue(magic, value)) continue;
             if (countIndex < 0) {
-                buf.writeInt(CARGO_CANOPY_EXTENSION_MAGIC);
+                buf.writeInt(magic);
                 countIndex = buf.writerIndex();
                 buf.writeInt(0);
             }
-            buf.writeInt(i).writeFloat(offset);
+            buf.writeInt(i).writeFloat(value);
             ++records;
         }
         if (countIndex >= 0) buf.setInt(countIndex, records);
     }
 
-    private void readCargoCanopyExtension(ByteBuf buf) {
-        if (buf.readableBytes() < 8 || buf.getInt(buf.readerIndex()) != CARGO_CANOPY_EXTENSION_MAGIC) return;
+    private void readPartExtension(ByteBuf buf, int magic) {
+        if (buf.readableBytes() < 8 || buf.getInt(buf.readerIndex()) != magic) return;
         buf.readInt();
         int records = buf.readInt();
         if (records < 0 || records > entities.size() || records > buf.readableBytes() / 8) return;
         int previousIndex = -1;
         for (int i = 0; i < records; ++i) {
             int index = buf.readInt();
-            float offset = buf.readFloat();
+            float value = buf.readFloat();
             if (index <= previousIndex || index >= entities.size()) return;
             previousIndex = index;
-            if (Float.isFinite(offset) && Math.abs(offset) <= 16) entities.get(index).cargoCanopyOffset = offset;
+            if (!validPartValue(magic, value)) continue;
+            if (magic == WING_EXTENSION_MAGIC) entities.get(index).wingRotation = value;
+            else entities.get(index).cargoCanopyOffset = value;
         }
+    }
+
+    private static boolean validPartValue(int magic, float value) {
+        return magic == WING_EXTENSION_MAGIC ? value >= 0 && value <= 90 : Math.abs(value) <= 16;
     }
 
     private void writeTankAimExtension(ByteBuf buf) {

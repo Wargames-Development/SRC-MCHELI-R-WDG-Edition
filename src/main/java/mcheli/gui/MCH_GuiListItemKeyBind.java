@@ -24,7 +24,7 @@ public class MCH_GuiListItemKeyBind extends MCH_GuiListItem {
         this.buttonReset = new GuiButton(idReset, posX + 240, 0, 40, 20, MCH_I18n.format("gui.mcheli.key.key_reset"));
         this.config = prm;
         this.lastPushButton = null;
-        this.setKeycode(prm.prmInt);
+        this.setKeycode(prm.assignedKey());
     }
 
     public void mouseReleased(int x, int y) {

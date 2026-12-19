@@ -32,7 +32,7 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
         super.updateKeybind(config);
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeySwitchMode.prmInt);
         this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyBrake, super.KeyPutToRack, super.KeyDownFromRack};
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyBrake, super.KeyPutToRack, super.KeyDownFromRack};
     }
 
     protected void update(EntityPlayer player, MCH_EntityTank tank) {
@@ -188,20 +188,6 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
                     } else if (tank.canUnfoldHatch()) {
                         pc.switchHatch = 1;
                         send = true;
-                    }
-                }
-            }
-        }
-        if (!tank.isDestroyed() && this.KeyAirburstDistReset.isKeyDown()) {
-            if (tank.getSeatIdByEntity(player) <= 1) {
-                if (tank.getCurrentWeapon(player) != null) {
-                    MCH_WeaponSet ws = tank.getCurrentWeapon(player);
-                    if (ws.getCurrentWeapon() != null) {
-                        MCH_WeaponBase wb = ws.getCurrentWeapon();
-                        if (wb.getInfo() != null && wb.getInfo().canAirburst) {
-                            tank.resetAirburstDistance(player, wb);
-                            playSoundOK();
-                        }
                     }
                 }
             }

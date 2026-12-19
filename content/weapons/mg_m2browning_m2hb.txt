@@ -1,7 +1,7 @@
 DisplayName = M2HB .50 Cal HMG
 Type = MachineGun1
 Power = 9
-Acceleration = 15.0
+Acceleration = 30.0
 Gravity = -0.008
 Explosion = 0
 Explosionblock = 0
@@ -17,7 +17,7 @@ MaxHeatCount = 200
 SoundPitch = 1.0
 Sound = M3M_F
 DamageFactor = tank,0.1
-DamageFactor = helicopter,2
+DamageFactor = helicopter,2.5
 DamageFactor = plane,2
 DamageFactor = player, 1.0
 Reloadtime = 100

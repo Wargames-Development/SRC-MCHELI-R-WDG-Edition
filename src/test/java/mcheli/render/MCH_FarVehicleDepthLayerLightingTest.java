@@ -1,9 +1,11 @@
 package mcheli.render;
 
 import mcheli.MCH_EntityInfo;
+import mcheli.MCH_ModelManager;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_RenderAircraft;
 import mcheli.plane.MCP_PlaneInfo;
+import mcheli.plane.MCP_RenderPlane;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tank.MCH_TankInfo;
 import mcheli.weapon.MCH_WeaponInfo;
@@ -148,6 +150,63 @@ public class MCH_FarVehicleDepthLayerLightingTest {
         layer.finish(completed, 0, 1, projection.get(10), projection.get(14));
     }
 
+    @Test public void exhaustSurvivesCaptureWithoutAirframeBehindIt() throws Exception {
+        Field cache = MCH_ModelManager.class.getDeclaredField("map");
+        cache.setAccessible(true);
+        java.util.Map models = (java.util.Map)cache.get(null);
+        Method draw = MCP_RenderPlane.class.getDeclaredMethod("drawExhaustModel", String.class, boolean.class);
+        draw.setAccessible(true);
+        String key = "exhaustflames/test_plume";
+        Object previous = models.put(key, new MatrixProbe() {
+            @Override public void renderAll() {
+                GL11.glBegin(GL11.GL_QUADS);
+                // A transparent front face must not write depth. Both visible layers must blend.
+                plumeFace(-118, 0);
+                plumeFace(-120, 0.5F);
+                plumeFace(-122, 0.5F);
+                GL11.glEnd();
+            }
+        });
+        try {
+            for (boolean capture : new boolean[] {false, true}) {
+                MCH_FarVehicleDepthLayer layer = new MCH_FarVehicleDepthLayer();
+                assertTrue(layer.begin(0, 0, -500, new MCP_PlaneInfo("plume"),
+                        0, 0, 0, 112, modelview, projection));
+                try {
+                    GL11.glDisable(GL11.GL_TEXTURE_2D);
+                    GL11.glDisable(GL11.GL_LIGHTING);
+                    GL11.glDisable(GL11.GL_CULL_FACE);
+                    GL11.glEnable(GL11.GL_DEPTH_TEST);
+                    GL11.glEnable(GL11.GL_ALPHA_TEST);
+                    draw.invoke(null, "test_plume", capture);
+                    FloatBuffer depth = BufferUtils.createFloatBuffer(1);
+                    GL11.glReadPixels(32, 32, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, depth);
+                    FloatBuffer matrix = BufferUtils.createFloatBuffer(16);
+                    GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, matrix);
+                    float front = (1 - matrix.get(10) + matrix.get(14) / 120) * 0.5F;
+                    assertEquals(capture ? front : 1, depth.get(0), 0.00001F);
+                } finally {
+                    layer.finish(true, 0, 1, projection.get(10), projection.get(14));
+                }
+                ByteBuffer pixel = BufferUtils.createByteBuffer(4);
+                GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
+                GL11.glReadPixels(32, 32, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel);
+                assertEquals(capture ? 192 : 0, pixel.get(0) & 255, 1);
+            }
+        } finally {
+            if (previous == null) models.remove(key);
+            else models.put(key, previous);
+        }
+    }
+
+    private static void plumeFace(float z, float alpha) {
+        GL11.glColor4f(1, 0, 0, alpha);
+        GL11.glVertex3f(-20, -20, z);
+        GL11.glVertex3f(20, -20, z);
+        GL11.glVertex3f(20, 20, z);
+        GL11.glVertex3f(-20, 20, z);
+    }
+
     @Test public void bomberCaptureContainsTailAndNoseAcrossHandoff() {
         MCP_PlaneInfo bomber = new MCP_PlaneInfo("b1b_capture");
         bomber.bbZmin = -53; bomber.bbZmax = 12;
@@ -280,7 +339,7 @@ public class MCH_FarVehicleDepthLayerLightingTest {
         assertNotEquals(nativeBarrel[4], barrel.values[4], 0.00001F);
     }
 
-    private static final class MatrixProbe implements IModelCustom {
+    private static class MatrixProbe implements IModelCustom {
         private float[] values;
         @Override public String getType() { return "matrix-probe"; }
         @Override public void renderAll() {

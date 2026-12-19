@@ -6,6 +6,22 @@ import net.minecraft.item.Item;
 
 public class MCH_ShipInfo extends MCH_AircraftInfo {
     public MCH_ItemShip item;
+    public boolean breakLilyPads;
+
+    @Override
+    public void loadItemData(String item, String data) {
+        if ("BreakLilyPads".equalsIgnoreCase(item)) {
+            breakLilyPads = toBool(data);
+        } else {
+            super.loadItemData(item, data);
+        }
+    }
+
+    @Override
+    public void preReload() {
+        super.preReload();
+        breakLilyPads = false;
+    }
 
     public MCH_ShipInfo(String name) {
         super(name);

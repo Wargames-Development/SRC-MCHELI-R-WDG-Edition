@@ -1,12 +1,15 @@
 package mcheli.ship;
 
+import mcheli.MCH_Config;
 import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_PacketStatusRequest;
 import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 
@@ -198,6 +201,21 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         }
     }
 
+    // Clear the swept hull before collision resolution can stop the boat. Include pads
+    // supporting an already grounded hull, even when it has lost all forward motion.
+    void clearLilyPads(AxisAlignedBB hull) {
+        int minY = MathHelper.floor_double(hull.minY - 0.125D);
+        int maxY = MathHelper.floor_double(hull.maxY);
+        for (int x = MathHelper.floor_double(hull.minX); x < hull.maxX; x++) {
+            for (int z = MathHelper.floor_double(hull.minZ); z < hull.maxZ; z++) {
+                if (!worldObj.blockExists(x, 64, z)) continue;
+                for (int y = minY; y <= maxY; y++) {
+                    if (worldObj.getBlock(x, y, z) == Blocks.waterlily) clearCollisionBlock(x, y, z);
+                }
+            }
+        }
+    }
+
     private void updateHull(MCH_ShipInfo info) {
         double depth = canFloatWater() ? getWaterDepth() : 0.0D;
         boolean powered = helmActive && !isDestroyed() && MCH_ShipMotion.afloat(depth, onGround)
@@ -241,6 +259,10 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
             motionZ *= 0.5D;
         }
         getDataWatcher().updateObject(17, rotationYaw);
+        if (info.breakLilyPads && MCH_Config.Collision_DestroyBlock.prmBool
+            && (onGround || motionX != 0.0D || motionZ != 0.0D || motionY < 0.0D)) {
+            clearLilyPads(boundingBox.addCoord(motionX, motionY, motionZ));
+        }
         moveEntity(motionX, motionY, motionZ);
         onUpdate_updateBlock();
         if (riddenByEntity != null && riddenByEntity.isDead) unmountEntity();

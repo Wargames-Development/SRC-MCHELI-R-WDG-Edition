@@ -88,7 +88,7 @@ public class MCH_MissileDetector {
                 }
 
                 if (var4 != null) {
-                    if (this.ac.getAcInfo().hasDIRCM && this.ac.isFlareUsing()) {
+                    if (this.ac.isDIRCMUsing()) {
                         this.destroyMissileFlare();
                     }
                     if (this.ac.isECMJammerUsing()) {
@@ -183,7 +183,7 @@ public class MCH_MissileDetector {
                 }
             }
             if (msl.targetEntity != null && (this.ac.isMountedEntity(msl.targetEntity) || msl.targetEntity.equals(this.ac))) {
-                if (msl.getInfo().isHeatSeekerMissile) {
+                if (msl.getInfo() != null && msl.getInfo().isHeatSeekerMissile) {
                     msl.setTargetEntity(null);
                 }
             }
@@ -374,8 +374,9 @@ public class MCH_MissileDetector {
             this.ac.useChaff();
             return;
         }
-        if (this.ac.canUseECMJammer()) {
-            this.ac.useECMJammer(operator);
+        // Automatic radar defense is restricted to real ECM, including gunners beyond seat one.
+        if (this.ac.haveECMJammer() && this.ac.canUseECMJammer()) {
+            this.ac.ecmJammer.onUse(operator);
         }
     }
 

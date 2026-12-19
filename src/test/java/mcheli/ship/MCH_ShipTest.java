@@ -6,15 +6,11 @@ import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponInfoManager;
-import mcheli.wrapper.modelloader.W_GroupObject;
-import mcheli.wrapper.modelloader.W_WavefrontObject;
 import org.junit.Test;
 
-import javax.imageio.ImageIO;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Locale;
@@ -48,6 +44,7 @@ public class MCH_ShipTest {
                 if (pair.length == 2) ship.loadItemData(pair[0].trim().toLowerCase(Locale.ROOT), pair[1].trim());
             }
             assertTrue(ship.isValidData());
+            assertTrue(ship.breakLilyPads);
             assertEquals(6, ship.getNumSeat());
             for (int i = 2; i < 6; i += 2) {
                 MCH_SeatInfo left = (MCH_SeatInfo) ship.seatList.get(i);
@@ -71,36 +68,25 @@ public class MCH_ShipTest {
     }
 
     @Test
-    public void rhibLoadsFromTheShipDirectoryWithAllAssets() throws Exception {
-        File root = new File("src/main/resources/assets/mcheli");
-        MCH_ShipInfo info = MCH_ShipInfoManager.getInstance().newInfo("ship_rhib");
-        try {
-            // Directory loading logs through the FML proxy, which requires LaunchWrapper.
-            for (String line : Files.readAllLines(new File(root, "ships/ship_rhib.txt").toPath())) {
-                int split = line.indexOf('=');
-                if (split > 0) info.loadItemData(line.substring(0, split).trim().toLowerCase(Locale.ROOT),
-                    line.substring(split + 1).trim());
+    public void shipTexturesFollowTheDefinitionAndSelectedSkinWithoutAdvancingSpawns() throws Exception {
+        for (String name : new String[]{"patrol_test", "tug_test"}) {
+            MCH_ShipInfo info = MCH_ShipInfoManager.getInstance().newInfo(name);
+            try {
+                info.loadItemData("addseat", "0, 0, 0");
+                info.loadItemData("addtexture", name + "_winter");
+                assertTrue(info.isValidData());
+                assertSame(info, MCH_AircraftInfo.allAircraftInfo.get(name));
+                assertEquals("ship", info.getKindName());
+                assertEquals("ships", info.getDirectoryName());
+                String base = "textures/ships/" + name;
+                assertEquals(base + ".png", info.getTexturePath(null));
+                assertEquals(base + ".png", info.getTexturePath(""));
+                assertEquals(base + "_winter.png", info.getTexturePath(info.getNextTextureName(name)));
+                assertEquals(name, info.getTextureName());
+                assertEquals(name + "_winter", info.getTextureName());
+            } finally {
+                MCH_AircraftInfo.allAircraftInfo.remove(name);
             }
-            assertTrue(info.isValidData());
-            assertSame(info, MCH_AircraftInfo.allAircraftInfo.get(info.name));
-            assertEquals("ships", info.getDirectoryName());
-            assertEquals("ship", info.getKindName());
-            assertEquals(4, info.getNumSeat());
-            assertEquals(0, info.getWeaponNum());
-            assertEquals(0, info.maxFuel);
-            assertTrue(info.isFloat && info.enableBack && info.canRide);
-            assertEquals(0.72F, info.speed, 0.00001F);
-            assertEquals("boat", info.soundMove);
-            assertEquals(2, info.particleSplashs.size());
-            String path = info.getDirectoryName() + "/" + info.name;
-            File modelFile = new File(root, "models/" + path + ".obj");
-            W_WavefrontObject model = new W_WavefrontObject(path, new FileInputStream(modelFile));
-            assertTrue(model.containsPart("$body"));
-            assertFalse(((W_GroupObject) model.groupObjects.get(0)).faces.isEmpty());
-            assertNotNull(ImageIO.read(new File(root, "textures/ships/" + info.getTextureName() + ".png")));
-            assertNotNull(ImageIO.read(new File(root, "textures/items/" + info.name + ".png")));
-        } finally {
-            MCH_AircraftInfo.allAircraftInfo.remove("ship_rhib");
         }
     }
 

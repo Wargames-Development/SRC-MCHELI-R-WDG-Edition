@@ -82,8 +82,7 @@ public class MCH_GuiGLTD extends MCH_AircraftCommonGui {
             if (!MCH_Config.HideKeybind.prmBool || MCH_Key.isKeyDown(MCH_Config.KeyVehicleHints.prmInt)) {
                 drawHint("Call support", MCH_Config.KeyUseWeapon.prmInt, height - 53, color);
                 drawHint("Camera mode", MCH_Config.KeyCameraMode.prmInt, height - 42, color);
-                drawHint("Zoom in", MCH_Config.KeyZoom.prmInt, height - 31, color);
-                drawHint("Zoom out", MCH_Config.KeySwWeaponMode.prmInt, height - 20, color);
+                drawHint("Wheel zoom", MCH_Config.KeyVehicleZoom.prmInt, height - 31, color);
                 int exit = MCH_Config.KeyUnmount.prmInt;
                 drawHint("Dismount", exit != 0 ? exit : mc.gameSettings.keyBindSneak.getKeyCode(), height - 9, color);
             }

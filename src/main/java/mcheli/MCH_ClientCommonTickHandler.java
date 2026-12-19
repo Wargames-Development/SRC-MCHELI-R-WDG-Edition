@@ -180,7 +180,8 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     private Entity gpsMount;
     private MCH_EntityAircraft gpsAircraft;
     private Vec3[] gpsTapAim;
-    private boolean gpsTapMark, gpsTapAirburst;
+    private boolean gpsTapMark;
+    private final MCH_AirburstHold airburstHold = new MCH_AirburstHold();
 
     public String gpsHoldCountdown() {
         return gpsHold.countdown(System.nanoTime());
@@ -769,18 +770,24 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         this.lastAppliedCameraMode = mode;
     }
 
-    private boolean setAlternateAirburst() {
-        EntityPlayer player = this.mc.thePlayer;
-        if (player == null || player.isDead || this.mc.currentScreen != null || !this.mc.inGameHasFocus) return false;
-        MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
-        MCH_WeaponBase weapon = aircraft == null ? null : aircraft.getManualAirburstWeapon(player);
-        if (weapon == null) return false;
-        // The existing configurable binding already handles the click if both bindings coincide.
-        if (MCH_Config.KeyAirburstDistReset.prmInt != MCH_Config.KeyAlternateAirburst.prmInt) {
+    private boolean updateAirburst(boolean changed) {
+        if (!changed && !alternateAirburst.isKeyPress() && !alternateAirburst.isKeyUp()) return false;
+        EntityPlayer player = mc.thePlayer;
+        boolean valid = !changed && player != null && !player.isDead && mc.currentScreen == null && mc.inGameHasFocus
+            && !MCH_Key.isKeyDown(MCH_Config.KeyGpsControl.prmInt);
+        MCH_EntityAircraft aircraft = valid ? MCH_EntityAircraft.getAircraft_RiddenOrControl(player) : null;
+        MCH_WeaponBase weapon = aircraft == null || aircraft.isDead ? null : aircraft.getManualAirburstWeapon(player);
+        MCH_AirburstHold.Action action = airburstHold.update(weapon, alternateAirburst.isKeyDown(),
+            alternateAirburst.isKeyPress(), System.nanoTime());
+        if (action == MCH_AirburstHold.Action.SET) {
             aircraft.resetAirburstDistance(player, weapon);
             MCH_ClientTickHandlerBase.playSoundOK();
+        } else if (action == MCH_AirburstHold.Action.RESET) {
+            weapon.setAirburstDist(0);
+            MCH_MOD.getPacketHandler().sendToServer(new mcheli.network.packets.PacketAirburstDistReset(aircraft.getEntityId(), 0));
+            MCH_ClientTickHandlerBase.playSoundOK();
         }
-        return true;
+        return weapon != null && alternateAirburst.isKeyPress();
     }
 
     private void updateGpsInput(boolean mark, boolean airburst, boolean rebound) {
@@ -789,7 +796,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         boolean control = MCH_Key.isKeyDown(MCH_Config.KeyGpsControl.prmInt);
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
-        boolean valid = !rebound && !control && player != null && !player.isDead && player.worldObj == mc.theWorld
+        // A shared middle button belongs to manual airburst while that weapon is selected.
+        if (airburst && alternateAirburst.key == keyMarkGunnerGps.key) mark = false;
+        boolean sharedHold = airburst && (alternateAirburst.key == clear || alternateAirburst.key == single);
+        boolean valid = !sharedHold && !rebound && !control && player != null && !player.isDead && player.worldObj == mc.theWorld
             && mc.currentScreen == null && mc.inGameHasFocus && mc.gameSettings.thirdPersonView == 0
             && aircraft != null && !aircraft.isDead && !aircraft.isDestroyed()
             && (aircraft.canCreateGpsWaypoint(player) || aircraft.getIsGunnerMode(player))
@@ -802,13 +812,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             gpsMount = player.ridingEntity;
             gpsAircraft = aircraft;
             gpsTapMark = mark && keyMarkGunnerGps.key == gpsHold.activeKey();
-            gpsTapAirburst = airburst && alternateAirburst.key == gpsHold.activeKey();
             if (gpsTapMark) gpsTapAim = mcheli.render.MCH_RenderGPSPosition.getRenderedGunnerAim(player);
             mark &= !gpsTapMark;
-            airburst &= !gpsTapAirburst;
         } else if (action == MCH_GpsHold.Action.TAP) {
             mark |= gpsTapMark;
-            airburst |= gpsTapAirburst;
             tapAim = gpsTapAim;
         }
         if (gpsHold.activeKey() == 0) {
@@ -817,7 +824,6 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             gpsAircraft = null;
             gpsTapAim = null;
         }
-        if (airburst && setAlternateAirburst() && keyMarkGunnerGps.key == alternateAirburst.key) mark = false;
         WGMapGpsClientBridge.tickGunnerWaypoint(mc, keyMarkGunnerGps.key != 0, mark, control,
             MCH_Key.isKeyDown(MCH_Config.KeyGpsShift.prmInt), tapAim,
             action == MCH_GpsHold.Action.CLEAR_ALL, action == MCH_GpsHold.Action.DELETE_AIMED);
@@ -833,11 +839,9 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         boolean changed = alternateAirburst == null || alternateAirburst.key != alternate;
         if (changed) alternateAirburst = new MCH_Key(alternate);
         alternateAirburst.update();
-        boolean alternatePressed = !changed && alternateAirburst.isKeyDown();
+        boolean airburst = updateAirburst(changed);
         if (Loader.isModLoaded("wgmap")) {
-            updateGpsInput(!bindingChanged && keyMarkGunnerGps.isKeyDown(), alternatePressed, bindingChanged || changed);
-        } else if (alternatePressed) {
-            setAlternateAirburst();
+            updateGpsInput(!bindingChanged && keyMarkGunnerGps.isKeyDown(), airburst, bindingChanged || changed);
         }
         World world = super.mc.theWorld;
         if (world != null) {
@@ -1506,6 +1510,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
             }
             if ((event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS
                 || event.type == RenderGameOverlayEvent.ElementType.HEALTH
+                || event.type == RenderGameOverlayEvent.ElementType.ARMOR
                 || event.type == RenderGameOverlayEvent.ElementType.FOOD
                 || event.type == RenderGameOverlayEvent.ElementType.EXPERIENCE
                 || event.type == RenderGameOverlayEvent.ElementType.HOTBAR)

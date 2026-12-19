@@ -12,6 +12,7 @@ import mcheli.integration.wgmap.client.WGMapGpsClientBridge;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.weapon.MCH_GPSPosition;
 import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_LaserGuidanceSystem;
 import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.entity.player.EntityPlayer;
 import mcheli.aircraft.MCH_EntityAircraft;
@@ -48,6 +49,7 @@ public final class MCH_VehicleControls {
     private static long zoomReadoutUntil;
     private static String zoomReadout;
     private static int requestedSlot = -1;
+    private static final int[] weaponSlots = new int[9];
 
     private MCH_VehicleControls() {}
 
@@ -125,13 +127,23 @@ public final class MCH_VehicleControls {
     }
 
     static void handleSeatCycleKey(Minecraft mc, int key) {
-        if (mc.currentScreen != null || key == 0 || (key != MCH_Config.KeyModifiedPreviousSeat.prmInt && key != MCH_Config.KeyModifiedNextSeat.prmInt)
-            || !isVehicleModifierHeld()) return;
+        if (mc.currentScreen != null || key == 0) return;
+        boolean modified = isVehicleModifierHeld();
+        int previous = modified ? MCH_Config.KeyModifiedPreviousSeat.prmInt : MCH_Config.KeyVehiclePreviousSeat.prmInt;
+        int next = modified ? MCH_Config.KeyModifiedNextSeat.prmInt : MCH_Config.KeyVehicleNextSeat.prmInt;
+        if (key != previous && key != next) return;
         MCH_EntityAircraft current = occupied(mc);
         if (current == null || current.getSeatIdByEntity(mc.thePlayer) < 0 || current.getAcInfo() == null
             || current.getAcInfo().getNumSeat() < 2) return;
+        // A populated hotbar slot owns the unmodified number. Alt can always cycle seats.
+        if (!modified) {
+            int count = current.getWeaponBarSlots(mc.thePlayer, weaponSlots);
+            for (int i = 0; i < count; i++) {
+                if (mc.gameSettings.keyBindsHotbar[i].getKeyCode() == key) return;
+            }
+        }
         MCH_PacketSeatPlayerControl packet = new MCH_PacketSeatPlayerControl();
-        packet.switchSeat = (byte) (key == MCH_Config.KeyModifiedPreviousSeat.prmInt ? 2 : 1);
+        packet.switchSeat = (byte) (key == previous ? 2 : 1);
         W_Network.sendToServer(packet);
     }
 
@@ -225,11 +237,33 @@ public final class MCH_VehicleControls {
         requestedSlot = -1;
     }
 
+    private static boolean scrollHandheld(Minecraft mc, int wheel) {
+        if (wheel == 0 || mc.thePlayer == null || mc.currentScreen != null || !mc.inGameHasFocus
+                || !MCH_Key.isKeyDown(mc.thePlayer.ridingEntity instanceof mcheli.gltd.MCH_EntityGLTD
+                    ? MCH_Config.KeyVehicleZoom.prmInt : MCH_Config.KeyZoom.prmInt)) return false;
+        int steps = wheel / 120;
+        if (steps == 0) steps = Integer.signum(wheel);
+        if (mc.thePlayer.ridingEntity instanceof mcheli.gltd.MCH_EntityGLTD) {
+            mcheli.gltd.MCH_EntityGLTD gltd = (mcheli.gltd.MCH_EntityGLTD) mc.thePlayer.ridingEntity;
+            gltd.zoomCamera(0.1F * steps * gltd.camera.getCameraZoom());
+            return true;
+        }
+        net.minecraft.item.ItemStack stack = mc.thePlayer.getHeldItem();
+        if (stack == null || mc.thePlayer.ridingEntity != null) return false;
+        if (stack.getItem() instanceof mcheli.lweapon.MCH_ItemLightWeaponBase) {
+            mcheli.lweapon.MCH_ClientLightWeaponTickHandler.scrollZoom(
+                (mcheli.lweapon.MCH_ItemLightWeaponBase) stack.getItem(), steps);
+        } else if (stack.getItem() instanceof mcheli.tool.rangefinder.MCH_ItemRangeFinder) {
+            mcheli.tool.MCH_ClientToolTickHandler.scrollZoom(steps);
+        } else return false;
+        return true;
+    }
+
     static boolean handleMouse(Minecraft mc, MouseEvent event) {
         MCH_EntityAircraft current = occupied(mc);
         if (current == null || mc.currentScreen != null || !mc.inGameHasFocus) {
             zoomInput.cancel();
-            return false;
+            return scrollHandheld(mc, event.dwheel);
         }
         updateMount(mc);
         int button = event.button - 100;
@@ -245,7 +279,8 @@ public final class MCH_VehicleControls {
         // A mount or seat change can reset the gesture while the zoom button is still down.
         if (zoomInput.consumeWheel(MCH_Key.isKeyDown(binding))) {
             if (mc.gameSettings.thirdPersonView == 0) {
-                zoomReadout = String.format(Locale.ROOT, "ZOOM %.1fx", zoomInput.adjust(steps));
+                String name = current.getAcInfo() == null ? null : current.getAcInfo().name;
+                zoomReadout = String.format(Locale.ROOT, "ZOOM %.1fx", zoomInput.adjust(steps, name));
                 zoomReadoutUntil = System.nanoTime() + 1_500_000_000L;
             } else if (MCH_ServerSettings.enableCamDistChange) {
                 targetChaseDistance = MathHelper.clamp_float(targetChaseDistance - steps * 1.5F, 3.0F, 80.0F);
@@ -253,6 +288,11 @@ public final class MCH_VehicleControls {
         } else if (MCH_Config.CycleRadarWithMouseWheel.prmBool && !current.isDestroyed()
                 && !current.isPilotReloading() && usesGpsWaypoints(current.getCurrentWeapon(mc.thePlayer))) {
             selectGpsWaypoint(mc.thePlayer, -steps);
+        } else if (MCH_Config.CycleRadarWithMouseWheel.prmBool && !current.isDestroyed()
+                && !current.isPilotReloading() && !current.isAirToGroundGunnerMode(mc.thePlayer)
+                && current.getSeatIdByEntity(mc.thePlayer) >= 0 && current.getSeatIdByEntity(mc.thePlayer) <= 1
+                && MCH_RenderRWR.isArmNarrowBandCurrentWeapon(current, mc.thePlayer)) {
+            if (MCH_RenderRWR.cycleArmEmitter(mc.thePlayer, current, -steps) == 1) MCH_ClientTickHandlerBase.playSoundOK();
         } else if (MCH_Config.CycleRadarWithMouseWheel.prmBool && current.getAcInfo() != null
                 && !current.isDestroyed() && !current.isPilotReloading() && current.getAcInfo().enableRadar
                 && current.isRadarEnabledRuntime() && !current.isAirToGroundGunnerMode(mc.thePlayer)
@@ -272,14 +312,26 @@ public final class MCH_VehicleControls {
             zoomInput.cancel();
             return;
         }
-        // A tap only switches between the MBT sight and chase view. Zoom belongs to the wheel.
         if (!zoomInput.update(held)) return;
+        MCH_WeaponSet weapon = aircraft.getCurrentWeapon(mc.thePlayer);
+        if (MCH_Config.KeyLaserDesignation.prmInt == MCH_Config.KeyVehicleZoom.prmInt
+                && weapon != null && weapon.getCurrentWeapon() != null
+                && weapon.getCurrentWeapon().getGuidanceSystem() instanceof MCH_LaserGuidanceSystem) {
+            zoomInput.laserTap = weapon;
+            return;
+        }
         if (mc.gameSettings.thirdPersonView == 0) {
             restoreChaseAfterOptic(mc);
         } else if (mc.gameSettings.thirdPersonView == 1 && hasSelectedMbtOptic(aircraft, mc.thePlayer)) {
             mc.gameSettings.thirdPersonView = 0;
             returnToChaseAfterOptic = true;
         }
+    }
+
+    public static boolean consumeLaserTap(MCH_EntityAircraft current, EntityPlayer player) {
+        MCH_WeaponSet tapped = zoomInput.laserTap;
+        zoomInput.laserTap = null;
+        return tapped != null && current == aircraft && tapped == current.getCurrentWeapon(player);
     }
 
     public static boolean usesGpsWaypoints(MCH_WeaponSet weapon) {
@@ -372,12 +424,14 @@ public final class MCH_VehicleControls {
     }
 
     static final class ZoomInput {
+        private MCH_WeaponSet laserTap;
         private boolean pressed;
         private boolean scrolled;
         private float selected = 1.0F;
 
-        float adjust(int steps) {
-            selected = MathHelper.clamp_float(selected + steps * 0.5F, 1.0F, 12.0F);
+        float adjust(int steps, String vehicleName) {
+            float maximum = VehicleHudProfile.usesSimpleGunSight(vehicleName) ? 2.0F : 12.0F;
+            selected = MathHelper.clamp_float(selected + steps * 0.5F, 1.0F, maximum);
             return selected;
         }
 
@@ -400,6 +454,7 @@ public final class MCH_VehicleControls {
         }
 
         void cancel() {
+            laserTap = null;
             pressed = false;
             scrolled = false;
         }

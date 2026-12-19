@@ -34,7 +34,8 @@ import net.minecraft.util.AxisAlignedBB;
 public class MCP_EntityPlane extends MCH_EntityAircraft {
 
     static final float MAX_TAXI_STEP = 0.5F;
-    private static final double RUNWAY_TOLERANCE = 0.05D;
+    // Et Futurum dirt paths can have a 15/16-block collision surface.
+    private static final double RUNWAY_TOLERANCE = 1.0D / 16.0D;
     private static final double TERRAIN_CONTACT_MARGIN = 1.0E-7D;
     public float soundVolume;
     public MCH_Parts partNozzle;
@@ -371,7 +372,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         float configuredStep = super.stepHeight;
         super.stepHeight = Math.min(configuredStep, MAX_TAXI_STEP);
         try {
-            super.moveEntity(x, y, z);
+            super.moveEntity(x, y, z, taxiing ? RUNWAY_TOLERANCE : 0.0D);
         } finally {
             super.stepHeight = configuredStep;
         }
@@ -387,8 +388,10 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         double x = posX - 0.5D * Math.sin(yaw);
         double z = posZ + 0.5D * Math.cos(yaw);
         double y = boundingBox.minY;
-        AxisAlignedBB probe = AxisAlignedBB.getBoundingBox(x - 0.05D, y - RUNWAY_TOLERANCE, z - 0.05D,
-                x + 0.05D, y + RUNWAY_TOLERANCE, z + 0.05D);
+        // Touching faces alone do not intersect in 1.7.10.
+        double reach = RUNWAY_TOLERANCE + TERRAIN_CONTACT_MARGIN;
+        AxisAlignedBB probe = AxisAlignedBB.getBoundingBox(x - 0.05D, y - reach, z - 0.05D,
+                x + 0.05D, y + reach, z + 0.05D);
         for (Object collision : getCollidingBoundingBoxes(this, probe)) {
             if (isLevelRunway(((AxisAlignedBB) collision).maxY, y)) return true;
         }
@@ -898,7 +901,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         }
 
         // Position packets in 1.7.10 do not carry the server's ground-contact flag.
-        this.clientFixedWingGrounded = this.usesPilotedFixedWingFlight() && this.hasGroundBelow(0.0D, 0.0D, 0.05D);
+        this.clientFixedWingGrounded = this.usesPilotedFixedWingFlight() && this.hasGroundBelow(0.0D, 0.0D, RUNWAY_TOLERANCE);
         if (clientFixedWingGrounded && W_Lib.isClientPlayer(this.getRiddenByEntity())
                 && (hasBlockImmediatelyInFrontOfEntityBox() || (getThrottle() == 0 && !hasLevelRunwayAhead()))) {
             setCurrentThrottle(0.0D);
@@ -958,7 +961,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     static boolean isLevelRunway(double height, double reference) {
-        return Math.abs(height - reference) <= RUNWAY_TOLERANCE;
+        return Math.abs(height - reference) <= RUNWAY_TOLERANCE + TERRAIN_CONTACT_MARGIN;
     }
 
     static double forwardComponent(double x, double z, double yawRadians) {
@@ -979,7 +982,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             throttleBack = 0.0F;
         }
         taxiing = pilotedFixedWing && (super.onGround || (taxiing ? hasTaxiGround(0, 0)
-            : super.motionY == 0.0D && hasGroundBelow(0, 0, 0.05D)));
+            : super.motionY == 0.0D && hasGroundBelow(0, 0, RUNWAY_TOLERANCE)));
         if (!taxiing) runwayDistance = 0.0D;
         boolean airborneFixedWing = pilotedFixedWing && !taxiing;
         double noseAngle = -Math.toRadians(this.getRotPitch());
@@ -1212,6 +1215,12 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         double requestedX = super.motionX;
         double requestedZ = super.motionZ;
         double requestedY = super.motionY;
+        if (clearedForTakeoff && requestedY > 0.0D) {
+            // Clear the path lip on rotation. Once airborne the plane loses step assistance.
+            // Keep the engine's vertical speed and let normal collision checks limit travel.
+            double lip = Math.ceil(boundingBox.minY) - boundingBox.minY;
+            if (lip <= RUNWAY_TOLERANCE) requestedY = Math.max(requestedY, lip);
+        }
         this.movePlane(requestedX, requestedY, requestedZ, clearedForTakeoff);
         if (taxiing) {
             double forward = forwardComponent(posX - startX, posZ - startZ, yaw);

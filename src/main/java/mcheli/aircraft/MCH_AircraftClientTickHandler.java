@@ -63,13 +63,10 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
      * 电子战干扰按键
      */
     public MCH_Key KeyECMJammer;
-    public MCH_Key KeyAirburstDistReset;
     public MCH_Key KeyOpenGPSPanel;
     public MCH_Key KeyFireControlLock;
     public MCH_Key KeyRadarSwitch;
     private final int[] weaponSlots = new int[9];
-    private MCH_Key nextSeat;
-    private MCH_Key previousSeat;
     private MCH_Key acm;
     private MCH_Key cycleRadarTarget;
     private MCH_Key countermeasureProgram;
@@ -108,12 +105,9 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
         this.KeyMaintenance = new MCH_Key(MCH_Config.KeyMaintenance.prmInt);
         this.KeyAPS = new MCH_Key(MCH_Config.KeyAPS.prmInt);
         this.KeyECMJammer = new MCH_Key(MCH_Config.KeyECMJammer.prmInt);
-        this.KeyAirburstDistReset = new MCH_Key(MCH_Config.KeyAirburstDistReset.prmInt);
         this.KeyOpenGPSPanel = new MCH_Key(MCH_Config.KeyOpenGPSPanel.prmInt);
         this.KeyFireControlLock = new MCH_Key(MCH_Config.KeyFireControlLock.prmInt);
         this.KeyRadarSwitch = new MCH_Key((aircraft ? MCH_Config.KeyAircraftRadarSwitch : MCH_Config.KeyRadarSwitch).prmInt);
-        this.nextSeat = new MCH_Key(MCH_Config.KeyVehicleNextSeat.prmInt);
-        this.previousSeat = new MCH_Key(MCH_Config.KeyVehiclePreviousSeat.prmInt);
         this.acm = new MCH_Key(MCH_Config.KeyVehicleAcm.prmInt);
         this.cycleRadarTarget = new MCH_Key(MCH_Config.KeyCycleRadarTarget.prmInt);
         this.countermeasureProgram = new MCH_Key(MCH_Config.KeyCountermeasureProgram.prmInt);
@@ -124,18 +118,14 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
 
     public boolean commonPlayerControl(EntityPlayer player, MCH_EntityAircraft ac, boolean isPilot, MCH_PacketPlayerControlBase pc) {
         this.syncTVMissileGuidance(player, ac);
-        nextSeat.update();
-        previousSeat.update();
         acm.update();
         cycleRadarTarget.update();
         countermeasureProgram.update();
         laserDesignation.update();
-        if (nextSeat.isKeyDown() || previousSeat.isKeyDown()) {
-            MCH_PacketSeatPlayerControl seat = new MCH_PacketSeatPlayerControl();
-            seat.switchSeat = (byte) (nextSeat.isKeyDown() ? 1 : 2);
-            W_Network.sendToServer(seat);
-            return false;
-        }        boolean send = false;
+        // Shared zoom input resolves on release, after any wheel events have been handled.
+        boolean toggleLaser = MCH_Config.KeyLaserDesignation.prmInt == MCH_Config.KeyVehicleZoom.prmInt
+            ? mcheli.MCH_VehicleControls.consumeLaserTap(ac, player) : laserDesignation.isKeyDown();
+        boolean send = false;
         if (this.KeyGUI.isKeyDown() && !ac.isDestroyed()) {
             pc.openGui = true;
             send = true;
@@ -270,7 +260,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 }
             }
         }
-        if (!ac.isDestroyed() && this.KeyECMJammer.isKeyDown() && ac.haveECMJammer()
+        if (!ac.isDestroyed() && this.KeyECMJammer.isKeyDown() && ac.hasJammerControl()
             && MCH_VehicleControls.hasEcmBinding(ac)) {
             if (ac.getSeatIdByEntity(player) <= 1) {
                 if (ac.canUseECMJammer() && ac.useECMJammer(player)) {
@@ -350,7 +340,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 && gpsWeapon.getCurrentWeapon().getGuidanceSystem() instanceof mcheli.weapon.MCH_LaserGuidanceSystem) {
                 mcheli.weapon.MCH_LaserGuidanceSystem laser =
                     (mcheli.weapon.MCH_LaserGuidanceSystem) gpsWeapon.getCurrentWeapon().getGuidanceSystem();
-                if (laserDesignation.isKeyDown()) {
+                if (toggleLaser) {
                     if (laser.targeting) {
                         ac.currentWeaponUnlock(player);
                         laser.clearTrackedVehicle();

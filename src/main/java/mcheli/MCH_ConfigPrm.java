@@ -38,8 +38,25 @@ public class MCH_ConfigPrm {
         this.name = parameterName;
     }
 
+    // An inactive preset disables polling without erasing the assigned key on disk.
+    private Integer inactiveKey;
+
+    public int assignedKey() {
+        return inactiveKey == null ? prmInt : inactiveKey;
+    }
+
+    public void setKeyActive(boolean active) {
+        if (active && inactiveKey != null) {
+            prmInt = inactiveKey;
+            inactiveKey = null;
+        } else if (!active && inactiveKey == null) {
+            inactiveKey = prmInt;
+            prmInt = 0;
+        }
+    }
+
     public String toString() {
-        return this.type == 0 ? String.valueOf(this.prmInt) : (this.type == 1 ? this.prmString : (this.type == 2 ? String.valueOf(this.prmBool) : (this.type == 3 ? String.format("%.2f", new Object[]{Double.valueOf(this.prmDouble)}).replace(',', '.') : "")));
+        return this.type == 0 ? String.valueOf(assignedKey()) : (this.type == 1 ? this.prmString : (this.type == 2 ? String.valueOf(this.prmBool) : (this.type == 3 ? String.format("%.2f", new Object[]{Double.valueOf(this.prmDouble)}).replace(',', '.') : "")));
     }
 
     public boolean compare(String s) {
@@ -70,14 +87,15 @@ public class MCH_ConfigPrm {
 
     public void setPrm(int n) {
         if (this.type == 0) {
-            this.prmInt = n;
+            if (inactiveKey != null) inactiveKey = n;
+            else this.prmInt = n;
         }
 
     }
 
     public void setPrm(String s) {
         if (this.type == 0) {
-            this.prmInt = Integer.parseInt(s);
+            this.setPrm(Integer.parseInt(s));
         }
 
         if (this.type == 1) {

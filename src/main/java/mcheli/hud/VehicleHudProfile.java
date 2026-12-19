@@ -26,6 +26,10 @@ public enum VehicleHudProfile {
         return STANDARD;
     }
 
+    public static boolean usesSimpleGunSight(String name) {
+        return "m2browning".equalsIgnoreCase(name) || "kord".equalsIgnoreCase(name);
+    }
+
     public static boolean usesMissileWarningOnly(String name) {
         return "fmtv".equalsIgnoreCase(name) || "ural4320".equalsIgnoreCase(name)
             || isLightUtilityTruck(name);

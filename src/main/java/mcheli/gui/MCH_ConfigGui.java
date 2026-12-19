@@ -177,11 +177,11 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[2] = new MCH_GuiListItemKeyBind(202, 302, x1, MCH_I18n.format("gui.mcheli.key.right"), MCH_Config.KeyRight);
         listKeyBindItems[3] = new MCH_GuiListItemKeyBind(203, 303, x1, MCH_I18n.format("gui.mcheli.key.left"), MCH_Config.KeyLeft);
         listKeyBindItems[4] = new MCH_GuiListItemKeyBind(204, 304, x1, MCH_I18n.format("gui.mcheli.key.switch_gunner"), MCH_Config.KeySwitchMode);
-        listKeyBindItems[5] = new MCH_GuiListItemKeyBind(205, 305, x1, "Toggle hover (with vehicle modifier)", MCH_Config.KeySwitchHovering);
+        listKeyBindItems[5] = new MCH_GuiListItemKeyBind(205, 305, x1, "Toggle hover", MCH_Config.KeySwitchHovering);
         listKeyBindItems[6] = new MCH_GuiListItemKeyBind(206, 306, x1, MCH_I18n.format("gui.mcheli.key.switch_weapon1"), MCH_Config.KeySwitchWeapon1);
         listKeyBindItems[7] = new MCH_GuiListItemKeyBind(207, 307, x1, MCH_I18n.format("gui.mcheli.key.switch_weapon2"), MCH_Config.KeySwitchWeapon2);
         listKeyBindItems[8] = new MCH_GuiListItemKeyBind(208, 308, x1, MCH_I18n.format("gui.mcheli.key.switch_weapon_mode"), MCH_Config.KeySwWeaponMode);
-        listKeyBindItems[9] = new MCH_GuiListItemKeyBind(209, 309, x1, "Handheld zoom", MCH_Config.KeyZoom);
+        listKeyBindItems[9] = new MCH_GuiListItemKeyBind(209, 309, x1, "Handheld zoom (hold + wheel)", MCH_Config.KeyZoom);
         listKeyBindItems[10] = new MCH_GuiListItemKeyBind(210, 310, x1, MCH_I18n.format("gui.mcheli.key.camera_mode"), MCH_Config.KeyCameraMode);
         listKeyBindItems[11] = new MCH_GuiListItemKeyBind(211, 311, x1, MCH_I18n.format("gui.mcheli.key.unmount_mobs"), MCH_Config.KeyUnmount);
         listKeyBindItems[12] = new MCH_GuiListItemKeyBind(212, 312, x1, MCH_I18n.format("gui.mcheli.key.flare"), MCH_Config.KeyFlare);
@@ -200,7 +200,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[25] = new MCH_GuiListItemKeyBind(225, 325, x1, MCH_I18n.format("gui.mcheli.key.maintenance"), MCH_Config.KeyMaintenance);
         listKeyBindItems[26] = new MCH_GuiListItemKeyBind(226, 326, x1, MCH_I18n.format("gui.mcheli.key.aps"), MCH_Config.KeyAPS);
         listKeyBindItems[27] = new MCH_GuiListItemKeyBind(227, 327, x1, MCH_I18n.format("gui.mcheli.key.ecm_jammer"), MCH_Config.KeyECMJammer);
-        listKeyBindItems[28] = new MCH_GuiListItemKeyBind(228, 328, x1, MCH_I18n.format("gui.mcheli.key.reset_airburst_dist"), MCH_Config.KeyAirburstDistReset);
+        listKeyBindItems[28] = new MCH_GuiListItemKeyBind(228, 328, x1, "Airburst range (hold 1s to reset)", MCH_Config.KeyAlternateAirburst);
         listKeyBindItems[29] = new MCH_GuiListItemKeyBind(229, 329, x1, MCH_I18n.format("gui.mcheli.key.open_gps_panel"), MCH_Config.KeyOpenGPSPanel);
         listKeyBindItems[30] = new MCH_GuiListItemKeyBind(230, 330, x1, "Radar hard lock", MCH_Config.KeyFireControlLock);
         listKeyBindItems[31] = new MCH_GuiListItemKeyBind(231, 331, x1, "Ground vehicle radar", MCH_Config.KeyRadarSwitch);
@@ -213,7 +213,7 @@ public class MCH_ConfigGui extends W_GuiContainer {
         listKeyBindItems[38] = new MCH_GuiListItemKeyBind(238, 338, x1, "Previous seat", MCH_Config.KeyVehiclePreviousSeat);
         listKeyBindItems[39] = new MCH_GuiListItemKeyBind(239, 339, x1, "Weapon lock / GPS target", MCH_Config.KeyCurrentWeaponLock);
         listKeyBindItems[40] = new MCH_GuiListItemKeyBind(240, 340, x1, "Fire vehicle weapon", MCH_Config.KeyUseWeapon);
-        listKeyBindItems[41] = new MCH_GuiListItemKeyBind(241, 341, x1, "Next radar track", MCH_Config.KeyCycleRadarTarget);
+        listKeyBindItems[41] = new MCH_GuiListItemKeyBind(241, 341, x1, "Next radar track (optional key)", MCH_Config.KeyCycleRadarTarget);
         listKeyBindItems[42] = new MCH_GuiListItemKeyBind(242, 342, x1, "Countermeasure program", MCH_Config.KeyCountermeasureProgram);
         listKeyBindItems[43] = new MCH_GuiListItemKeyBind(243, 343, x1, "Hold for vehicle hints", MCH_Config.KeyVehicleHints);
         listKeyBindItems[44] = new MCH_GuiListItemKeyBind(244, 344, x1, "Aircraft radar", MCH_Config.KeyAircraftRadarSwitch);

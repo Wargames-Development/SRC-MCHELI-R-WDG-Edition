@@ -3543,6 +3543,10 @@ public class MCH_RenderRWR {
             return 0;
         }
         armSelectKeyPrevDown = true;
+        return cycleArmEmitter(player, ac, 1);
+    }
+
+    public static int cycleArmEmitter(EntityPlayer player, MCH_EntityAircraft ac, int steps) {
         if (player == null || ac == null || !isArmNarrowBandCurrentWeapon(ac, player) || ac.worldObj == null) {
             return 2;
         }
@@ -3563,7 +3567,7 @@ public class MCH_RenderRWR {
                 }
             }
             if (cur >= 0) {
-                nextId = candidates.get((cur + 1) % candidates.size()).emitterId;
+                nextId = candidates.get(Math.floorMod(cur + steps, candidates.size())).emitterId;
             }
         }
         state.selectedTargetId = nextId;

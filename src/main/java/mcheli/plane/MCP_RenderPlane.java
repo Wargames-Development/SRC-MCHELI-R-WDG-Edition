@@ -6,6 +6,8 @@ import mcheli.MCH_ModelManager;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_RenderAircraft;
+import mcheli.lod.MCH_ExternalVehicleRenderer;
+import mcheli.render.MCH_RenderFarVehicle;
 import mcheli.wrapper.W_Render;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.OpenGlHelper;
@@ -114,12 +116,16 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
     public void renderWing(MCP_EntityPlane plane, MCP_PlaneInfo planeInfo, float tickTime) {
         float rot = plane.getWingRotation();
         float prevRot = plane.getPrevWingRotation();
+        renderWings(planeInfo, prevRot + (rot - prevRot) * tickTime);
+    }
+
+    public static void renderWings(MCP_PlaneInfo planeInfo, float rotation) {
 
         for (Iterator i$ = planeInfo.wingList.iterator(); i$.hasNext(); GL11.glPopMatrix()) {
             MCP_PlaneInfo.Wing w = (MCP_PlaneInfo.Wing) i$.next();
             GL11.glPushMatrix();
             GL11.glTranslated(w.pos.xCoord, w.pos.yCoord, w.pos.zCoord);
-            GL11.glRotatef((prevRot + (rot - prevRot) * tickTime) * w.maxRotFactor, (float) w.rot.xCoord, (float) w.rot.yCoord, (float) w.rot.zCoord);
+            GL11.glRotatef(rotation * w.maxRotFactor, (float) w.rot.xCoord, (float) w.rot.yCoord, (float) w.rot.zCoord);
             GL11.glTranslated(-w.pos.xCoord, -w.pos.yCoord, -w.pos.zCoord);
             renderPart(w.model, planeInfo.model, w.modelName);
             if (w.pylonList != null) {
@@ -128,7 +134,7 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
                     MCP_PlaneInfo.Pylon p = (MCP_PlaneInfo.Pylon) o;
                     GL11.glPushMatrix();
                     GL11.glTranslated(p.pos.xCoord, p.pos.yCoord, p.pos.zCoord);
-                    GL11.glRotatef((prevRot + (rot - prevRot) * tickTime) * p.maxRotFactor, (float) p.rot.xCoord, (float) p.rot.yCoord, (float) p.rot.zCoord);
+                    GL11.glRotatef(rotation * p.maxRotFactor, (float) p.rot.xCoord, (float) p.rot.yCoord, (float) p.rot.zCoord);
                     GL11.glTranslated(-p.pos.xCoord, -p.pos.yCoord, -p.pos.zCoord);
                     renderPart(p.model, planeInfo.model, p.modelName);
                     GL11.glPopMatrix();
@@ -179,6 +185,7 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
         pitchFactor = clamp(pitchFactor, -1.0F, 1.0F);
 
         float scaleZ = throttle;
+        boolean capture = MCH_ExternalVehicleRenderer.isVisual(plane) || MCH_RenderFarVehicle.isCapturingModel();
 
         for (int i = 0; i < n; i++) {
             MCP_PlaneInfo.ExhaustFlame ef = planeInfo.exhaustFlames.get(i);
@@ -221,21 +228,35 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
                 String model = ef.modelName != null && !ef.modelName.isEmpty() ? ef.modelName : "Exhaustflame";
                 renderExhaustBacking(model, ef.texturePrefix);
                 this.bindTexture(TEX_EXHAUST_DIR + ef.texturePrefix + frame + ".png");
-                if (!"radar".equalsIgnoreCase(model)) {
-                    // Composite over the solid engine and airframe. Replacing their alpha
-                    // with the plume's low alpha punches holes in vehicle captures.
-                    GL11.glDepthMask(false);
-                    GL11.glAlphaFunc(GL11.GL_GREATER, 0.0F);
-                    GL11.glEnable(GL11.GL_BLEND);
-                    GL14.glBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
-                            GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                    GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-                }
-                MCH_ModelManager.render("exhaustflames", model);
+                drawExhaustModel(model, capture);
             } finally {
                 GL11.glPopMatrix();
                 GL11.glPopAttrib();
             }
+        }
+    }
+
+    private static void drawExhaustModel(String model, boolean capture) {
+        if ("radar".equalsIgnoreCase(model)) {
+            MCH_ModelManager.render("exhaustflames", model);
+            return;
+        }
+
+        // Blend all layers of the plume while preserving opaque airframe coverage.
+        GL11.glDepthMask(false);
+        GL11.glAlphaFunc(GL11.GL_GREATER, 0.0F);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL14.glBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        MCH_ModelManager.render("exhaustflames", model);
+
+        if (capture) {
+            // Both capture compositors discard pixels without depth. Record the nearest
+            // nontransparent surface after blending so the plume cannot occlude itself.
+            GL11.glColorMask(false, false, false, false);
+            GL11.glDepthMask(true);
+            MCH_ModelManager.render("exhaustflames", model);
         }
     }
 

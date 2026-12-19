@@ -221,6 +221,8 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
      * 载具RCS接触保持时间系数（0.01~10）
      */
     public float radarRcsTimeFactor = 1.0F;
+    // Scales incoming detection distance after aspect interpolation, independent of radar gain.
+    public float radarDetectionRangeFactor = 1.0F;
     /**
      * 目标接触显示保持时长(tick)
      */
@@ -1065,6 +1067,12 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
                 if (s.length >= 2) {
                     this.radarGainFarFactor = this.toFloat(s[1], 0.01F, 10.0F);
                 }
+            } else if (item.equalsIgnoreCase("RadarDetectionRangeFactor")) {
+                float factor = this.toFloat(data);
+                if (!Float.isFinite(factor) || factor <= 0.0F || factor > 1.0F) {
+                    throw new IllegalArgumentException("RadarDetectionRangeFactor must be in (0, 1]: " + this.name);
+                }
+                this.radarDetectionRangeFactor = factor;
             } else if (item.equalsIgnoreCase("RadarRCSFactor")) {
                 s = this.splitParam(data);
                 if (s.length >= 1) {
@@ -1909,6 +1917,12 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         }
     }
 
+    // Rendering must not advance the skin rotation used when spawning vehicles.
+    public String getTexturePath(String skin) {
+        String texture = skin == null || skin.isEmpty() ? this.name : skin;
+        return "textures/" + getDirectoryName() + "/" + texture + ".png";
+    }
+
     public String getTextureName() {
         String s = (String) this.textureNameList.get(this.textureCount);
         this.textureCount = (this.textureCount + 1) % this.textureNameList.size();
@@ -1934,6 +1948,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
     }
 
     public void preReload() {
+        this.radarDetectionRangeFactor = 1.0F;
         this.thermalProfiles.clear();
         this.survivalPickup = null;
         this.breakableOnlyPickaxe = null;

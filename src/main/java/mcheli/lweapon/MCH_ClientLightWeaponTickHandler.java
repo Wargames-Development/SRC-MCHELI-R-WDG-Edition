@@ -9,6 +9,7 @@ import mcheli.weapon.MCH_IEntityLockChecker;
 import mcheli.weapon.MCH_IGuidanceSystem;
 import mcheli.weapon.MCH_LaserGuidanceSystem;
 import mcheli.weapon.MCH_LaserStateStore;
+import mcheli.weapon.MCH_WeaponAAMissile;
 import mcheli.weapon.MCH_WeaponBase;
 import mcheli.weapon.MCH_WeaponCreator;
 import mcheli.weapon.MCH_WeaponGuidanceSystem;
@@ -45,7 +46,8 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
     public static Entity markEntity = null;
     public static Vec3 markPos = Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
     public static MCH_WeaponGuidanceSystem gs = new MCH_WeaponGuidanceSystem();
-    public static double lockRange = 120.0D;
+    // Until the server settings arrive, allow handheld IR to use its missile definition.
+    public static double lockRange = Double.NaN;
     protected static MCH_WeaponBase weapon;
     private static FloatBuffer screenPosBB = BufferUtils.createFloatBuffer(3);
     public MCH_Key KeyAttack;
@@ -181,9 +183,16 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
             if (this.isSeekerWeapon()) {
                 gs.setWorld(var6.worldObj);
                 double rangeOverride = var8.getLockRangeOverride();
-                gs.lockRange = rangeOverride > 0.0D ? rangeOverride : lockRange;
+                MCH_WeaponAAMissile seeker = handheldHeatSeeker();
+                double limit = rangeOverride > 0.0D ? rangeOverride : lockRange;
+                if (seeker != null) {
+                    double maxRange = seeker.getInfo().maxLockOnRange;
+                    gs.lockRange = Double.isNaN(limit) ? maxRange : Math.min(maxRange, limit);
+                } else {
+                    gs.lockRange = Double.isNaN(limit) ? 120.0D : limit;
+                }
             }
-            float[] zoomLevels = this.getZoomLevels(var8);
+            float[] zoomLevels = getZoomLevels(var8);
             if (aiming) {
                 selectedZoom %= zoomLevels.length;
                 float zoom = this.normalizeZoomFactor(zoomLevels[selectedZoom]);
@@ -200,11 +209,12 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
             if (var7.getItemDamage() < var7.getMaxDamage()) {
                 if (aiming) {
                     MCH_WeaponParam lockPrm = this.createWeaponParam(var6, this.getEffectiveWeaponMode(), this.getCurrentLockEntityId());
-                    if (this.isSeekerWeapon()) {
+                    // Only the missile's own IR lock path follows aircraft beyond vanilla entity tracking.
+                    if (this.isSeekerWeapon() && handheldHeatSeeker() == null) {
                         gs.lock(var6);
                     } else {
                         weapon.lock(lockPrm);
-                        this.updateLaserPoint(var6);
+                        if (!this.isSeekerWeapon()) this.updateLaserPoint(var6);
                     }
                     int lockCount = this.getWeaponLockCount();
                     int lockCountMax = this.getWeaponLockCountMax();
@@ -401,13 +411,6 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
             }
         }
 
-        if (this.KeyZoom.isKeyDown()) {
-            int pe1 = selectedZoom;
-            selectedZoom = (selectedZoom + 1) % this.getZoomLevels(item).length;
-            if (pe1 != selectedZoom) {
-                playSound("zoom", 0.5F, 1.0F);
-            }
-        }
 
         //if (lightWeaponCount > 1) {
         //         var6.addPotionEffect(new PotionEffect(Potion.moveSlowdown.getId(), 200, 2, true));
@@ -444,7 +447,14 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
 
     }
 
-    private float[] getZoomLevels(MCH_ItemLightWeaponBase item) {
+    public static void scrollZoom(MCH_ItemLightWeaponBase item, int steps) {
+        int count = getZoomLevels(item).length;
+        int next = Math.max(0, Math.min(count - 1, selectedZoom % count + steps));
+        if (next != selectedZoom) playSound("zoom", 0.5F, 1.0F);
+        selectedZoom = next;
+    }
+
+    private static float[] getZoomLevels(MCH_ItemLightWeaponBase item) {
         float[] override = item.getZoomLevels();
         if (override.length > 0) {
             return override;
@@ -453,6 +463,12 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
             return weapon.getInfo().zoom;
         }
         return new float[]{1.0F};
+    }
+
+    static MCH_WeaponAAMissile handheldHeatSeeker() {
+        if (!(weapon instanceof MCH_WeaponAAMissile)) return null;
+        MCH_WeaponAAMissile missile = (MCH_WeaponAAMissile) weapon;
+        return missile.isPureHeatSeeker() ? missile : null;
     }
 
     private boolean isSeekerWeapon() {
@@ -527,6 +543,8 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
     }
 
     private boolean isLockComplete(EntityPlayer player) {
+        MCH_WeaponAAMissile seeker = handheldHeatSeeker();
+        if (seeker != null) return seeker.isClientHeatSeekerLocked();
         if (this.isSeekerWeapon()) {
             return gs.isLockComplete();
         }
@@ -538,6 +556,8 @@ public class MCH_ClientLightWeaponTickHandler extends MCH_ClientTickHandlerBase 
     }
 
     private int getCurrentLockEntityId() {
+        MCH_WeaponAAMissile seeker = handheldHeatSeeker();
+        if (seeker != null) return seeker.optionParameter1;
         return this.isSeekerWeapon() ? W_Entity.getEntityId(gs.lastLockEntity) : 0;
     }
 

@@ -4,7 +4,13 @@ import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.render.MCH_RenderRWR;
+import mcheli.weapon.MCH_WeaponAAMissile;
+import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponParam;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import net.minecraft.profiler.Profiler;
@@ -54,6 +60,8 @@ public class MCH_RadarSignatureTest {
     }
 
     public static void runScenarios() throws Exception {
+        // The IR altitude check reads block IDs, including vanilla air.
+        net.minecraft.init.Bootstrap.func_151354_b();
         // The tracker registers a tick listener. Give the isolated event bus a mod owner.
         cpw.mods.fml.common.Loader fml = cpw.mods.fml.common.Loader.instance();
         cpw.mods.fml.common.LoadController controller = new cpw.mods.fml.common.LoadController(fml);
@@ -69,6 +77,7 @@ public class MCH_RadarSignatureTest {
         fixture.distantSnapshotStaysVisibleBetweenSweepsAndDropsOnExit();
         fixture.acmCannotBypassStealthRange();
         fixture.bothServerReportsDropOnTurnAndRequireFreshAcquisition();
+        fixture.handheldIrFollowsAircraftAcrossTrackingBoundary();
     }
 
     private void setup() throws Exception {
@@ -99,6 +108,31 @@ public class MCH_RadarSignatureTest {
         world.loadedEntityList.add(emitter);
         MCP_PlaneInfoManager.map.put(jet.name, jet);
         MCH_EntityInfoClientTracker.resetTracker();
+    }
+
+    @Test public void b2HalvesIncomingDetectionDistanceAtEveryAspect() throws Exception {
+        MCP_PlaneInfo b2 = new MCP_PlaneInfo("b2a");
+        for (String line : java.nio.file.Files.readAllLines(java.nio.file.Paths.get("content/planes/b2a.txt"))) {
+            String[] pair = line.split("=", 2);
+            if (pair.length == 2 && pair[0].trim().startsWith("Radar")) {
+                b2.loadItemData(pair[0].trim().toLowerCase(java.util.Locale.ROOT), pair[1].trim());
+            }
+        }
+        radar.radarMaxTargetRange = 2400;
+        assertEquals(0.5F, b2.radarDetectionRangeFactor, 0F);
+        assertEquals(1F, jet.radarDetectionRangeFactor, 0F);
+        assertEquals(0.35F, b2.radarRcsTimeFactor, 0F);
+        jet.radarRcsFrontFactor = b2.radarRcsFrontFactor;
+        jet.radarRcsSideFactor = b2.radarRcsSideFactor;
+        jet.radarRcsRearFactor = b2.radarRcsRearFactor;
+        for (int yaw = 0; yaw < 360; yaw += 5) {
+            for (int distance = 1; distance <= 900; distance++) {
+                assertEquals(MCH_RadarSignature.inRange(radar, jet, 0, 0, distance, yaw),
+                    MCH_RadarSignature.inRange(radar, b2, 0, 0, distance * 0.5D, yaw));
+            }
+        }
+        assertTrue(MCH_RadarSignature.inRange(b2, radar, 0, 0, 1650, 0));
+        assertFalse(MCH_RadarSignature.inRange(b2, radar, 0, 0, 1651, 0));
     }
 
     private void directionalLimitsInterpolateAndIncludeHeight() {
@@ -180,6 +214,86 @@ public class MCH_RadarSignatureTest {
         assertEquals(-1, MCH_RenderRWR.getRadarSelectedTargetId(emitter));
     }
 
+    private void handheldIrFollowsAircraftAcrossTrackingBoundary() throws Exception {
+        MCH_EntityInfoClientTracker.resetTracker();
+        world.isRemote = true;
+        pilot.ridingEntity = null;
+        pilot.setEntityId(8103);
+        java.lang.reflect.Field box = Entity.class.getField("boundingBox");
+        box.setAccessible(true);
+        box.set(pilot, AxisAlignedBB.getBoundingBox(-0.3, 0, -0.3, 0.3, 1.8, 0.3));
+        MCH_WeaponInfo info = new MCH_WeaponInfo("fim92");
+        info.type = "aamissile";
+        info.maxLockOnRange = 300;
+        info.maxLockOnAngle = 10;
+        info.lockMinHeight = 10;
+        info.enableOffAxis = true;
+        MCH_WeaponAAMissile missile = new MCH_WeaponAAMissile(world, Vec3.createVectorHelper(0, 0, 0),
+            0, 0, info.name, info);
+        missile.setLockCountMax(40);
+        MCH_WeaponParam aim = new MCH_WeaponParam();
+        aim.user = aim.entity = pilot;
+        target.posZ = 100;
+        world.localTarget = target;
+        for (int i = 1; i <= 41; i++) {
+            if (i == 11) {
+                target.isDead = true;
+                world.localTarget = null;
+            }
+            double distance = i <= 10 ? 100 : i <= 20 ? 175 : 300;
+            world.time++;
+            publish(distance, 0);
+            missile.lock(aim);
+            if (i <= 10) assertSame(target, missile.guidanceSystem.getLockingEntity());
+            else assertNull(missile.guidanceSystem.getLockingEntity());
+            assertEquals("lock progress at tick " + i, Math.min(40, i), missile.getLockCount());
+            assertEquals(distance, missile.getClientHeatSeekerDistance(pilot), 0.001);
+            assertEquals(i >= 40, missile.isClientHeatSeekerLocked());
+            assertEquals(i >= 40 ? 8102 : 0, missile.optionParameter1);
+            missile.guidanceSystem.update();
+        }
+        publish(301, 0);
+        missile.lock(aim);
+        assertFalse(missile.isClientHeatSeekerLocked());
+        assertEquals(0, missile.getLockCount());
+        assertEquals(0, missile.optionParameter1);
+
+        // Start with no local copy, including at the exact configured limit.
+        publish(300, 0).entityClassName = "MCH_EntityHeli";
+        world.blocked = true;
+        for (int i = 0; i < 5; i++) missile.lock(aim);
+        assertEquals(0, missile.getLockCount());
+        world.blocked = false;
+        missile.guidanceSystem.lockRange = 260;
+        for (int i = 0; i < 5; i++) missile.lock(aim);
+        assertEquals(0, missile.getLockCount());
+        missile.guidanceSystem.lockRange = 300;
+        for (int i = 0; i < 45; i++) {
+            missile.lock(aim);
+            missile.guidanceSystem.update();
+        }
+        assertTrue(missile.isClientHeatSeekerLocked());
+        assertEquals(8102, missile.optionParameter1);
+        MCH_EntityInfoClientTracker.updateEntities(Collections.<MCH_EntityInfo>emptyList(), ++world.time);
+        missile.lock(aim);
+        assertEquals(0, missile.optionParameter1);
+        assertEquals(0, missile.getLockCount());
+
+        // Exercise the server launch gate without spawning a projectile in the test world.
+        world.isRemote = false;
+        target.isDead = false;
+        java.lang.reflect.Method valid = MCH_WeaponAAMissile.class.getDeclaredMethod(
+            "isValidServerHeatSeekerTarget", MCH_WeaponParam.class, Entity.class);
+        valid.setAccessible(true);
+        target.posZ = 300;
+        assertEquals(Boolean.TRUE, valid.invoke(missile, aim, target));
+        target.posZ = 301;
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        target.posZ = 200;
+        target.onGround = true;
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+    }
+
     private MCH_EntityInfo publish(double z, float yaw) {
         MCH_EntityInfo snapshot = new MCH_EntityInfo(8102, "world", jet.name, "MCP_EntityPlane",
             0, 0, z, 0, 0, z - 1);
@@ -205,6 +319,15 @@ public class MCH_RadarSignatureTest {
 
     private static class TestWorld extends World {
         long time;
+        Entity localTarget;
+        boolean blocked;
+        @Override public java.util.List getEntitiesWithinAABBExcludingEntity(Entity except, AxisAlignedBB bounds) {
+            return localTarget == null ? Collections.emptyList() : Collections.singletonList(localTarget);
+        }
+        @Override public net.minecraft.block.Block getBlock(int x, int y, int z) { return net.minecraft.init.Blocks.air; }
+        @Override public MovingObjectPosition func_147447_a(Vec3 from, Vec3 to, boolean liquids, boolean ignore, boolean last) {
+            return blocked ? new MovingObjectPosition(0, 0, 0, 0, from) : null;
+        }
         TestWorld() {
             super(null, "radar_test", new WorldProviderSurface() {
                 @Override protected void registerWorldChunkManager() {}

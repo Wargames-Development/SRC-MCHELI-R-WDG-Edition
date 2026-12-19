@@ -36,7 +36,7 @@ public class MCP_ClientPlaneTickHandler extends MCH_AircraftClientTickHandler {
         this.KeyEjectSeat = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
         this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
         this.keyCargoHatch = new MCH_Key(MCH_Config.KeyC5mCargoHatch.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, this.keyCargoHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyMaintenance, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, this.keyCargoHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyMaintenance, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
     }
 
     protected void update(EntityPlayer player, MCP_EntityPlane plane) {
@@ -196,20 +196,6 @@ public class MCP_ClientPlaneTickHandler extends MCH_AircraftClientTickHandler {
                     } else if (plane.canUnfoldWing()) {
                         pc.switchHatch = 1;
                         send = true;
-                    }
-                }
-            }
-        }
-        if (!plane.isDestroyed() && this.KeyAirburstDistReset.isKeyDown()) {
-            if (plane.getSeatIdByEntity(player) <= 1) {
-                if (plane.getCurrentWeapon(player) != null) {
-                    MCH_WeaponSet ws = plane.getCurrentWeapon(player);
-                    if (ws.getCurrentWeapon() != null) {
-                        MCH_WeaponBase wb = ws.getCurrentWeapon();
-                        if (wb.getInfo() != null && wb.getInfo().canAirburst) {
-                            plane.resetAirburstDistance(player, wb);
-                            playSoundOK();
-                        }
                     }
                 }
             }
