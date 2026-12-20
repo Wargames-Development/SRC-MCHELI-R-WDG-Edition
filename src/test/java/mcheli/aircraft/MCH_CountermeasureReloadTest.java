@@ -55,6 +55,7 @@ public class MCH_CountermeasureReloadTest {
                 "creativeReloadDoesNotRequireOrConsumeAPack",
                 "movingVehicleCannotReloadCountermeasures",
                 "clientAirborneDestroyedAndUnauthorizedRequestsLeaveInventoryUntouched",
+                "seatChangesKeepTheRiderMountedUntilAValidSeatIsFound",
                 "containerSupportsWeaponlessVehiclesAndRejectsUnknownOrClosedWindowActions"}) {
             Object fixture = scenarios.newInstance();
             try {
@@ -89,7 +90,7 @@ public class MCH_CountermeasureReloadTest {
             aircraft.info.chaffCapacity = 128;
             aircraft.supplyAllowed = true;
             aircraft.inventory = new MCH_AircraftInventory(aircraft);
-            player = (EntityPlayerMP) allocator.allocateInstance(EntityPlayerMP.class);
+            player = (EntityPlayerMP) allocator.allocateInstance(TestRider.class);
             player.setEntityId(1);
             player.worldObj = world;
             player.inventory = new InventoryPlayer(player);
@@ -221,6 +222,75 @@ public class MCH_CountermeasureReloadTest {
             assertEquals(0, aircraft.syncs);
         }
 
+        public void seatChangesKeepTheRiderMountedUntilAValidSeatIsFound() {
+            aircraft.info.canRide = true;
+            aircraft.info.mobSeatNum = 4;
+            for (int id = 0; id < 4; id++) {
+                aircraft.info.seatList.add(new MCH_SeatInfo(net.minecraft.util.Vec3.createVectorHelper(id, 0, 0), false));
+            }
+            aircraft.newSeats(4);
+            aircraft.createWeapon(4);
+            aircraft.lowPassPartialTicks = new mcheli.MCH_LowPassFilterFloat(10);
+            MCH_EntitySeat first = new MCH_EntitySeat(world);
+            MCH_EntitySeat last = new MCH_EntitySeat(world);
+            first.seatID = 0;
+            last.seatID = 2;
+            first.setParent(aircraft);
+            last.setParent(aircraft);
+            aircraft.setSeat(0, first);
+            aircraft.setSeat(2, last);
+            verifySeatChanges(aircraft, first, last);
+        }
+
+        private void verifySeatChanges(MCH_EntityAircraft aircraft, MCH_EntitySeat first, MCH_EntitySeat last) {
+            world.isRemote = true;
+            aircraft.switchToSeat(player, 1);
+            assertSame(aircraft, player.ridingEntity);
+            world.isRemote = false;
+            aircraft.switchToSeat(player, 1);
+            assertSame(first, player.ridingEntity);
+            aircraft.switchToSeat(player, 2); // Missing middle seat.
+            aircraft.switchToSeat(player, 4);
+            aircraft.switchToSeat(player, -1);
+            assertSame(first, player.ridingEntity);
+            aircraft.cyclePlayerSeat(player, 1);
+            assertSame(last, player.ridingEntity);
+            aircraft.onUnmountPlayerSeat(first, player);
+            assertSame(last, player.ridingEntity);
+            aircraft.cyclePlayerSeat(player, -1);
+            assertSame(first, player.ridingEntity);
+
+            aircraft.switchPrevSeat(player);
+            assertSame(last, player.ridingEntity);
+            aircraft.switchNextSeat(player);
+            assertSame(first, player.ridingEntity);
+            aircraft.switchToSeat(player, 0);
+            assertSame(aircraft, player.ridingEntity);
+            aircraft.switchToSeat(player, 1);
+            assertSame(first, player.ridingEntity);
+
+            aircraft.riddenByEntity = new MCH_EntitySeat(world);
+            aircraft.switchToSeat(player, 0);
+            assertSame(first, player.ridingEntity);
+            aircraft.getAcInfo().exclusionSeatList.add(new Integer[]{0, 3});
+            aircraft.switchToSeat(player, 3);
+            assertSame(first, player.ridingEntity);
+            aircraft.getAcInfo().exclusionSeatList.clear();
+            last.isDead = true;
+            aircraft.cyclePlayerSeat(player, 1);
+            MCH_AircraftPacketHandler.onPacket_PlayerControl(player,
+                    com.google.common.io.ByteStreams.newDataInput(new byte[]{6}));
+            assertSame(first, player.ridingEntity);
+            last.isDead = false;
+            last.setParent(null);
+            aircraft.switchToSeat(player, 3);
+            assertSame(first, player.ridingEntity);
+            last.setParent(aircraft);
+            first.seatID = 2;
+            aircraft.switchToSeat(player, 3);
+            assertSame(first, player.ridingEntity);
+        }
+
         public void containerSupportsWeaponlessVehiclesAndRejectsUnknownOrClosedWindowActions() {
             MCH_AircraftGuiContainer container = new MCH_AircraftGuiContainer(player, aircraft);
             assertFalse(container.enchantItem(player, MCH_AircraftGuiContainer.RELOAD_COUNTERMEASURES));
@@ -232,12 +302,24 @@ public class MCH_CountermeasureReloadTest {
         }
     }
 
+    private static final class TestRider extends EntityPlayerMP {
+        TestRider() { super(null, null, null, null); }
+        @Override public boolean isEntityAlive() { return !isDead; }
+        @Override public void mountEntity(Entity target) {
+            assertNotNull("Seat switches must not dismount first", target);
+            if (ridingEntity != null) ridingEntity.riddenByEntity = null;
+            ridingEntity = target;
+            target.riddenByEntity = this;
+        }
+    }
+
     private static final class TestTank extends MCH_EntityTank {
         MCH_TankInfo info;
         MCH_AircraftInventory inventory;
         boolean supplyAllowed;
         int syncs;
         TestTank(World world) { super(world); }
+        @Override public void initRadar() { } // The headless fixture has no radar.
         @Override public MCH_AircraftInfo getAcInfo() { return info; }
         @Override public MCH_AircraftInventory getGuiInventory() { return inventory; }
         @Override public boolean canSupply() { return supplyAllowed && ((TestWorld) worldObj).ground; }

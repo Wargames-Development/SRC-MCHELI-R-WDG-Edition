@@ -4248,7 +4248,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public MCH_EntitySeat getSeat(int idx) {
-        return idx < this.seats.length ? this.seats[idx] : null;
+        return idx >= 0 && idx < getSeats().length ? this.seats[idx] : null;
     }
 
     public void setSeat(int idx, MCH_EntitySeat seat) {
@@ -4277,7 +4277,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             this.pilotSeat.prevPosY = this.pilotSeat.posY;
             this.pilotSeat.prevPosZ = this.pilotSeat.posZ;
             this.pilotSeat.setPosition(px, py, pz);
-            if (info != null && info.length > 0 && info[0] != null) {
+            if (info != null && info.length > 0 && info[0] != null && info[0].pos != null) {
                 Vec3 i = this.getTransformedPosition(info[0].pos.xCoord, info[0].pos.yCoord, info[0].pos.zCoord, px, py, pz, info[0].rotSeat);
                 this.pilotSeat.setPosition(i.xCoord, i.yCoord, i.zCoord);
             }
@@ -4311,7 +4311,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 seat.prevPosX = seat.posX;
                 seat.prevPosY = seat.posY;
                 seat.prevPosZ = seat.posZ;
+                if (info == null || info.length == 0) continue;
                 MCH_SeatInfo si = var17 < info.length ? info[var17] : info[0];
+                if (si == null || si.pos == null) continue;
                 Vec3 v = this.getTransformedPosition(si.pos.xCoord, si.pos.yCoord + (double) offsetY, si.pos.zCoord, px, py, pz, si.rotSeat);
                 seat.setPosition(v.xCoord, v.yCoord, v.zCoord);
                 seat.rotationPitch = this.getRotPitch();
@@ -4360,7 +4362,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
 
             Vec3 v;
-            if (info != null && info.length > 0) {
+            if (info != null && info.length > 0 && info[0] != null && info[0].pos != null) {
                 v = this.getTransformedPosition(info[0].pos.xCoord, info[0].pos.yCoord + (double) riddenEntityYOffset - 0.5D, info[0].pos.zCoord, px, py, pz, info[0].rotSeat);
             } else {
                 v = this.getTransformedPosition(0.0D, (double) (riddenEntityYOffset - 1.0F), 0.0D);
@@ -4623,7 +4625,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         // Seat zero is the pilot. Cargo racks follow the numbered passenger seats.
         for (int id = 1; id < getAcInfo().getNumSeat(); ++id) {
             MCH_EntitySeat seat = id <= passengers.length ? passengers[id - 1] : null;
-            if (seat == null || seat.isDead || seat.getParent() != this) {
+            if (!isLiveSeat(seat, id)) {
                 missingSeat = true;
                 continue;
             }
@@ -4646,7 +4648,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void onMountPlayerSeat(MCH_EntitySeat seat, Entity entity) {
-        if (seat != null && (entity instanceof EntityPlayer || entity instanceof MCH_EntityGunner)) {
+        if (seat == null || seat.seatID < 0 || seat != getSeat(seat.seatID)
+            || seat.getParent() != this || seat.isDead || seat.riddenByEntity != entity) return;
+        if (entity instanceof EntityPlayer || entity instanceof MCH_EntityGunner) {
             if (super.worldObj.isRemote) {
                 MCH_Lib.DbgTrace(super.worldObj,
                     "event=aircraft_seat_mount_transition aircraftId=%d aircraftObj=%d type=%s seatId=%d seatObj=%d occupant=%s parentId=%d parentObj=%d",
@@ -4752,6 +4756,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void onUnmountPlayerSeat(MCH_EntitySeat seat, Entity entity) {
+        // The old seat may tick after the player has already mounted the destination.
+        if (seat == null || seat.seatID < 0 || entity == null || entity.ridingEntity != null) return;
         if (super.worldObj.isRemote) {
             MCH_Lib.DbgTrace(super.worldObj,
                 "event=aircraft_seat_mount_transition aircraftId=%d aircraftObj=%d type=%s seatId=%d seatObj=%d occupant=%s action=unmount parentId=%d parentObj=%d",
@@ -4761,10 +4767,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 Integer.valueOf(seat != null && seat.getParent() != null ? System.identityHashCode(seat.getParent()) : 0));
         }
         MCH_Lib.DbgLog(super.worldObj, "onUnmountPlayerSeat:%d", W_Entity.getEntityId(entity));
-        int sid = this.getSeatIdByEntity(entity);
+        int sid = seat.seatID + 1;
         this.camera.initCamera(sid, entity);
-        MCH_SeatInfo seatInfo = this.getSeatInfo(seat.seatID + 1);
-        if (seatInfo != null) {
+        MCH_SeatInfo seatInfo = this.getSeatInfo(sid);
+        if (seatInfo != null && seatInfo.pos != null) {
             this.setUnmountPosition(entity, Vec3.createVectorHelper(seatInfo.pos.xCoord, 0.0D, seatInfo.pos.zCoord));
         }
 
@@ -4921,7 +4927,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         setCommonStatus(1, false);
         if (!this.isUAV()) {
-            this.setUnmountPosition(rByEntity, this.getSeatsInfo()[0].pos);
+            MCH_SeatInfo pilot = getSeatInfo(0);
+            if (rByEntity != null && rByEntity.ridingEntity == null && pilot != null && pilot.pos != null) {
+                this.setUnmountPosition(rByEntity, pilot.pos);
+            }
         } else if (rByEntity != null && rByEntity.ridingEntity instanceof MCH_EntityUavStation) {
             rByEntity.mountEntity(null);
         }
@@ -5707,38 +5716,68 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         onInteractFirst(player);
     }
 
+    private boolean isLiveSeat(MCH_EntitySeat seat, int id) {
+        return seat != null && !seat.isDead && seat.worldObj == worldObj
+            && seat.getParent() == this && seat.seatID == id - 1;
+    }
+
+    private int currentPlayerSeat(EntityPlayer player) {
+        if (worldObj == null || worldObj.isRemote || player == null || player.worldObj != worldObj
+            || !player.isEntityAlive() || isDead || isDestroyed() || getAcInfo() == null || !getAcInfo().canRide) return -1;
+        if (player.ridingEntity == this) return riddenByEntity == player ? 0 : -1;
+        if (!(player.ridingEntity instanceof MCH_EntitySeat)) return -1;
+        MCH_EntitySeat seat = (MCH_EntitySeat) player.ridingEntity;
+        int id = seat.seatID + 1;
+        return id > 0 && id < getAcInfo().getNumSeat() && seat == getSeat(id - 1)
+            && isLiveSeat(seat, id) && seat.riddenByEntity == player ? id : -1;
+    }
+
+    void switchToFirstSeat(EntityPlayer player) {
+        int current = currentPlayerSeat(player);
+        if (current <= 0 || !checkTeam(player)) return;
+        // Legacy reboarding stops at the current seat if no earlier seat is available.
+        for (int id = 0; id < current; ++id) {
+            if (tryMountSeat(player, id)) return;
+        }
+    }
+
     void cyclePlayerSeat(EntityPlayer player, int direction) {
-        int current = getSeatIdByEntity(player);
-        if (current < 0 || getAcInfo() == null) return;
+        cyclePlayerSeat(player, direction, true);
+    }
+
+    private void cyclePlayerSeat(EntityPlayer player, int direction, boolean includePilot) {
+        int current = currentPlayerSeat(player);
+        if (current < 0 || !checkTeam(player)) return;
         int seats = getAcInfo().getNumSeat();
         for (int step = 1; step < seats; ++step) {
-            switchToSeat(player, Math.floorMod(current + direction * step, seats));
-            if (getSeatIdByEntity(player) != current) return;
+            int id = Math.floorMod(current + direction * step, seats);
+            if ((includePilot || id != 0) && tryMountSeat(player, id)) return;
         }
     }
 
     void switchToSeat(EntityPlayer player, int seatId) {
-        int currentSeat = getSeatIdByEntity(player);
-        if (worldObj.isRemote || !player.isEntityAlive() || isDead || isDestroyed()
-            || currentSeat < 0 || currentSeat == seatId || seatId < 0
-            || getAcInfo() == null || seatId >= getAcInfo().getNumSeat() || !getAcInfo().canRide || !checkTeam(player)
-            || !canRideSeatOrRack(seatId, player, true)) return;
+        int current = currentPlayerSeat(player);
+        if (current < 0 || current == seatId || seatId < 0 || seatId >= getAcInfo().getNumSeat()
+            || !checkTeam(player)) return;
+        tryMountSeat(player, seatId);
+    }
+
+    private boolean tryMountSeat(EntityPlayer player, int seatId) {
+        MCH_SeatInfo info = getSeatInfo(seatId);
+        if (info == null || info.pos == null || info instanceof MCH_SeatRackInfo
+            || !canRideSeatOrRack(seatId, player, true)) return false;
 
         if (seatId == 0) {
-            if (riddenByEntity == null && !isUAV()) {
-                keepOnRideRotation = true;
-                mountPilot(player);
-            }
-            return;
+            if (riddenByEntity != null || isUAV() || currentWeaponID.length == 0) return false;
+            keepOnRideRotation = true;
+            mountPilot(player);
+            return true;
         }
 
-        MCH_EntitySeat[] seats = getSeats();
-        MCH_EntitySeat seat = seatId <= seats.length ? seats[seatId - 1] : null;
-        MCH_SeatInfo info = getSeatInfo(seatId);
-        if (seat != null && !seat.isDead && seat.getParent() == this && seat.riddenByEntity == null
-            && info != null && !(info instanceof MCH_SeatRackInfo)) {
-            player.mountEntity(seat);
-        }
+        MCH_EntitySeat seat = getSeat(seatId - 1);
+        if (!isLiveSeat(seat, seatId) || seat.riddenByEntity != null) return false;
+        player.mountEntity(seat);
+        return true;
     }
 
     public void updateClientSettings(int seatId) {
@@ -5759,6 +5798,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void switchNextSeat(Entity entity) {
+        if (entity instanceof EntityPlayer) {
+            cyclePlayerSeat((EntityPlayer) entity, 1, false);
+            return;
+        }
         if (entity != null) {
             if (this.seats != null && this.seats.length > 0) {
                 if (this.isMountedEntity(entity)) {
@@ -5811,6 +5854,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void switchPrevSeat(Entity entity) {
+        if (entity instanceof EntityPlayer) {
+            cyclePlayerSeat((EntityPlayer) entity, -1, false);
+            return;
+        }
         if (entity != null) {
             if (this.seats != null && this.seats.length > 0) {
                 if (this.isMountedEntity(entity)) {
@@ -6005,7 +6052,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public void switchWeapon(Entity entity, int id) {
         int sid = getSeatIdByEntity(entity);
-        if (!isValidSeatID(sid))
+        if (!isValidSeatID(sid) || sid >= this.currentWeaponID.length)
             return;
         if (getWeaponNum() <= 0 || this.currentWeaponID.length <= 0)
             return;
@@ -6115,7 +6162,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void initPilotWeapon() {
-        this.currentWeaponID[0] = -1;
+        if (this.currentWeaponID.length > 0) this.currentWeaponID[0] = -1;
     }
 
     public MCH_WeaponSet getCurrentWeapon(Entity entity) {
@@ -7114,8 +7161,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             } else if (id == 0 && this.getAcInfo().isEnableGunnerMode) {
                 return this.isGunnerMode;
             } else {
-                MCH_SeatInfo[] st = this.getSeatsInfo();
-                return id < st.length && st[id].gunner ? (super.worldObj.isRemote && st[id].switchgunner ? this.isGunnerModeOtherSeat : true) : false;
+                MCH_SeatInfo seat = getSeatInfo(id);
+                return seat != null && seat.gunner && (!worldObj.isRemote || !seat.switchgunner || isGunnerModeOtherSeat);
             }
         }
     }

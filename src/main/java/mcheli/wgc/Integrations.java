@@ -163,8 +163,7 @@ public final class Integrations {
     }
 
     public static boolean arePlayersInSameFactionWGC(World world, UUID firstPlayerId, UUID secondPlayerId) {
-        if (!isWGCoreIntegrationEnabled()
-                || world == null
+        if (world == null || world.isRemote || !isWGCoreIntegrationEnabled()
                 || firstPlayerId == null
                 || secondPlayerId == null) {
             return false;
@@ -174,7 +173,7 @@ public final class Integrations {
     }
 
     public static UUID getPlayerFactionWGC(World world, UUID playerId) {
-        if (!isWGCoreIntegrationEnabled() || world == null || playerId == null) return null;
+        if (world == null || world.isRemote || !isWGCoreIntegrationEnabled() || playerId == null) return null;
         try {
             return WGCoreCompat.getPlayerFaction(world, playerId);
         } catch (LinkageError incompatibleApi) {

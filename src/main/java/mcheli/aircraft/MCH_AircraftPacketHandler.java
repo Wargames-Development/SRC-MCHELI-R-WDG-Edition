@@ -301,10 +301,13 @@ public class MCH_AircraftPacketHandler {
                             Entity entity = player.worldObj.getEntityByID(seatList.seatEntityID[i]);
                             if (entity instanceof MCH_EntitySeat) {
                                 MCH_EntitySeat seat = (MCH_EntitySeat) entity;
+                                MCH_EntityAircraft parent = seat.getParent();
+                                if (ac.isDead || seat.isDead || (parent != null && !parent.isDead && parent != ac)) continue;
                                 seat.seatID = i;
-                                seat.setParent(ac);
                                 seat.parentUniqueID = ac.getCommonUniqueId();
                                 ac.setSeat(i, seat);
+                                // setParent may immediately initialise an already-mounted rider.
+                                seat.setParent(ac);
                             }
                         }
                     }
@@ -315,6 +318,7 @@ public class MCH_AircraftPacketHandler {
     }
 
     public static void onPacket_PlayerControl(EntityPlayer player, ByteArrayDataInput data) {
+        if (player == null || player.worldObj == null || data == null) return;
         if (!player.worldObj.isRemote) {
             MCH_EntityAircraft ac;
             if (player.ridingEntity instanceof MCH_EntitySeat) {
@@ -331,20 +335,10 @@ public class MCH_AircraftPacketHandler {
                     ac.switchToSeat(player, pc1.requestedSeat);
                 } else if (pc1.isUnmount) {
                     ac.unmountEntityFromSeat(player);
-                } else if (pc1.switchSeat > 0) {
-                    if (pc1.switchSeat == 3) {
-                        player.mountEntity(null);
-                        ac.keepOnRideRotation = true;
-                        ac.interactFirst(player, true);
-                    }
-
-                    if (pc1.switchSeat == 1) {
-                        ac.cyclePlayerSeat(player, 1);
-                    }
-
-                    if (pc1.switchSeat == 2) {
-                        ac.cyclePlayerSeat(player, -1);
-                    }
+                } else if (pc1.switchSeat == 3) {
+                    ac.switchToFirstSeat(player);
+                } else if (pc1.switchSeat == 1 || pc1.switchSeat == 2) {
+                    ac.cyclePlayerSeat(player, pc1.switchSeat == 1 ? 1 : -1);
                 } else if (pc1.parachuting) {
                     ac.unmount(player);
                 }
