@@ -1369,14 +1369,24 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (hpLost == 0 || this.getMaxHP() <= 0) {
             return;
         }
-        EntityPlayer recipient = attacker instanceof EntityPlayer ? (EntityPlayer) attacker : null;
-        if (attacker instanceof MCH_DummyEntityPlayer) {
-            recipient = this.worldObj.getPlayerEntityByName(attacker.getCommandSenderName());
+        sendHitFeedback(attacker, hitName, hpLost * 100.0F / this.getMaxHP(), damageType, impactAngle);
+    }
+
+    private void sendHitFeedback(Entity attacker, String hitName, float damagePercent, byte damageType, float impactAngle) {
+        if (!(attacker instanceof EntityPlayer) || worldObj.isRemote) return;
+
+        EntityPlayer player = (EntityPlayer) attacker;
+        if (!(player instanceof EntityPlayerMP)) {
+            // Dispenser proxies share the shooter's profile. Resolve it without linking the dispenser class.
+            UUID id = player.getUniqueID();
+            if (id == null) return;
+            player = worldObj.func_152378_a(id);
         }
-        if (recipient instanceof EntityPlayerMP) {
-            MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(this.getEntityId(), hitName,
-                hpLost * 100.0F / this.getMaxHP(), damageType, impactAngle), (EntityPlayerMP) recipient);
-        }
+        if (!(player instanceof EntityPlayerMP)) return;
+        EntityPlayerMP recipient = (EntityPlayerMP) player;
+        if (recipient.playerNetServerHandler == null || recipient.worldObj != worldObj) return;
+        MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(getEntityId(), hitName,
+            damagePercent, damageType, impactAngle), recipient);
     }
 
     private EntityLivingBase resolveEconomyAttackerEntity(Entity directEntity, Entity sourceEntity, int depth) {
@@ -1567,14 +1577,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     private void notifyRicochetHit(float impactAngle) {
-        if (this.lastAttackedEntity instanceof EntityPlayerMP) {
-            MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(getEntityId(), "", 0.0F, (byte)2, impactAngle), (EntityPlayerMP)this.lastAttackedEntity);
-        } else if (this.lastAttackedEntity instanceof MCH_DummyEntityPlayer) {
-            EntityPlayer mp = this.worldObj.getPlayerEntityByName(this.lastAttackedEntity.getCommandSenderName());
-            if (mp instanceof EntityPlayerMP) {
-                MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(getEntityId(), "", 0.0F, (byte)2, impactAngle), (EntityPlayerMP)mp);
-            }
-        }
+        sendHitFeedback(lastAttackedEntity, "", 0.0F, (byte) 2, impactAngle);
     }
 
     public void destruct() {
