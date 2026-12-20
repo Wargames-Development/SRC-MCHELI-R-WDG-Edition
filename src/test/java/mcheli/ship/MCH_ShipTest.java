@@ -180,6 +180,31 @@ public class MCH_ShipTest {
     }
 
     @Test
+    public void brakeOverridesDriveAndStopsWithoutReversing() {
+        MCH_PacketVehiclePlayerControl packet = new MCH_PacketVehiclePlayerControl();
+        packet.useBrake = packet.throttleUp = packet.throttleDown = true;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        packet.writeData(new DataOutputStream(bytes));
+        MCH_PacketVehiclePlayerControl received = new MCH_PacketVehiclePlayerControl();
+        received.readData(ByteStreams.newDataInput(bytes.toByteArray()));
+        assertTrue(received.valid);
+        MCH_EntityShip.HelmInput helm = new MCH_EntityShip.HelmInput(7, 50, received);
+        assertTrue(helm.brake);
+        assertFalse(helm.forward || helm.reverse);
+
+        for (double speed : new double[]{1.2D, -0.48D}) {
+            for (int tick = 0; tick < 30 && speed != 0; tick++) {
+                double next = MCH_ShipMotion.brake(speed);
+                assertTrue(Math.abs(next) < Math.abs(speed));
+                assertTrue(next * speed >= 0);
+                speed = next;
+            }
+            assertEquals(0, speed, 0);
+        }
+        assertEquals(0, MCH_ShipMotion.brake(0), 0);
+    }
+
+    @Test
     public void helmRejectsTruncatedControlsAndExpiresOnPilotChangeOrSilence() {
         MCH_PacketVehiclePlayerControl packet = new MCH_PacketVehiclePlayerControl();
         packet.throttleUp = packet.moveRight = true;

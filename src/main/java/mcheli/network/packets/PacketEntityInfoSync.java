@@ -1,6 +1,7 @@
 package mcheli.network.packets;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import mcheli.MCH_EntityInfo;
 import mcheli.MCH_EntityInfo.WeaponAim;
@@ -11,6 +12,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,6 +36,7 @@ public class PacketEntityInfoSync extends PacketBase {
     private static final int WEAPON_AIM_BYTES = 4 * Float.BYTES;
 
     private List<MCH_EntityInfo> entities;
+    private EncodedRecord[] encoded;
     private long snapshotSeq; // 新增：包级快照序号
     private int radarEmitterId;
     private List<Integer> terrainBlockedIds = Collections.emptyList();
@@ -52,30 +55,88 @@ public class PacketEntityInfoSync extends PacketBase {
         this.terrainBlockedIds = terrainBlockedIds;
     }
 
+    /** One per world and snapshot, used only on the server thread before handing packets to FML. */
+    public static final class SharedRecords {
+        private final IdentityHashMap<MCH_EntityInfo, EncodedRecord> seen = new IdentityHashMap<>();
+
+        public void prepare(PacketEntityInfoSync packet) {
+            // Cache only the second time a contact is needed. A unique viewer uses the normal encoder.
+            for (int i = 0; i < packet.entities.size(); i++) {
+                MCH_EntityInfo info = packet.entities.get(i);
+                EncodedRecord record = seen.get(info);
+                if (record == null) {
+                    seen.put(info, EncodedRecord.FIRST_VIEW);
+                    continue;
+                }
+                if (record == EncodedRecord.FIRST_VIEW) {
+                    record = new EncodedRecord(packet, info);
+                    seen.put(info, record);
+                }
+                if (packet.encoded == null) packet.encoded = new EncodedRecord[packet.entities.size()];
+                packet.encoded[i] = record;
+            }
+        }
+    }
+
+    // No live world, mutable cache or reference-counted buffer crosses the channel boundary.
+    private static final class EncodedRecord {
+        static final EncodedRecord FIRST_VIEW = new EncodedRecord();
+        final byte[] bytes;
+        final int teamOffset;
+
+        private EncodedRecord() {
+            bytes = null;
+            teamOffset = 0;
+        }
+
+        EncodedRecord(PacketEntityInfoSync packet, MCH_EntityInfo info) {
+            ByteBuf scratch = Unpooled.buffer(192);
+            try {
+                packet.writeBase(scratch, info);
+                teamOffset = scratch.writerIndex();
+                packet.writeTeam(scratch, info);
+                bytes = new byte[scratch.writerIndex()];
+                scratch.getBytes(0, bytes);
+            } finally {
+                scratch.release();
+            }
+        }
+    }
+
+    private void writeBase(ByteBuf buf, MCH_EntityInfo info) {
+        buf.writeInt(info.entityId);
+        writeUTF(buf, info.worldName);
+        writeUTF(buf, info.entityName);
+        writeUTF(buf, info.entityClassName);
+        buf.writeDouble(info.posX);
+        buf.writeDouble(info.posY);
+        buf.writeDouble(info.posZ);
+        buf.writeDouble(info.lastTickPosX);
+        buf.writeDouble(info.lastTickPosY);
+        buf.writeDouble(info.lastTickPosZ);
+        buf.writeFloat(info.rotationYaw);
+        buf.writeFloat(info.rotationPitch);
+        buf.writeByte(info.countermeasureFlags);
+        buf.writeLong(info.countermeasureUntilTick);
+        // Appended to preserve the existing packet field prefix.
+        buf.writeFloat(info.rotationRoll);
+        buf.writeBoolean(info.destroyed);
+        buf.writeFloat(info.turretYaw);
+        buf.writeFloat(info.turretPitch);
+    }
+
+    private void writeTeam(ByteBuf buf, MCH_EntityInfo info) {
+        writeUTF(buf, info.teamName != null ? info.teamName : "");
+    }
+
     @Override
     public void encodeInto(ChannelHandlerContext ctx, ByteBuf buf) {
         buf.writeLong(snapshotSeq);
         buf.writeInt(entities.size());
-        for (MCH_EntityInfo info : entities) {
-            buf.writeInt(info.entityId);
-            writeUTF(buf, info.worldName);
-            writeUTF(buf, info.entityName);
-            writeUTF(buf, info.entityClassName);
-            buf.writeDouble(info.posX);
-            buf.writeDouble(info.posY);
-            buf.writeDouble(info.posZ);
-            buf.writeDouble(info.lastTickPosX);
-            buf.writeDouble(info.lastTickPosY);
-            buf.writeDouble(info.lastTickPosZ);
-            buf.writeFloat(info.rotationYaw);
-            buf.writeFloat(info.rotationPitch);
-            buf.writeByte(info.countermeasureFlags);
-            buf.writeLong(info.countermeasureUntilTick);
-            // Appended to preserve the existing packet field prefix.
-            buf.writeFloat(info.rotationRoll);
-            buf.writeBoolean(info.destroyed);
-            buf.writeFloat(info.turretYaw);
-            buf.writeFloat(info.turretPitch);
+        for (int i = 0; i < entities.size(); i++) {
+            EncodedRecord record = encoded == null ? null : encoded[i];
+            if (record == null) writeBase(buf, entities.get(i));
+            else buf.writeBytes(record.bytes, 0, record.teamOffset);
         }
         // Keep the existing entity-record layout intact for mixed-version clients.
         buf.writeInt(AGL_EXTENSION_MAGIC);
@@ -85,8 +146,10 @@ public class PacketEntityInfoSync extends PacketBase {
         }
         buf.writeInt(TEAM_EXTENSION_MAGIC);
         buf.writeInt(entities.size());
-        for (MCH_EntityInfo info : entities) {
-            writeUTF(buf, info.teamName != null ? info.teamName : "");
+        for (int i = 0; i < entities.size(); i++) {
+            EncodedRecord record = encoded == null ? null : encoded[i];
+            if (record == null) writeTeam(buf, entities.get(i));
+            else buf.writeBytes(record.bytes, record.teamOffset, record.bytes.length - record.teamOffset);
         }
         buf.writeInt(LIGHT_EXTENSION_MAGIC);
         buf.writeInt(entities.size());
@@ -121,6 +184,7 @@ public class PacketEntityInfoSync extends PacketBase {
 
     @Override
     public void decodeInto(ChannelHandlerContext ctx, ByteBuf buf) {
+        encoded = null;
         snapshotSeq = buf.readLong();
         int count = buf.readInt();
         entities = new ArrayList<>(count);

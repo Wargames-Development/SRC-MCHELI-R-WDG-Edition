@@ -27,7 +27,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.client.event.FOVUpdateEvent;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
@@ -121,16 +120,14 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public void rangeFinderFov(FOVUpdateEvent event) {
-        Minecraft mc = Minecraft.getMinecraft();
-        if (event.entity != mc.thePlayer || mc.gameSettings.thirdPersonView != 0
-                || !MCH_ItemRangeFinder.isUsingScope(mc.thePlayer)) return;
-        event.newfov = MCH_ItemRangeFinder.scopeFov(mc.gameSettings.fovSetting, event.newfov, MCH_ItemRangeFinder.zoom);
-    }
-
     public void mouseEvent(MouseEvent event) {
-        if (MCH_VehicleControls.handleMouse(Minecraft.getMinecraft(), event)) {
+        Minecraft mc = Minecraft.getMinecraft();
+        // A short click can start and finish between the tool handler's key polls.
+        if (event.buttonstate && event.button >= 0 && event.button - 100 == MCH_Config.KeyAttack.assignedKey()
+                && mc.currentScreen == null && mc.inGameHasFocus && MCH_ItemRangeFinder.isUsingScope(mc.thePlayer)) {
+            MCH_MOD.itemRangeFinder.spotEntity(mc.thePlayer, mc.thePlayer.getHeldItem());
+            event.setCanceled(true);
+        } else if (MCH_VehicleControls.handleMouse(mc, event)) {
             event.setCanceled(true);
         }
 
@@ -280,6 +277,11 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
         double cameraX = RenderManager.instance.viewerPosX;
         double cameraY = RenderManager.instance.viewerPosY;
         double cameraZ = RenderManager.instance.viewerPosZ;
+        // Far particles can be culled before their render callback projects the point.
+        Entity point = MCH_ParticlesUtil.markPoint;
+        if (point != null && !point.isDead && point.worldObj == mc.theWorld && mc.gameSettings.thirdPersonView == 0) {
+            MCH_GuiTargetMarker.addMarkEntityPos(100, point, point.posX - cameraX, point.posY - cameraY, point.posZ - cameraZ);
+        }
         for (Object obj : mc.theWorld.loadedEntityList) {
             if (!(obj instanceof EntityLivingBase) && !(obj instanceof MCH_EntityAircraft)) {
                 continue;
@@ -402,7 +404,7 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
         if (event.entity.isEntityEqual(MCH_Lib.getClientPlayer())) {
             MCH_EntityInfoClientTracker.resetTracker();
             MCH_Lib.DbgLog(true, "MCH_ClientEventHook.entityJoinWorldEvent : " + event.entity, new Object[0]);
-            MCH_ItemRangeFinder.mode = Minecraft.getMinecraft().isSingleplayer() ? 1 : 0;
+            MCH_ItemRangeFinder.mode = 0;
             MCH_ParticlesUtil.clearMarkPoint();
         }
 

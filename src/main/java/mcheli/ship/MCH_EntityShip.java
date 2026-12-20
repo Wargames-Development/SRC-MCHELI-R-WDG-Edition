@@ -35,13 +35,14 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
 
     static final class HelmInput {
         final int pilotId, tick;
-        final boolean forward, reverse, left, right;
+        final boolean forward, reverse, left, right, brake;
 
         HelmInput(int pilotId, int tick, MCH_PacketVehiclePlayerControl input) {
             this.pilotId = pilotId;
             this.tick = tick;
-            forward = input.throttleUp;
-            reverse = input.throttleDown;
+            brake = input.useBrake;
+            forward = !brake && input.throttleUp;
+            reverse = !brake && input.throttleDown;
             left = input.moveLeft;
             right = input.moveRight;
         }
@@ -132,6 +133,11 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         // The helm controls the hull. Mouse movement only changes the view.
     }
 
+    @Override
+    public boolean hasBrake() {
+        return true;
+    }
+
     public void receiveHelmInput(EntityPlayer pilot, MCH_PacketVehiclePlayerControl input) {
         if (!worldObj.isRemote && input.valid && riddenByEntity == pilot && pilot.ridingEntity == this) {
             // Netty publishes a single immutable sample. Only the server tick applies it.
@@ -150,6 +156,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
             throttleDown = helmActive && input.reverse;
             moveLeft = helmActive && input.left;
             moveRight = helmActive && input.right;
+            setBrake(helmActive && input.brake && !isDestroyed());
         }
         super.updateControl();
     }
@@ -158,6 +165,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
     public void unmountEntity() {
         helm = null;
         helmActive = false;
+        setBrake(false);
         enginePower = 0;
         neutralHold = false;
         super.unmountEntity();
@@ -228,8 +236,9 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         // Require a fresh press to cross neutral so the pilot can stop without selecting reverse.
         if (!powered || (!throttleUp && !throttleDown)) neutralHold = false;
         double previous = enginePower;
-        enginePower = MCH_ShipMotion.throttle(previous, powered && !neutralHold, throttleUp, throttleDown, info);
-        if (powered && previous != 0 && enginePower == 0) neutralHold = true;
+        boolean braking = getBrake();
+        enginePower = MCH_ShipMotion.throttle(previous, powered && !neutralHold && !braking, throttleUp, throttleDown, info);
+        if (powered && !braking && previous != 0 && enginePower == 0) neutralHold = true;
         setCommonStatus(ENGINE_RUNNING, powered);
         setCommonStatus(REVERSE, enginePower < 0);
         setCurrentThrottle(Math.abs(enginePower));
@@ -242,6 +251,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
             double sin = Math.sin(yaw);
             double cos = Math.cos(yaw);
             double forward = MCH_ShipMotion.forwardSpeed(motionZ * cos - motionX * sin, enginePower, info);
+            if (braking) forward = MCH_ShipMotion.brake(forward);
             double sideways = (motionX * cos + motionZ * sin) * 0.72D;
             rotationYaw = (rotationYaw + MCH_ShipMotion.turn(forward, rudder, info)) % 360.0F;
             yaw = Math.toRadians(rotationYaw);

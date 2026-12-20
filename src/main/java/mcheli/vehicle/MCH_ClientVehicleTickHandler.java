@@ -38,7 +38,7 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
         this.KeySwitchHovering = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
         this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
         this.KeyExtra = new MCH_Key(MCH_Config.KeyExtra.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, this.KeyExtra, super.KeyGUI};
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, super.KeyBrake, this.KeySwitchMode, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, this.KeyExtra, super.KeyGUI};
     }
 
     protected void update(EntityPlayer player, MCH_EntityAircraft vehicle, MCH_AircraftInfo info) {
@@ -109,7 +109,7 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
     protected void playerControlInGUI(EntityPlayer player, MCH_EntityAircraft vehicle, boolean isPilot) {
         if (isPilot && vehicle instanceof MCH_EntityShip
             && (vehicle.throttleUp || vehicle.throttleDown || vehicle.moveLeft || vehicle.moveRight
-                || vehicle.getCurrentThrottle() > 0.0D)) {
+                || vehicle.getCurrentThrottle() > 0.0D || vehicle.getBrake())) {
             vehicle.throttleUp = vehicle.throttleDown = vehicle.moveLeft = vehicle.moveRight = false;
             // Empty input now holds power. Opening a menu should still put the helm in neutral.
             MCH_PacketVehiclePlayerControl idle = new MCH_PacketVehiclePlayerControl();

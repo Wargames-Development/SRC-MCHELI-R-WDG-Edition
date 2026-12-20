@@ -6,6 +6,7 @@ import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.LongHashMap;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.ChunkCoordIntPair;
@@ -50,15 +51,7 @@ public final class MCH_RadarTerrain {
         final ChunkProviderServer provider = world instanceof WorldServer
                 && world.getChunkProvider() instanceof ChunkProviderServer
                 ? (ChunkProviderServer)world.getChunkProvider() : null;
-        // Stored LOD and map snapshots cannot verify that these cells are still solid.
-        Terrain terrain = (x, y, z) -> {
-            if (y < 0 || y >= height) return 0;
-            Chunk chunk = provider == null ? null : (Chunk)provider.loadedChunkHashMap.getValueByKey(
-                    ChunkCoordIntPair.chunkXZ2Int(x >> 4, z >> 4));
-            if (chunk == null || !chunk.isChunkLoaded || chunk.worldObj != world) return 2;
-            Block block = chunk.getBlock(x & 15, y, z & 15);
-            return block.getMaterial() != Material.leaves && block.isOpaqueCube() ? 1 : 0;
-        };
+        Terrain terrain = new LoadedTerrain(world, height, provider == null ? null : provider.loadedChunkHashMap);
         MCH_EntityAircraft aircraft = (MCH_EntityAircraft)target;
         boolean blocked = isBoxBlocked(terrain, ox, oy, oz, target.boundingBox);
         if (blocked && aircraft.extraBoundingBox != null) {
@@ -146,6 +139,34 @@ public final class MCH_RadarTerrain {
     public interface Terrain {
         // 0: clear, 1: opaque solid, 2: missing terrain.
         int blockAt(int x, int y, int z);
+    }
+
+    // Per synchronous emitter/target test only. Never reuse a chunk across ticks or load a missing one.
+    static final class LoadedTerrain implements Terrain {
+        private final World world;
+        private final int height;
+        private final LongHashMap loaded;
+        private int lastX = Integer.MIN_VALUE, lastZ;
+        private Chunk chunk;
+
+        LoadedTerrain(World world, int height, LongHashMap loaded) {
+            this.world = world;
+            this.height = height;
+            this.loaded = loaded;
+        }
+
+        @Override public int blockAt(int x, int y, int z) {
+            if (y < 0 || y >= height) return 0;
+            int cx = x >> 4, cz = z >> 4;
+            if (cx != lastX || cz != lastZ) {
+                lastX = cx;
+                lastZ = cz;
+                chunk = loaded == null ? null : (Chunk)loaded.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
+            }
+            if (chunk == null || !chunk.isChunkLoaded || chunk.worldObj != world) return 2;
+            Block block = chunk.getBlock(x & 15, y, z & 15);
+            return block.getMaterial() != Material.leaves && block.isOpaqueCube() ? 1 : 0;
+        }
     }
 
     private static final class Cache {

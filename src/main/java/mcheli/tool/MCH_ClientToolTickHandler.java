@@ -23,15 +23,15 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
     }
 
     public void updateKeybind(MCH_Config config) {
-        this.KeyUseItem = new MCH_Key(MCH_Config.KeyAttack.prmInt);
-        this.KeySwitchMode = new MCH_Key(MCH_Config.KeyFlare.prmInt);
+        this.KeyUseItem = new MCH_Key(MCH_Config.KeyAttack.assignedKey());
+        // The handheld profile deactivates vehicle flares, but the scope shares their assigned key.
+        this.KeySwitchMode = new MCH_Key(MCH_Config.KeyFlare.assignedKey());
         this.Keys = new MCH_Key[]{this.KeyUseItem, this.KeySwitchMode};
     }
 
     public static void scrollZoom(int steps) {
-        if (!MCH_ItemRangeFinder.continueUsingItem) return;
-        float zoom = (float) (MCH_ItemRangeFinder.zoom * Math.pow(1.1D, steps));
-        MCH_ItemRangeFinder.zoom = Math.max(1.2F, Math.min(10.0F, zoom));
+        if (!MCH_ItemRangeFinder.continueUsingItem) MCH_ItemRangeFinder.onStartUseItem();
+        MCH_ItemRangeFinder.zoom = MCH_ItemRangeFinder.scrollMagnification(MCH_ItemRangeFinder.zoom, steps);
         W_McClient.MOD_playSoundFX("zoom", 0.05F, steps > 0 ? 1.0F : 0.9F);
     }
 
@@ -60,7 +60,7 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
         if (!MCH_ItemRangeFinder.continueUsingItem) MCH_ItemRangeFinder.onStartUseItem();
         if (inGUI) return;
 
-        if (this.KeyUseItem.isKeyDown()) {
+        if (this.KeyUseItem.isKeyDown() && MCH_ItemRangeFinder.rangeFinderUseCooldown == 0) {
             ItemStack stack = player.getCurrentEquippedItem();
             ((MCH_ItemRangeFinder) stack.getItem()).spotEntity(player, stack);
         }

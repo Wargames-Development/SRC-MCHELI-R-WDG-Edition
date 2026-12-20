@@ -1,6 +1,8 @@
 package mcheli;
 
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.LongHashMap;
+import net.minecraft.world.ChunkCoordIntPair;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -17,6 +19,31 @@ public class MCH_RadarTerrainTest {
         assertTrue(MCH_RadarTerrain.isBoxBlocked(terrain, 0.5, 64.5, 0.5, distant));
         ridgeState[0] = 0;
         assertFalse(MCH_RadarTerrain.isBoxBlocked(terrain, 0.5, 64.5, 0.5, distant));
+    }
+
+    @Test public void missingChunkLookupsAreReusedOnlyInsideOneTrace() {
+        class Loaded extends LongHashMap {
+            int lookups;
+            long last;
+            @Override public Object getValueByKey(long key) {
+                ++lookups;
+                last = key;
+                return null;
+            }
+        }
+        Loaded table = new Loaded();
+        MCH_RadarTerrain.Terrain trace = new MCH_RadarTerrain.LoadedTerrain(null, 256, table);
+        assertEquals(0, trace.blockAt(-7, 256, 0));
+        assertEquals(0, table.lookups);
+        for (int x = -16; x < 0; x++) assertEquals(2, trace.blockAt(x, 70, 0));
+        assertEquals(1, table.lookups);
+        assertEquals(ChunkCoordIntPair.chunkXZ2Int(-1, 0), table.last);
+        assertEquals(2, trace.blockAt(0, 70, 0));
+        assertEquals(2, trace.blockAt(0, 70, -1));
+        assertEquals(3, table.lookups);
+        assertEquals(ChunkCoordIntPair.chunkXZ2Int(0, -1), table.last);
+        new MCH_RadarTerrain.LoadedTerrain(null, 256, table).blockAt(0, 70, -1);
+        assertEquals(4, table.lookups);
     }
 
     @Test public void broadTerrainHidesTheWholeVehicle() {

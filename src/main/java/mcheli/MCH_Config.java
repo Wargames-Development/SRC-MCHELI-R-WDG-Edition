@@ -423,7 +423,7 @@ public class MCH_Config {
         wrenchdropitem = new MCH_ConfigPrm("wrenchdropitem", false);
         StingerLockRange.validVer = "1.0.0";
         DefaultExplosionParticle = new MCH_ConfigPrm("DefaultExplosionParticle", false);
-        RangeFinderSpotDist = new MCH_ConfigPrm("RangeFinderSpotDist", 400);
+        RangeFinderSpotDist = new MCH_ConfigPrm("RangeFinderSpotDist", 1500);
         RangeFinderSpotTime = new MCH_ConfigPrm("RangeFinderSpotTime", 15);
         RangeFinderConsume = new MCH_ConfigPrm("RangeFinderConsume", true);
         EnablePutRackInFlying = new MCH_ConfigPrm("EnablePutRackInFlying", true);
@@ -768,7 +768,16 @@ public class MCH_Config {
             KeyGearUpDown.prmInt = 38;
             KeyCurrentWeaponLock.prmInt = 40;
         }
+        // Upgrade the old stock spotting distance once. Later configs may explicitly choose 400.
+        if (legacyRangeFinderDefault(configVer, RangeFinderSpotDist.prmInt)) {
+            RangeFinderSpotDist.setPrm(RangeFinderSpotDist.prmIntDefault);
+        }
         this.correctionParameter();
+    }
+
+    static boolean legacyRangeFinderDefault(String version, int distance) {
+        return distance == 400 && version.matches("2\\.0\\.0_X[0-9]{1,3}")
+                && Integer.parseInt(version.substring("2.0.0_X".length())) <= 439;
     }
 
     private void readConfigData(String str) {

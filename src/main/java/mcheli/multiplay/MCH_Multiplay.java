@@ -7,7 +7,6 @@ import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.vehicle.MCH_EntityVehicle;
-import mcheli.weapon.MCH_LaserTargeting;
 import net.minecraft.command.server.CommandScoreboard;
 import net.minecraft.command.server.CommandTeleport;
 import net.minecraft.entity.Entity;
@@ -142,7 +141,7 @@ public class MCH_Multiplay {
     }
 
     // Handheld spotting checks the full sight line separately, after the angle and range checks.
-    static MCH_TargetType rangeFinderType(Entity user, Entity target) {
+    public static MCH_TargetType rangeFinderType(Entity user, Entity target) {
         MCH_TargetType type = canSpotEntity(user, user.posX, user.posY, user.posZ, target, false);
         if (type == MCH_TargetType.NONE && (target instanceof EntityPlayer || target instanceof MCH_EntityAircraft)) {
             return MCH_TargetType.NO_TEAM_PLAYER;
@@ -273,10 +272,8 @@ public class MCH_Multiplay {
 
             for (Object o : list) {
                 Entity i = (Entity) o;
-                if (!i.isDead && (canSpotEntityWithFilter(targetFilter, i)
-                        || ac == null && targetFilter == 60 && i instanceof mcheli.ship.MCH_EntityShip)) {
-                    MCH_TargetType stopType = ac == null ? rangeFinderType(player, i)
-                            : canSpotEntity(player, posX, posY, posZ, i, true);
+                if (!i.isDead && canSpotEntityWithFilter(targetFilter, i)) {
+                    MCH_TargetType stopType = canSpotEntity(player, posX, posY, posZ, i, true);
                     if (stopType != MCH_TargetType.NONE && stopType != MCH_TargetType.SAME_TEAM_PLAYER) {
                         double dist = i.getDistanceSq(pos.xCoord, pos.yCoord, pos.zCoord);
                         if (dist > 1.0D && dist < (double) (spotLength * spotLength)) {
@@ -287,10 +284,6 @@ public class MCH_Multiplay {
                             double v = Math.atan2(cy, Math.sqrt(cx * cx + cz * cz)) * 180.0D / 3.141592653589793D;
                             v = Math.abs(v + (double) player.rotationPitch);
                             if (h < (double) (angle * 2.0F) && v < (double) (angle * 2.0F)) {
-                                if (ac == null) {
-                                    Vec3 target = Vec3.createVectorHelper(i.posX, i.posY + i.getEyeHeight(), i.posZ);
-                                    if (MCH_LaserTargeting.traceServer(player.worldObj, pos, target, false) != target) continue;
-                                }
                                 entityList.add(i.getEntityId());
                             }
                         }

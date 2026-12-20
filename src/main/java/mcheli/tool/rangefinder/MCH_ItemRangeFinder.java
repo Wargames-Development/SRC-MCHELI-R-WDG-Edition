@@ -63,11 +63,8 @@ public class MCH_ItemRangeFinder extends W_Item {
         return eye.addVector(look.xCoord * LASER_RANGE, look.yCoord * LASER_RANGE, look.zCoord * LASER_RANGE);
     }
 
-    // Magnification scales the tangent of the half-angle, leaving the player's saved FOV alone.
-    public static float scopeFov(float degrees, float multiplier, float magnification) {
-        double halfAngle = Math.toRadians(degrees * multiplier) * 0.5D;
-        if (!(halfAngle > 0 && halfAngle < Math.PI / 2)) return multiplier;
-        return (float) (multiplier * Math.atan(Math.tan(halfAngle) / magnification) / halfAngle);
+    public static float scrollMagnification(float current, int steps) {
+        return Math.max(1.2F, Math.min(10.0F, (float) (current * Math.pow(1.1D, steps))));
     }
 
     public static void onStartUseItem() {

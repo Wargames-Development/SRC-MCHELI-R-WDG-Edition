@@ -1,5 +1,6 @@
 package mcheli;
 
+import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
@@ -26,10 +27,13 @@ import org.junit.Test;
 
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.*;
@@ -75,6 +79,7 @@ public class MCH_RadarSignatureTest {
         field.set(fml, controller);
         MCH_RadarSignatureTest fixture = new MCH_RadarSignatureTest();
         fixture.setup();
+        fixture.indexedThreatsStayWithEachReceiver();
         fixture.directionalLimitsInterpolateAndIncludeHeight();
         fixture.distantSnapshotStaysVisibleBetweenSweepsAndDropsOnExit();
         fixture.acmCannotBypassStealthRange();
@@ -82,6 +87,41 @@ public class MCH_RadarSignatureTest {
         fixture.handheldIrFollowsAircraftAcrossTrackingBoundary();
         fixture.advancedAaSeesFlyingBombers();
         fixture.manualTvFollowsServerBeyondTrackingUntilChunkEdgeOrImpact();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void indexedThreatsStayWithEachReceiver() throws Exception {
+        assertTrue(MCH_EntityInfoManager.mountedIds(world.loadedEntityList).contains(pilot.getEntityId()));
+        MCH_RWRThreatManager manager = new MCH_RWRThreatManager();
+        Method touch = MCH_RWRThreatManager.class.getDeclaredMethod("touchThreatFromPosition",
+                MCH_EntityAircraft.class, int.class, byte.class, byte.class, String.class,
+                double.class, double.class, double.class, long.class, int.class, float.class);
+        Method index = MCH_RWRThreatManager.class.getDeclaredMethod("indexThreats", long.class);
+        Method collect = MCH_RWRThreatManager.class.getDeclaredMethod("collectThreatEvents", List.class, long.class);
+        touch.setAccessible(true);
+        index.setAccessible(true);
+        collect.setAccessible(true);
+        byte aircraft = MCH_RWRThreatEvent.EMITTER_AIRCRAFT;
+        for (int i = 1; i <= 15; i++) {
+            touch.invoke(manager, emitter, i, aircraft, MCH_RWRThreatEvent.MODE_SEARCH, "search",
+                    emitter.posX + i, emitter.posY, emitter.posZ, 90L, 20, 1F);
+        }
+        touch.invoke(manager, emitter, 20, aircraft, MCH_RWRThreatEvent.MODE_STT, "lock",
+                2000D, 0D, 0D, 99L, 5, 1F);
+        touch.invoke(manager, target, 21, aircraft, MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK, "old",
+                200D, 0D, 0D, 99L, 10, 1F);
+        touch.invoke(manager, target, 22, aircraft, MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK, "fresh",
+                201D, 0D, 0D, 100L, 10, 1F);
+        Map<Integer, List<?>> groups = (Map<Integer, List<?>>)index.invoke(manager, 100L);
+        List<MCH_RWRThreatEvent> first = (List<MCH_RWRThreatEvent>)collect.invoke(manager, groups.get(8101), 100L);
+        List<MCH_RWRThreatEvent> second = (List<MCH_RWRThreatEvent>)collect.invoke(manager, groups.get(8102), 100L);
+        assertEquals(12, first.size());
+        assertEquals(20, first.get(0).emitterId);
+        assertEquals(4, first.get(0).ttlTick);
+        for (int i = 1; i < 12; i++) assertEquals(i, first.get(i).emitterId);
+        assertEquals(1, second.size());
+        assertEquals(22, second.get(0).emitterId);
+        assertTrue(((Map<?, ?>)index.invoke(manager, 111L)).isEmpty());
     }
 
     private void manualTvFollowsServerBeyondTrackingUntilChunkEdgeOrImpact() {

@@ -20,6 +20,7 @@ import net.minecraft.util.IntHashMap;
 import net.minecraft.world.WorldServer;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -307,12 +308,21 @@ public class MCH_EntityInfoManager {
             List<MCH_EntityInfo> worldEntities = new ArrayList<MCH_EntityInfo>();
             @SuppressWarnings("unchecked")
             List<Entity> loaded = world.loadedEntityList;
+            Set<Integer> riders = null;
             for (Entity entity : loaded) {
-                if (shouldTrack(world, entity)) {
-                    MCH_EntityInfo info = MCH_EntityInfo.createInfo(entity, world.getTotalWorldTime());
-                    serverEntities.put(entity.getEntityId(), info);
-                    worldEntities.add(info);
+                if (entity.isDead) continue;
+                if (entity instanceof EntityPlayerMP) {
+                    if (entity.ridingEntity instanceof MCH_EntityAircraft
+                            || entity.ridingEntity instanceof MCH_EntitySeat
+                            || entity.ridingEntity instanceof MCH_EntityUavStation) continue;
+                    if (riders == null) riders = mountedIds(loaded);
+                    if (riders.contains(entity.getEntityId())) continue;
+                } else if (!shouldTrack(world, entity)) {
+                    continue;
                 }
+                MCH_EntityInfo info = MCH_EntityInfo.createInfo(entity, world.getTotalWorldTime());
+                serverEntities.put(entity.getEntityId(), info);
+                worldEntities.add(info);
             }
             Map<Integer, Tombstone> tombstones = this.destroyedAircraft.get(world);
             if (tombstones != null) {
@@ -335,9 +345,17 @@ public class MCH_EntityInfoManager {
 
             @SuppressWarnings("unchecked")
             List<EntityPlayerMP> players = world.playerEntities;
+            MCH_ContactIndex index = players.size() >= 8 && worldEntities.size() >= 64
+                    ? new MCH_ContactIndex(worldEntities) : null;
+            PacketEntityInfoSync.SharedRecords shared = players.size() >= 4 && !worldEntities.isEmpty()
+                    ? new PacketEntityInfoSync.SharedRecords() : null;
             for (EntityPlayerMP player : players) {
                 List<MCH_EntityInfo> visibleEntities = null;
-                for (MCH_EntityInfo info : worldEntities) {
+                BitSet candidates = index == null ? null : index.candidates(player.posX, player.posZ);
+                for (int i = candidates == null ? 0 : candidates.nextSetBit(0);
+                     i >= 0 && i < worldEntities.size();
+                     i = candidates == null ? i + 1 : candidates.nextSetBit(i + 1)) {
+                    MCH_EntityInfo info = worldEntities.get(i);
                     if (info.getDistanceSqToEntity(player) <= ENTITY_INFO_SYNC_RANGE_SQ
                         && canSyncToPlayer(info, player)) {
                         if (visibleEntities == null) {
@@ -371,7 +389,9 @@ public class MCH_EntityInfoManager {
                             if (MCH_RadarTerrain.isBlocked(radar, target)) blocked.add(info.entityId);
                         }
                     }
-                    MCH_MOD.getPacketHandler().sendTo(new PacketEntityInfoSync(visibleEntities, snapshotSeq, radarId, blocked), player);
+                    PacketEntityInfoSync packet = new PacketEntityInfoSync(visibleEntities, snapshotSeq, radarId, blocked);
+                    if (shared != null) shared.prepare(packet);
+                    MCH_MOD.getPacketHandler().sendTo(packet, player);
                     if (!state.hasSent || membershipChanged) {
                         state.rememberMembership(visibleEntities);
                     }
@@ -427,14 +447,6 @@ public class MCH_EntityInfoManager {
     }
 
     private boolean shouldTrack(WorldServer w, Entity entity) {
-        if (entity.isDead) {
-            return false;
-        }
-        // Same-team players use this stream for HUD markers beyond vanilla tracking range.
-        // Per-recipient filtering prevents disclosure of untracked enemy player positions.
-        if (entity instanceof EntityPlayerMP) {
-            return !isPlayerMountedInAircraft(w, entity);
-        }
         // Visual contacts are sensor-independent: every live aircraft must remain continuous.
         if (entity instanceof MCH_EntityAircraft) {
             return true;
@@ -450,18 +462,18 @@ public class MCH_EntityInfoManager {
         return false;
     }
 
-    private boolean isPlayerMountedInAircraft(WorldServer world, Entity player) {
-        if (player.ridingEntity instanceof MCH_EntityAircraft
-            || player.ridingEntity instanceof MCH_EntitySeat
-            || player.ridingEntity instanceof MCH_EntityUavStation) {
-            return true;
-        }
-        for (Object obj : world.loadedEntityList) {
-            if (obj instanceof MCH_EntityAircraft && ((MCH_EntityAircraft)obj).isMountedEntity(player)) {
-                return true;
+    // Match isMountedEntity's pilot and seat fallback once per snapshot, even for one-sided mounts.
+    static Set<Integer> mountedIds(List<Entity> loaded) {
+        Set<Integer> riders = new HashSet<>();
+        for (Entity entity : loaded) {
+            if (!(entity instanceof MCH_EntityAircraft)) continue;
+            MCH_EntityAircraft aircraft = (MCH_EntityAircraft)entity;
+            if (aircraft.riddenByEntity != null) riders.add(aircraft.riddenByEntity.getEntityId());
+            for (MCH_EntitySeat seat : aircraft.getSeats()) {
+                if (seat != null && seat.riddenByEntity != null) riders.add(seat.riddenByEntity.getEntityId());
             }
         }
-        return false;
+        return riders;
     }
 
     private boolean canSyncToPlayer(MCH_EntityInfo info, EntityPlayerMP player) {

@@ -4,13 +4,18 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Config;
 import mcheli.MCH_KeyName;
+import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.render.MCH_RenderFarVehicle;
 import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
 import mcheli.MCH_MOD;
 import mcheli.gui.MCH_Gui;
 import mcheli.wrapper.W_McClient;
 import net.minecraft.client.Minecraft;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.MovingObjectPosition.MovingObjectType;
 import net.minecraft.util.Vec3;
@@ -18,6 +23,8 @@ import org.lwjgl.opengl.GL11;
 
 @SideOnly(Side.CLIENT)
 public class MCH_GuiRangeFinder extends MCH_Gui {
+    private int range = -1;
+    private boolean terrainPending;
 
     public MCH_GuiRangeFinder(Minecraft minecraft) {
         super(minecraft);
@@ -45,6 +52,49 @@ public class MCH_GuiRangeFinder extends MCH_Gui {
                 }
 
             }
+        }
+    }
+
+    @Override
+    public void onTick() {
+        EntityPlayer player = mc.thePlayer;
+        range = -1;
+        terrainPending = false;
+        if (mc.gameSettings.thirdPersonView != 0 || !MCH_ItemRangeFinder.isUsingScope(player)) return;
+        Vec3 eye = player.getPosition(1.0F);
+        Vec3 end = MCH_ItemRangeFinder.laserEnd(eye, player.rotationYaw, player.rotationPitch);
+        // Mark Point always measures the surface the server will trace. Other modes also range hulls and people.
+        double distance = MCH_ItemRangeFinder.LASER_RANGE;
+        if (MCH_ItemRangeFinder.mode != 2) {
+            MCH_RenderFarVehicle.LaserTarget lod = MCH_RenderFarVehicle.findLaserTarget(player.worldObj, eye, end, null, -1);
+            if (lod != null) distance = Math.sqrt(lod.hitDistanceSq);
+            AxisAlignedBB corridor = AxisAlignedBB.getBoundingBox(Math.min(eye.xCoord, end.xCoord),
+                    Math.min(eye.yCoord, end.yCoord), Math.min(eye.zCoord, end.zCoord),
+                    Math.max(eye.xCoord, end.xCoord), Math.max(eye.yCoord, end.yCoord), Math.max(eye.zCoord, end.zCoord));
+            for (Object value : player.worldObj.loadedEntityList) {
+                if (!(value instanceof EntityLivingBase || value instanceof MCH_EntityAircraft)) continue;
+                Entity entity = (Entity) value;
+                if (entity == player || entity.isDead || entity == player.ridingEntity || !entity.canBeCollidedWith()) continue;
+                AxisAlignedBB box = entity.boundingBox;
+                if (!corridor.intersectsWith(box) || box.isVecInside(eye)) continue;
+                // The mod's combat box records armor hits. Use only its plain bounds for the readout.
+                if (entity instanceof MCH_EntityAircraft)
+                    box = AxisAlignedBB.getBoundingBox(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+                MovingObjectPosition intercept = box.calculateIntercept(eye, end);
+                if (intercept != null) distance = Math.min(distance, eye.distanceTo(intercept.hitVec));
+            }
+        }
+        boolean entityHit = distance < MCH_ItemRangeFinder.LASER_RANGE;
+        if (entityHit) {
+            double t = distance / MCH_ItemRangeFinder.LASER_RANGE;
+            end = eye.addVector((end.xCoord - eye.xCoord) * t, (end.yCoord - eye.yCoord) * t, (end.zCoord - eye.zCoord) * t);
+        }
+        WGMapLaserClientBridge.Trace terrain = WGMapLaserClientBridge.traceDetailed(player.worldObj, eye, end, null, true);
+        terrainPending = !terrain.known;
+        if (terrain.known && terrain.hit != null && terrain.hit.typeOfHit != MovingObjectType.MISS) {
+            range = (int) eye.distanceTo(terrain.hit.hitVec);
+        } else if (terrain.known && entityHit) {
+            range = (int) distance;
         }
     }
 
@@ -81,16 +131,12 @@ public class MCH_GuiRangeFinder extends MCH_Gui {
         }
 
         px = (CX - 20.0D * SCALE_FACTOR) / SCALE_FACTOR;
-        if (damage > 0) {
-            Vec3 eye = player.getPosition(1.0F);
-            Vec3 end = MCH_ItemRangeFinder.laserEnd(eye, player.rotationYaw, player.rotationPitch);
-            WGMapLaserClientBridge.Trace terrain = WGMapLaserClientBridge.traceDetailed(player.worldObj, eye, end, null, true);
-            MovingObjectPosition mop = terrain.known ? terrain.hit : null;
-            if (mop != null && mop.typeOfHit != MovingObjectType.MISS) {
-                int range = (int) eye.distanceTo(mop.hitVec);
+        if (damage > 0 || MCH_ItemRangeFinder.mode == 2) {
+            if (range >= 0) {
                 this.drawDigit(String.format("%4d", new Object[]{Integer.valueOf(range)}), (int) px, (int) py, 13, -15663328);
             } else {
-                this.drawDigit(String.format("----", new Object[0]), (int) px, (int) py, 13, -61424);
+                this.drawDigit("----", (int) px, (int) py, 13, -61424);
+                if (terrainPending) this.drawString("NO DATA", (int) px, (int) py + 16, -61424);
             }
         }
 
@@ -119,12 +165,12 @@ public class MCH_GuiRangeFinder extends MCH_Gui {
 
         StringBuilder var10000 = (new StringBuilder()).append("Spot      : ");
         MCH_Config var10001 = MCH_MOD.config;
-        String s1 = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyAttack.prmInt)).toString();
+        String s1 = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyAttack.assignedKey())).toString();
         this.drawString(s1, (int) px, (int) py + 0, -1);
         this.drawString("Zoom      : Wheel", (int) px, (int) py + 10, -1);
         var10000 = (new StringBuilder()).append("Mode      : ");
         var10001 = MCH_MOD.config;
-        s1 = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyFlare.prmInt)).toString();
+        s1 = var10000.append(MCH_KeyName.getDescOrName(MCH_Config.KeyFlare.assignedKey())).toString();
         this.drawString(s1, (int) px, (int) py + 30, -1);
     }
 }

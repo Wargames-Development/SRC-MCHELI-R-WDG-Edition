@@ -159,6 +159,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     private static boolean ownsRenderMouse;
     private static boolean savedSmoothCamera;
     private static boolean zoomMouseSensitivityApplied;
+    private static boolean rangeFinderZoomApplied;
     private static float savedZoomMouseSensitivity;
     private final RenderItem economyHudItemRenderer = new RenderItem();
     public MCH_GuiCommon gui_Common;
@@ -965,6 +966,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     }
 
     private static void restoreRenderMouse() {
+        if (rangeFinderZoomApplied) {
+            W_Reflection.restoreCameraZoom();
+            rangeFinderZoomApplied = false;
+        }
         if (zoomMouseSensitivityApplied) {
             Minecraft.getMinecraft().gameSettings.mouseSensitivity = savedZoomMouseSensitivity;
             zoomMouseSensitivityApplied = false;
@@ -1036,6 +1041,11 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
 
         updateTvCameraLink();
         MCH_VehicleControls.updateOptics(this.mc);
+        // Apply the optic to the world projection even when dynamic FOV is disabled.
+        if (mc.gameSettings.thirdPersonView == 0 && MCH_ItemRangeFinder.isUsingScope(mc.thePlayer)) {
+            W_Reflection.setCameraZoom(MCH_ItemRangeFinder.zoom);
+            rangeFinderZoomApplied = true;
+        }
         if (!W_McClient.isGamePaused()) {
             EntityClientPlayerMP var17 = super.mc.thePlayer;
             if (var17 != null) {

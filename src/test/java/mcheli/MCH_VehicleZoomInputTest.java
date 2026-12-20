@@ -8,14 +8,20 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class MCH_VehicleZoomInputTest {
-    @Test public void rangeFinderMagnificationMatchesTheDisplayedZoom() {
-        for (float fov : new float[]{45, 70, 100}) {
-            for (float zoom : new float[]{1.2F, 2, 5, 10}) {
-                float multiplier = MCH_ItemRangeFinder.scopeFov(fov, 1, zoom);
-                double half = Math.toRadians(fov) / 2;
-                assertEquals(zoom, Math.tan(half) / Math.tan(half * multiplier), 0.00001D);
-            }
-        }
+    @Test public void onlyOldStockRangeFinderDistancesMigrate() {
+        assertTrue(MCH_Config.legacyRangeFinderDefault("2.0.0_X438", 400));
+        assertTrue(MCH_Config.legacyRangeFinderDefault("2.0.0_X439", 400));
+        assertFalse(MCH_Config.legacyRangeFinderDefault("2.0.0_X439", 600));
+        assertFalse(MCH_Config.legacyRangeFinderDefault("2.0.0_X440", 400));
+        assertFalse(MCH_Config.legacyRangeFinderDefault("unknown", 400));
+    }
+
+    @Test public void rangeFinderWheelZoomIsReversibleAndBounded() {
+        float zoom = MCH_ItemRangeFinder.scrollMagnification(2, 4);
+        assertTrue(zoom > 2);
+        assertEquals(2, MCH_ItemRangeFinder.scrollMagnification(zoom, -4), 0.00001F);
+        assertEquals(1.2F, MCH_ItemRangeFinder.scrollMagnification(2, -120), 0);
+        assertEquals(10, MCH_ItemRangeFinder.scrollMagnification(2, 120), 0);
     }
 
     @Test

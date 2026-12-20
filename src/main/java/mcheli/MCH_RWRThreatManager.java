@@ -162,11 +162,12 @@ public class MCH_RWRThreatManager {
             }
             @SuppressWarnings("unchecked")
             List<Entity> loaded = world.loadedEntityList;
+            // Keep the world's iteration order, including ineligible targets for scan-slot accounting.
+            List<MCH_EntityAircraft> aircraft = new ArrayList<>();
             for (Entity entity : loaded) {
-                if (!(entity instanceof MCH_EntityAircraft)) {
-                    continue;
-                }
-                MCH_EntityAircraft emitter = (MCH_EntityAircraft) entity;
+                if (entity instanceof MCH_EntityAircraft) aircraft.add((MCH_EntityAircraft) entity);
+            }
+            for (MCH_EntityAircraft emitter : aircraft) {
                 if (!canEmitRadarThreat(emitter)) {
                     trackingReports.remove(emitter.getEntityId());
                     gunnerTrackingReports.remove(emitter.getEntityId());
@@ -184,7 +185,7 @@ public class MCH_RWRThreatManager {
                     }
                     gunnerAircraftTargets += countGunnerAircraftTargets(emitter);
                 }
-                emitScanThreatForEmitter(emitter, loaded, now);
+                emitScanThreatForEmitter(emitter, aircraft, now);
                 emitLockThreatForEmitter(emitter, now);
             }
             emitMissileThreats(world, loaded, now);
@@ -199,7 +200,7 @@ public class MCH_RWRThreatManager {
         dispatchThreatTables(now);
     }
 
-    private void emitScanThreatForEmitter(MCH_EntityAircraft emitter, List<Entity> loaded, long now) {
+    private void emitScanThreatForEmitter(MCH_EntityAircraft emitter, List<MCH_EntityAircraft> aircraft, long now) {
         if (emitter.getAcInfo() == null) {
             return;
         }
@@ -210,11 +211,8 @@ public class MCH_RWRThreatManager {
         int hitNeed = getScanHitNeed(radarScanTick);
         long scanSlot = now / radarScanTick;
         String sourceName = getEmitterRwrName(emitter);
-        for (Entity e : loaded) {
-            if (!(e instanceof MCH_EntityAircraft) || e == emitter) {
-                continue;
-            }
-            MCH_EntityAircraft target = (MCH_EntityAircraft) e;
+        for (MCH_EntityAircraft target : aircraft) {
+            if (target == emitter) continue;
             long key = toPairKey(emitter.getEntityId(), target.getEntityId());
             Long lastSlot = scanPairLastSlot.get(key);
             if (lastSlot != null && lastSlot.longValue() == scanSlot) {
@@ -426,6 +424,7 @@ public class MCH_RWRThreatManager {
         if (players == null) {
             return;
         }
+        Map<Integer, List<ActiveThreatState>> byReceiver = null;
         for (EntityPlayerMP player : players) {
             if (player == null || player.isDead) {
                 continue;
@@ -434,19 +433,29 @@ public class MCH_RWRThreatManager {
             if (ac == null || !isTargetRwrReceivable(ac)) {
                 continue;
             }
-            List<MCH_RWRThreatEvent> events = collectThreatEventsForReceiver(ac.getEntityId(), now);
+            if (byReceiver == null) byReceiver = indexThreats(now);
+            List<MCH_RWRThreatEvent> events = collectThreatEvents(byReceiver.get(ac.getEntityId()), now);
             MCH_RWRThreatTable table = new MCH_RWRThreatTable(ac.getEntityId(), snapshotSeq, events);
             MCH_MOD.getPacketHandler().sendTo(new PacketRWRThreatSync(table), player);
         }
     }
 
-    private List<MCH_RWRThreatEvent> collectThreatEventsForReceiver(int receiverId, long now) {
-        List<MCH_RWRThreatEvent> list = new ArrayList<MCH_RWRThreatEvent>();
+    // Built after cleanup, only if a player can receive a table. Preserve encounter order for tied priorities.
+    private Map<Integer, List<ActiveThreatState>> indexThreats(long now) {
+        if (activeThreats.isEmpty()) return Collections.emptyMap();
+        Map<Integer, List<ActiveThreatState>> byReceiver = new HashMap<>();
         for (ActiveThreatState s : activeThreats.values()) {
-            if (s == null || s.key == null || s.key.receiverId != receiverId || s.expireTick < now) {
-                continue;
-            }
+            if (s == null || s.key == null || s.expireTick < now) continue;
             if (s.key.mode == MCH_RWRThreatEvent.MODE_OWN_MISSILE_TRACK && s.lastTouchTick != now) continue;
+            byReceiver.computeIfAbsent(s.key.receiverId, id -> new ArrayList<>()).add(s);
+        }
+        return byReceiver;
+    }
+
+    private List<MCH_RWRThreatEvent> collectThreatEvents(List<ActiveThreatState> states, long now) {
+        if (states == null) return Collections.emptyList();
+        List<MCH_RWRThreatEvent> list = new ArrayList<>(states.size());
+        for (ActiveThreatState s : states) {
             int ttl = (int) Math.max(1L, s.expireTick - now);
             list.add(new MCH_RWRThreatEvent(
                 s.key.emitterId,

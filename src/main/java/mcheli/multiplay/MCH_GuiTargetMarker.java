@@ -166,6 +166,9 @@ public class MCH_GuiTargetMarker extends MCH_Gui {
             }
 
             if (reserve == 100) {
+                for (MCH_MarkEntityPos marker : entityPos) {
+                    if (marker.entity == entity) return;
+                }
                 spotType = MCH_TargetType.POINT;
             }
 

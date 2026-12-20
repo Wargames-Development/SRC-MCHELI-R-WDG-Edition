@@ -38,6 +38,10 @@ final class MCH_ShipMotion {
         return speed + Math.max(-step, Math.min(step, target - speed));
     }
 
+    static double brake(double speed) {
+        return Math.abs(speed) < 0.01D ? 0.0D : speed * 0.8D;
+    }
+
     static float turn(double speed, float steer, MCH_ShipInfo info) {
         if (info.speed <= 0.0F) return 0.0F;
         // Rudder authority builds with headway and reverses when backing up.
