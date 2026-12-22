@@ -3092,6 +3092,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.canFloatWater() ? MCH_Lib.getBlockIdY(this, 1, -3) != 0 : MCH_Lib.getBlockIdY(this, 1, -3) != 0 && !this.isInWater();
     }
 
+    private boolean canReceiveFuel() {
+        if (this.canSupply()) return true;
+        // The rounded supply column can miss a ledge supporting the helicopter.
+        // Check block contact even when a tick without downward motion cleared onGround.
+        return this instanceof MCH_EntityHeli && this.ridingEntity == null
+            && (!this.isInWater() || this.canFloatWater()) && hasBlockSupport();
+    }
+
     public int getFuel() {
         return this.getDataWatcher().getWatchableObjectInt(25);
     }
@@ -3139,7 +3147,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 for (Object o : list) {
                     MCH_EntityAircraft ac = (MCH_EntityAircraft) o;
                     if (!W_Entity.isEqual(this, ac)) {
-                        if ((!super.onGround || ac.canSupply()) && ac.getFuel() < ac.getMaxFuel()) {
+                        if (ac.getFuel() < ac.getMaxFuel() && (!super.onGround || ac.canReceiveFuel())) {
                             int fc = ac.getMaxFuel() - ac.getFuel();
                             if (fc > 30) {
                                 fc = 30;
@@ -3178,7 +3186,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 }
 
                 int var5 = this.getFuel();
-                if (this.canSupply() && this.getCountOnUpdate() % 10 == 0 && var5 < this.getMaxFuel()) {
+                if (this.getCountOnUpdate() % 10 == 0 && var5 < this.getMaxFuel() && this.canReceiveFuel()) {
                     for (int i = 0; i < 3; ++i) {
                         if (var5 < this.getMaxFuel()) {
                             ItemStack var6 = this.getGuiInventory().getFuelSlotItemStack(i);
@@ -3295,6 +3303,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (!this.worldObj.isRemote && this.onGround) {
             return true;
         }
+        return hasBlockSupport();
+    }
+
+    private boolean hasBlockSupport() {
         // Check for block contact when a parked vehicle has no downward movement this tick.
         AxisAlignedBB box = this.boundingBox;
         AxisAlignedBB below = AxisAlignedBB.getBoundingBox(box.minX, box.minY - 0.05D, box.minZ,

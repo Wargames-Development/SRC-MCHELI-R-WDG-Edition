@@ -20,6 +20,8 @@ import net.minecraft.entity.player.EntityPlayer;
 
 public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler {
 
+    private static final int HELM_REFRESH_TICKS = 10;
+
     public MCH_Key KeySwitchMode;
     public MCH_Key KeySwitchHovering;
     public MCH_Key KeyHatch;
@@ -107,14 +109,12 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
     }
 
     protected void playerControlInGUI(EntityPlayer player, MCH_EntityAircraft vehicle, boolean isPilot) {
-        if (isPilot && vehicle instanceof MCH_EntityShip
+        if (isPilot && vehicle instanceof MCH_EntityShip && !vehicle.isDestroyed()
             && (vehicle.throttleUp || vehicle.throttleDown || vehicle.moveLeft || vehicle.moveRight
-                || vehicle.getCurrentThrottle() > 0.0D || vehicle.getBrake())) {
+                || vehicle.getBrake() || player.ticksExisted % HELM_REFRESH_TICKS == 0)) {
             vehicle.throttleUp = vehicle.throttleDown = vehicle.moveLeft = vehicle.moveRight = false;
-            // Empty input now holds power. Opening a menu should still put the helm in neutral.
-            MCH_PacketVehiclePlayerControl idle = new MCH_PacketVehiclePlayerControl();
-            idle.throttleUp = idle.throttleDown = true;
-            W_Network.sendToServer(idle);
+            // Release held inputs and keep the helm active without changing the throttle setting.
+            W_Network.sendToServer(new MCH_PacketVehiclePlayerControl());
         }
         this.commonPlayerControlInGUI(player, vehicle, isPilot, new MCH_PacketVehiclePlayerControl());
     }
@@ -122,7 +122,7 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
     protected void playerControl(EntityPlayer player, MCH_EntityAircraft vehicle, boolean isPilot) {
         MCH_PacketVehiclePlayerControl pc = new MCH_PacketVehiclePlayerControl();
         boolean send = this.commonPlayerControl(player, vehicle, isPilot, pc);
-        if (isPilot && vehicle instanceof MCH_EntityShip && (!isBeforeRiding || player.ticksExisted % 10 == 0)) {
+        if (isPilot && vehicle instanceof MCH_EntityShip && (!isBeforeRiding || player.ticksExisted % HELM_REFRESH_TICKS == 0)) {
             send = true;
         }
         if (this.KeyExtra.isKeyDown()) {

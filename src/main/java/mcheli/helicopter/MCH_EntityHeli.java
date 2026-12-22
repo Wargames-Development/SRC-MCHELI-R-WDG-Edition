@@ -590,11 +590,10 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
     }
 
     protected void onUpdate_ControlHovering() {
-        if (this.getCurrentThrottle() < 1.0D) {
-            this.addCurrentThrottle(0.03333333333333333D);
-        } else {
-            this.setCurrentThrottle(1.0D);
-        }
+        // Gunner mode also uses this controller. Only toggled hover idles at 75% collective.
+        boolean idleHover = this.isHoveringMode() && !super.throttleUp && !super.throttleDown;
+        double target = idleHover ? 0.75D : 1.0D;
+        this.setCurrentThrottle(Math.min(target, this.getCurrentThrottle() + 1.0D / 30.0D));
 
         if (!super.worldObj.isRemote) {
             boolean move = false;

@@ -192,16 +192,43 @@ public class MCH_ShipTest {
         assertTrue(helm.brake);
         assertFalse(helm.forward || helm.reverse);
 
-        for (double speed : new double[]{1.2D, -0.48D}) {
-            for (int tick = 0; tick < 30 && speed != 0; tick++) {
-                double next = MCH_ShipMotion.brake(speed);
-                assertTrue(Math.abs(next) < Math.abs(speed));
+        MCH_ShipInfo info = new MCH_ShipInfo("rhib");
+        for (double initial : new double[]{1.2D, -0.48D}) {
+            double speed = initial;
+            for (int tick = 1; tick <= 60; tick++) {
+                double coast = MCH_ShipMotion.forwardSpeed(speed, 0, info);
+                double next = MCH_ShipMotion.brake(coast);
+                assertTrue(Math.abs(next) < Math.abs(coast));
                 assertTrue(next * speed >= 0);
+                if (tick == 10) assertTrue(next / initial > 0.3D);
                 speed = next;
+                if (speed == 0) {
+                    assertTrue(tick > 10);
+                    break;
+                }
             }
             assertEquals(0, speed, 0);
         }
         assertEquals(0, MCH_ShipMotion.brake(0), 0);
+    }
+
+    @Test
+    public void emptyHelmUpdatesHoldThrottleBeyondTimeoutWithoutSteering() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        new MCH_PacketVehiclePlayerControl().writeData(new DataOutputStream(bytes));
+        MCH_PacketVehiclePlayerControl received = new MCH_PacketVehiclePlayerControl();
+        received.readData(ByteStreams.newDataInput(bytes.toByteArray()));
+        assertTrue(received.valid);
+        MCH_ShipInfo info = new MCH_ShipInfo("rhib");
+        for (double power : new double[]{0.7D, -0.4D}) {
+            MCH_EntityShip.HelmInput input = new MCH_EntityShip.HelmInput(7, 0, received);
+            for (int tick = 1; tick <= 100; tick++) {
+                if (tick % 10 == 0) input = new MCH_EntityShip.HelmInput(7, tick, received);
+                assertFalse(input.left || input.right || input.brake);
+                assertEquals(power, MCH_ShipMotion.throttle(power, input.active(7, tick),
+                    input.forward, input.reverse, info), 0);
+            }
+        }
     }
 
     @Test

@@ -39,7 +39,8 @@ final class MCH_ShipMotion {
     }
 
     static double brake(double speed) {
-        return Math.abs(speed) < 0.01D ? 0.0D : speed * 0.8D;
+        // Normal coasting drag has already been applied by forwardSpeed.
+        return Math.abs(speed) < 0.01D ? 0.0D : speed * 0.94D;
     }
 
     static float turn(double speed, float steer, MCH_ShipInfo info) {
