@@ -158,8 +158,13 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
 
             if ((modifierHeld || this.KeySwitchMode.key != this.KeySwitchHovering.key) && this.KeySwitchHovering.isKeyDown()) {
                 if (heli.canSwitchHoveringMode()) {
-                    pc.switchMode = (byte) (heli.isHoveringMode() ? 2 : 3);
-                    heli.switchHoveringMode(!heli.isHoveringMode());
+                    if (heli.isHoveringMode()) {
+                        pc.switchMode = 2;
+                        heli.exitHoveringModeByPilot();
+                    } else {
+                        pc.switchMode = 3;
+                        heli.switchHoveringMode(true);
+                    }
                     send = true;
                 } else {
                     playSoundNG();

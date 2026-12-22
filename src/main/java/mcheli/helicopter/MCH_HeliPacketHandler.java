@@ -57,14 +57,6 @@ public class MCH_HeliPacketHandler {
                         heli.switchGunnerMode(true);
                     }
 
-                    if (pc.switchMode == 2) {
-                        heli.switchHoveringMode(false);
-                    }
-
-                    if (pc.switchMode == 3) {
-                        heli.switchHoveringMode(true);
-                    }
-
                     //possibly add a switch mode for the eject thing here
                     //TODO: gitblame
 
@@ -81,6 +73,11 @@ public class MCH_HeliPacketHandler {
                     }
 
                     if (heli.isPilot(player)) {
+                        if (pc.switchMode == 2) {
+                            heli.exitHoveringModeByPilot();
+                        } else if (pc.switchMode == 3) {
+                            heli.switchHoveringMode(true);
+                        }
                         heli.throttleUp = pc.throttleUp;
                         heli.throttleDown = pc.throttleDown;
                         heli.moveLeft = pc.moveLeft;

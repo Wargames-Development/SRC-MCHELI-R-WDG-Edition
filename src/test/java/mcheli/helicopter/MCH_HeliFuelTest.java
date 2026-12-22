@@ -34,7 +34,7 @@ public class MCH_HeliFuelTest {
         runInForge("runScenarios");
     }
 
-    @Test public void toggledHoverReturnsToIdleCollective() throws Throwable {
+    @Test public void pilotExitsHoverAtSeventyFivePercentCollective() throws Throwable {
         runInForge("runHoverScenario");
     }
 
@@ -75,25 +75,34 @@ public class MCH_HeliFuelTest {
     public static void runHoverScenario() throws Exception {
         TestHeli heli = createHeli();
         heli.info = new MCH_HeliInfo("hover");
-        heli.setCurrentThrottle(0.55D);
+        heli.setFuel(100);
+        heli.setCurrentThrottle(0.0D);
         heli.switchHoveringMode(true);
         assertTrue(heli.isHoveringMode());
-        for (int i = 0; i < 30; i++) heli.onUpdate_ControlHovering();
-        assertEquals(0.75D, heli.getCurrentThrottle(), 0.0D);
-        heli.throttleUp = true;
-        for (int i = 0; i < 10; i++) heli.onUpdate_ControlHovering();
-        assertEquals(1.0D, heli.getCurrentThrottle(), 0.0D);
-        heli.throttleUp = false;
-        heli.onUpdate_ControlHovering();
-        assertEquals(0.75D, heli.getCurrentThrottle(), 0.0D);
+        for (int i = 0; i < 40; i++) heli.onUpdate_ControlHovering();
+        assertEquals("idle hover", 1.0D, heli.getCurrentThrottle(), 0.0D);
+        heli.exitHoveringModeByPilot();
+        assertFalse(heli.isHoveringMode());
+        assertEquals("exit after zero-collective descent", 0.75D, heli.getCurrentThrottle(), 0.0D);
+
         heli.throttleDown = true;
-        heli.onUpdate_ControlHovering();
-        assertTrue(heli.getCurrentThrottle() > 0.75D);
+        heli.onUpdate_ControlNotHovering();
         heli.throttleDown = false;
+        double manual = heli.getCurrentThrottle();
+        assertTrue(manual < 0.75D);
+        heli.exitHoveringModeByPilot();
+        assertEquals("duplicate exit", manual, heli.getCurrentThrottle(), 0.0D);
+
+        heli.setCurrentThrottle(1.0D);
+        heli.switchHoveringMode(true);
+        heli.exitHoveringModeByPilot();
+        assertEquals("immediate exit from full collective", 0.75D, heli.getCurrentThrottle(), 0.0D);
+
+        heli.setCurrentThrottle(0.55D);
+        heli.switchHoveringMode(true);
         heli.onUpdate_ControlHovering();
-        assertEquals(0.75D, heli.getCurrentThrottle(), 0.0D);
         heli.switchHoveringMode(false);
-        assertEquals(0.55D, heli.getCurrentThrottle(), 0.0D);
+        assertEquals("automatic exit", 0.55D, heli.getCurrentThrottle(), 0.0D);
 
         heli.enterGunnerMode();
         for (int i = 0; i < 30; i++) heli.onUpdate_ControlHovering();

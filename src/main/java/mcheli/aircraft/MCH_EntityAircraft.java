@@ -3884,6 +3884,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return false;
     }
 
+    @Override
+    public final void setInPortal() {
+        // Ignore Nether portal contact even when the vehicle has no rider.
+    }
+
     public AxisAlignedBB getCollisionBox(Entity par1Entity) {
         return par1Entity.boundingBox;
     }

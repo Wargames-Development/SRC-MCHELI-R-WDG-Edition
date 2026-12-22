@@ -299,6 +299,16 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
         return false;
     }
 
+    void exitHoveringModeByPilot() {
+        if (!this.isHoveringMode()) return;
+
+        this.switchHoveringMode(false);
+        // Only a successful pilot handoff replaces the saved descent collective.
+        if (!this.isHoveringMode() && !this.isDestroyed() && this.canUseFuel(true)) {
+            this.setCurrentThrottle(0.75D);
+        }
+    }
+
     public void onUpdateAircraft() {
         if (this.heliInfo == null) {
             this.changeType(this.getTypeName());
@@ -590,10 +600,7 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
     }
 
     protected void onUpdate_ControlHovering() {
-        // Gunner mode also uses this controller. Only toggled hover idles at 75% collective.
-        boolean idleHover = this.isHoveringMode() && !super.throttleUp && !super.throttleDown;
-        double target = idleHover ? 0.75D : 1.0D;
-        this.setCurrentThrottle(Math.min(target, this.getCurrentThrottle() + 1.0D / 30.0D));
+        this.setCurrentThrottle(Math.min(1.0D, this.getCurrentThrottle() + 1.0D / 30.0D));
 
         if (!super.worldObj.isRemote) {
             boolean move = false;
