@@ -10,6 +10,8 @@ This repository is the source code behind [MCHELI-Reforged Wargames Edition](htt
 
 Please checkout our [Credits Section](#meet-our-team--credits) for the full information.
 
+See the [MCHR documentation](docs/README.md) for build instructions, vehicle and weapon settings, radar, rendering and troubleshooting.
+
 <br>
 
 ![MCHELI-Reforged Wargames Edition Banner](https://github.com/Wargames-Development/SRC-MCHELI-R-WDG-Edition/blob/main/assets/MCHELI-R-Banner.png?raw=true)
