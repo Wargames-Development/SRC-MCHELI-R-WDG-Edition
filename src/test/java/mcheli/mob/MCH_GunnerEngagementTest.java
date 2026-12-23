@@ -1143,6 +1143,48 @@ public class MCH_GunnerEngagementTest {
         assertTrue((Boolean) f.call(fresh, "getGunnerStatus", new Class[0]));
     }
 
+    @Test public void secondHydraSupplyFillsTheMagazineAfterTheFirstReload() throws Exception {
+        Fixture f = new Fixture(0);
+        Object weapon = f.call(f.turret, "getFirstSeatWeapon", new Class[0]);
+        Object info = f.call(weapon, "getInfo", new Class[0]);
+        f.load(info, "round", "38");
+        f.load(info, "MaxAmmo", "38");
+        f.load(info, "SuppliedNum", "19");
+        f.load(info, "reloadtime", "10");
+        f.call(info, "checkData", new Class[0]);
+
+        f.call(weapon, "supplyRestAllAmmo", new Class[0]);
+        f.call(weapon, "reload", new Class[0]);
+        assertEquals(0, f.call(weapon, "getAmmoNum", new Class[0]));
+        assertEquals(10, f.integer(weapon, "countReloadWait"));
+        for (int tick = 0; tick < 10; ++tick) f.call(f.turret, "updateWeapons", new Class[0]);
+        assertEquals(19, f.call(weapon, "getAmmoNum", new Class[0]));
+
+        f.call(weapon, "supplyRestAllAmmo", new Class[0]);
+        f.call(weapon, "reload", new Class[0]);
+        assertEquals(38, f.call(weapon, "getAmmoNum", new Class[0]));
+        assertEquals(0, f.call(weapon, "getRestAllAmmoNum", new Class[0]));
+        assertEquals(0, f.integer(weapon, "countReloadWait"));
+    }
+
+    @Test public void onlyIncomingRoundsTopUpAndExcessGoesToReserveWithinCapacity() throws Exception {
+        Fixture f = new Fixture(0);
+        Object weapon = f.call(f.turret, "getFirstSeatWeapon", new Class[0]);
+        Object info = f.call(weapon, "getInfo", new Class[0]);
+        f.load(info, "round", "10");
+        f.load(info, "MaxAmmo", "15");
+        f.call(info, "checkData", new Class[0]);
+        f.call(weapon, "restoreAmmoState", new Class[]{int.class, int.class, int.class}, 6, 3, 0);
+
+        f.call(weapon, "supplyAmmo", new Class[]{int.class}, 2);
+        assertEquals(8, f.call(weapon, "getAmmoNum", new Class[0]));
+        assertEquals(3, f.call(weapon, "getRestAllAmmoNum", new Class[0]));
+
+        f.call(weapon, "supplyAmmo", new Class[]{int.class}, 6);
+        assertEquals(10, f.call(weapon, "getAmmoNum", new Class[0]));
+        assertEquals(5, f.call(weapon, "getRestAllAmmoNum", new Class[0]));
+    }
+
     @Test public void singleRoundWeaponCanResupplyDuringChamberingAndKeepsAmmoAcrossSaves() throws Exception {
         Fixture f = new Fixture(0);
         Object originalWeapon = f.call(f.turret, "getFirstSeatWeapon", new Class[0]);

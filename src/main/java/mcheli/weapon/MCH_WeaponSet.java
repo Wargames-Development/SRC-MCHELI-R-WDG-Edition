@@ -158,7 +158,19 @@ public class MCH_WeaponSet {
     }
 
     public void supplyRestAllAmmo() {
-        this.setRestAllAmmoNum(this.getRestAllAmmoNum() + this.getInfo().suppliedNum);
+        this.supplyAmmo(this.getInfo().suppliedNum);
+    }
+
+    public void supplyAmmo(int amount) {
+        int loaded = this.getAmmoNum();
+        int reserve = this.getRestAllAmmoNum();
+        int accepted = Math.min(amount, this.getAllAmmoNum() - loaded - reserve);
+        if (accepted <= 0 || this.getFirstWeapon().worldObj.isRemote) return;
+
+        // Empty magazines still need the timed reload, even when more supplies arrive mid-reload.
+        int topUp = loaded > 0 ? Math.min(accepted, this.getAmmoNumMax() - loaded) : 0;
+        this.setAmmoNum(loaded + topUp);
+        this.setRestAllAmmoNum(reserve + accepted - topUp);
     }
 
     public void restoreAmmoState(int savedAmmo, int savedReserve, int savedReloadWait) {

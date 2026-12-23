@@ -3332,7 +3332,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                     ammo = 1;
                                 }
 
-                                ws.setRestAllAmmoNum(ws.getRestAllAmmoNum() + ammo);
+                                ws.supplyAmmo(ammo);
                                 if (num != ws.getRestAllAmmoNum() + ws.getAmmoNum()) {
                                     MCH_PacketNotifyAmmoNum.sendAmmoNum(ac, null, wid);
                                 }
