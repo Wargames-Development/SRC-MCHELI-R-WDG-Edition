@@ -213,19 +213,23 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 drawHitBullet(aircraft, 0, seat);
                 return;
             }
+            slotWidth = Math.min(27, Math.max(17, (width - 16) / Math.max(1, slotCount)));
             if (VehicleHudProfile.usesSimpleGunSight(aircraft.getAcInfo().name)) {
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
+                GL11.glEnable(GL11.GL_BLEND);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                mesh.startDrawingQuads();
                 if (reticle) {
-                    GL11.glDisable(GL11.GL_TEXTURE_2D);
-                    GL11.glDisable(GL11.GL_DEPTH_TEST);
-                    GL11.glEnable(GL11.GL_BLEND);
-                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                    mesh.startDrawingQuads();
                     float cx = (float) viewport.width * 0.5F;
                     float cy = (float) viewport.height * 0.5F;
                     quad(cx - 1, cy - 1, cx + 1, cy + 1, 0xcc101010);
                     quad(cx - 0.65F, cy - 0.65F, cx + 0.65F, cy + 0.65F, GREEN);
-                    mesh.draw();
                 }
+                drawWeaponBar(activeId);
+                mesh.draw();
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                drawWeaponLabels();
                 return;
             }
             boolean aim9x = irCue && weapon.name.toLowerCase(Locale.ROOT).replace("-", "").contains("aim9x");
@@ -263,7 +267,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 ? headingView.prevRotationYaw + MathHelper.wrapAngleTo180_float(headingView.rotationYaw - headingView.prevRotationYaw) * smoothCamPartialTicks
                 : aircraft.calcRotYaw(smoothCamPartialTicks)) + 180.0F;
             heading = (heading % 360 + 360) % 360;
-            slotWidth = Math.min(27, Math.max(17, (width - 16) / Math.max(1, slotCount)));
             int crewX = MARGIN;
             if (crewCount > 0) {
                 int crewBottom = Math.min(crewRowsEnd(statusBottom(aircraft)), CREW_TOP + (crewCount - 1) * ROW + mc.fontRenderer.FONT_HEIGHT);
@@ -282,7 +285,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             }
             long labels = HudProfiler.begin("mchr.hud.labels");
             try {
-                drawLabels(aircraft, heading, activeId, thirdPerson, missileView, flightHud, helicopter, sightCompass, showHints, crewX);
+                drawLabels(aircraft, heading, thirdPerson, missileView, flightHud, helicopter, sightCompass, showHints, crewX);
                 if (unguidedCcip && activeSet != null) {
                     drawUnguidedCcip(aircraft, player, activeId, activeSet.getAmmoNum(), WeaponHudProfile.isUnguidedRocket(weapon));
                 } else if (gunCue && activeSet != null) {
@@ -554,11 +557,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             quad(MARGIN, instrumentTop(), MARGIN + 126, instrumentTop() + 26, PANEL);
         }
         gauge(healthX(ac), healthY(ac), percent, false, healthColor());
-        int x = barLeft();
-        for (int i = 0; i < slotCount; i++, x += slotWidth) {
-            quad(x, height - 27, x + slotWidth - 2, height - 6, weaponSlots[i] == active ? 0xd82b4c28 : PANEL);
-            if (weaponSlots[i] == active) quad(x, height - 8, x + slotWidth - 2, height - 6, GREEN);
-        }
+        drawWeaponBar(active);
         if (thermalGunner) {
             float cx = (float) viewport.width * 0.5F;
             float cy = (float) viewport.height * 0.5F;
@@ -935,7 +934,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         line(cx + x1 * cos - y1 * sin, cy + x1 * sin + y1 * cos,
             cx + x2 * cos - y2 * sin, cy + x2 * sin + y2 * cos, GREEN);
     }
-    private void drawLabels(MCH_EntityAircraft ac, float heading, int active, boolean thirdPerson, boolean missileView,
+    private void drawLabels(MCH_EntityAircraft ac, float heading, boolean thirdPerson, boolean missileView,
                             boolean flightHud, boolean helicopter, boolean sightCompass, boolean showHints,
                             int crewX) {
         centered(PERCENTAGES[percent], healthX(ac) + 12, healthY(ac) - 10, healthColor());
@@ -1010,18 +1009,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
         if (missileView) centered("MISSILE VIEW", centerX, 39, WARNING);
 
-        int x = barLeft();
-        for (int i = 0; i < slotCount; i++, x += slotWidth) {
-            boolean selected = weaponSlots[i] == active;
-            int hotbarIndex = slotKeyIndices[i];
-            int keyCode = mc.gameSettings.keyBindsHotbar[hotbarIndex].getKeyCode();
-            String binding = keyCode == hotbarIndex + 2
-                ? slotNumbers[hotbarIndex] : MCH_KeyName.getDescOrName(keyCode);
-            text(mc.fontRenderer.trimStringToWidth(binding, slotWidth - 5), x + 3, height - 25, selected ? GREEN : GREEN);
-            centered(slotAmmo[i], x + (slotWidth - 2) / 2, height - 16, GREEN);
-        }
-        if (weaponName != null) centered(weaponName, centerX, height - (weaponStatus == null ? 36 : 47), GREEN);
-        if (weaponStatus != null) centered(weaponStatus, centerX, height - 36, GREEN);
+        drawWeaponLabels();
         int hintY = centerX + slotCount * slotWidth / 2 > width - 138 ? height - 94 : height - 50;
         if (!showHints && !MCH_Config.HideKeybind.prmBool) {
             rightTip(exitHint, width - MARGIN, hintY, GREEN);
@@ -1029,6 +1017,28 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             if (contextHint != null) rightTip(contextHint, width - MARGIN, hintY + 2 * ROW, GREEN);
             if (reloadHint != null) rightTip(reloadHint, width - MARGIN, hintY + 3 * ROW, GREEN);
         }
+    }
+
+    private void drawWeaponBar(int active) {
+        int x = barLeft();
+        for (int i = 0; i < slotCount; i++, x += slotWidth) {
+            quad(x, height - 27, x + slotWidth - 2, height - 6, weaponSlots[i] == active ? 0xd82b4c28 : PANEL);
+            if (weaponSlots[i] == active) quad(x, height - 8, x + slotWidth - 2, height - 6, GREEN);
+        }
+    }
+
+    private void drawWeaponLabels() {
+        int x = barLeft();
+        for (int i = 0; i < slotCount; i++, x += slotWidth) {
+            int hotbarIndex = slotKeyIndices[i];
+            int keyCode = mc.gameSettings.keyBindsHotbar[hotbarIndex].getKeyCode();
+            String binding = keyCode == hotbarIndex + 2
+                ? slotNumbers[hotbarIndex] : MCH_KeyName.getDescOrName(keyCode);
+            text(mc.fontRenderer.trimStringToWidth(binding, slotWidth - 5), x + 3, height - 25, GREEN);
+            centered(slotAmmo[i], x + (slotWidth - 2) / 2, height - 16, GREEN);
+        }
+        if (weaponName != null) centered(weaponName, centerX, height - (weaponStatus == null ? 36 : 47), GREEN);
+        if (weaponStatus != null) centered(weaponStatus, centerX, height - 36, GREEN);
     }
 
     private static MCH_ConfigPrm hatchKey(MCH_EntityAircraft ac) {

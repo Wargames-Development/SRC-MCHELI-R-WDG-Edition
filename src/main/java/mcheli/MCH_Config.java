@@ -453,7 +453,7 @@ public class MCH_Config {
         KillPassengersWhenDestroyed = new MCH_ConfigPrm("KillPassengersWhenDestroyed", true);
         hitMarkColorAlpha = 1.0F;
         hitMarkColorRGB = 16711680;
-        ItemRecipe_Fuel = new MCH_ConfigPrm("ItemRecipe_Fuel", "\"ICI\", \"III\", I, iron_ingot, C, coal");
+        ItemRecipe_Fuel = new MCH_ConfigPrm("ItemRecipe_Fuel", "");
         ItemRecipe_GLTD = new MCH_ConfigPrm("ItemRecipe_GLTD", "\" B \", \"IDI\", \"IRI\", B, iron_block, I, iron_ingot, D, diamond, R, redstone");
         ItemRecipe_Chain = new MCH_ConfigPrm("ItemRecipe_Chain", "\"I I\", \"III\", \"I I\", I, iron_ingot");
         ItemRecipe_Parachute = new MCH_ConfigPrm("ItemRecipe_Parachute", "\"WWW\", \"S S\", \" W \", W, wool, S, string");
@@ -767,6 +767,10 @@ public class MCH_Config {
         if (!hasLaserBinding && KeyGearUpDown.prmInt == 34 && KeyCurrentWeaponLock.prmInt == 38) {
             KeyGearUpDown.prmInt = 38;
             KeyCurrentWeaponLock.prmInt = 40;
+        }
+        // Retire the stock full-can recipe in existing configs without removing pack overrides.
+        if ("\"ICI\",\"III\",I,iron_ingot,C,coal".equalsIgnoreCase(ItemRecipe_Fuel.prmString.replaceAll("\\s+", ""))) {
+            ItemRecipe_Fuel.setPrm("");
         }
         // Upgrade the old stock spotting distance once. Later configs may explicitly choose 400.
         if (legacyRangeFinderDefault(configVer, RangeFinderSpotDist.prmInt)) {

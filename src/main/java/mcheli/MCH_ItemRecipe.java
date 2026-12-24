@@ -55,7 +55,6 @@ public class MCH_ItemRecipe implements MCH_IRecipeList {
 
     private static void registerCommonItemRecipe() {
         commonItemRecipe.clear();
-        GameRegistry.addRecipe(new MCH_RecipeFuel());
         MCH_Config var10001 = MCH_MOD.config;
         addRecipeList(addRecipe(MCH_MOD.itemFuel, MCH_Config.ItemRecipe_Fuel.prmString));
         addRecipeList(addShapelessRecipe(MCH_MOD.itemCountermeasureReload, "iron_ingot, paper, gunpowder"));
