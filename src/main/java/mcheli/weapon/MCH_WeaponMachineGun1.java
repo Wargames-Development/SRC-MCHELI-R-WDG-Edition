@@ -98,9 +98,7 @@ public class MCH_WeaponMachineGun1 extends MCH_WeaponBase {
                 e.setAirburstDist(this.airburstDist);
                 e.setInfoByName(super.name);
                 e.setParameterFromWeapon(this, prm.entity, prm.user);
-                e.posX += e.motionX * 0.5D;
-                e.posY += e.motionY * 0.5D;
-                e.posZ += e.motionZ * 0.5D;
+                advanceGunRound(e, prm.entity);
                 super.worldObj.spawnEntityInWorld(e);
                 this.playMachineGunSound(prm);
                 return true;
@@ -153,9 +151,7 @@ public class MCH_WeaponMachineGun1 extends MCH_WeaponBase {
                 e.setAirburstDist(this.airburstDist);
                 e.setInfoByName(super.name);
                 e.setParameterFromWeapon(this, prm.entity, prm.user);
-                e.posX += e.motionX * 0.5D;
-                e.posY += e.motionY * 0.5D;
-                e.posZ += e.motionZ * 0.5D;
+                advanceGunRound(e, prm.entity);
                 super.worldObj.spawnEntityInWorld(e);
             }
         } else {

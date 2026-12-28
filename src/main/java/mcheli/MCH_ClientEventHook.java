@@ -5,6 +5,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.aircraft.MCH_EntityHitBox;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.aircraft.MCH_RenderAircraft;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
@@ -13,6 +14,8 @@ import mcheli.mob.MCH_EntityGunner;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.render.MCH_RWRDisplayTextureManager;
 import mcheli.render.MCH_RadarDisplayTextureManager;
+import mcheli.ship.MCH_EntityShip;
+import mcheli.ship.MCH_PacketBoardShip;
 import mcheli.tool.rangefinder.MCH_ItemRangeFinder;
 import mcheli.wrapper.W_ClientEventHook;
 import mcheli.wrapper.W_Reflection;
@@ -26,6 +29,7 @@ import net.minecraft.client.renderer.entity.RenderPlayer;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
@@ -122,6 +126,21 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
 
     public void mouseEvent(MouseEvent event) {
         Minecraft mc = Minecraft.getMinecraft();
+        if (event.buttonstate && event.button >= 0 && event.button - 100 == mc.gameSettings.keyBindUseItem.getKeyCode()
+            && mc.currentScreen == null && mc.inGameHasFocus && mc.thePlayer != null && mc.thePlayer.getHeldItem() == null
+            && (mc.objectMouseOver == null || mc.objectMouseOver.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK)) {
+            Entity hit = mc.objectMouseOver == null ? null : mc.objectMouseOver.entityHit;
+            if (hit instanceof MCH_EntitySeat) hit = ((MCH_EntitySeat) hit).getParent();
+            if (hit instanceof MCH_EntityHitBox) hit = ((MCH_EntityHitBox) hit).parent;
+            if (hit == null || hit instanceof MCH_EntityShip) {
+                MCH_PacketBoardShip packet = MCH_PacketBoardShip.request(mc.thePlayer);
+                if (packet != null) {
+                    MCH_MOD.getPacketHandler().sendToServer(packet);
+                    event.setCanceled(true);
+                    return;
+                }
+            }
+        }
         // A short click can start and finish between the tool handler's key polls.
         if (event.buttonstate && event.button >= 0 && event.button - 100 == MCH_Config.KeyAttack.assignedKey()
                 && mc.currentScreen == null && mc.inGameHasFocus && MCH_ItemRangeFinder.isUsingScope(mc.thePlayer)) {

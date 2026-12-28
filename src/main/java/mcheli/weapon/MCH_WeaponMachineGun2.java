@@ -116,9 +116,7 @@ public class MCH_WeaponMachineGun2 extends MCH_WeaponBase {
                     e.explosionPower = prm.option1 == 0 ? -super.explosionPower : super.explosionPower;
                 }
 
-                e.posX += e.motionX * 0.5D;
-                e.posY += e.motionY * 0.5D;
-                e.posZ += e.motionZ * 0.5D;
+                advanceGunRound(e, prm.entity);
                 if (super.worldObj.spawnEntityInWorld(e)) ++prm.roundsFired;
             }
             if (prm.roundsFired == 0) return false;

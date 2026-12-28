@@ -29,6 +29,7 @@ public class MCH_ServerTickHandler {
             mcheli.network.packets.PacketLaserStateSync.drainServerIntents();
             mcheli.tool.MCH_ToolPacketHandler.drainRangeFinderRequests();
             PacketUseWeapon.drainWaypointShots();
+            mcheli.ship.MCH_PacketBoardShip.drain();
             MCH_TerrainExplosion.tick();
             MCH_StructureDebugLogger.onServerTick();
             this.onServerTickPost();

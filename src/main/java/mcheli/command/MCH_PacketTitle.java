@@ -11,6 +11,9 @@ import java.io.IOException;
 
 public class MCH_PacketTitle extends MCH_Packet {
 
+    // Command titles use positions 0 through 5.
+    public static final int SHIP_NOTICE = 6;
+
     public IChatComponent chatComponent = null;
     public int showTime = 1;
     public int position = 0;

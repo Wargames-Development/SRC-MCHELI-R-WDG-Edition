@@ -8,6 +8,7 @@ import mcheli.aircraft.MCH_AircraftClientTickHandler;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.ship.MCH_EntityShip;
 import mcheli.weapon.MCH_WeaponBase;
 import mcheli.weapon.MCH_WeaponSet;
@@ -43,8 +44,10 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
         this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, super.KeyBrake, this.KeySwitchMode, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, this.KeyExtra, super.KeyGUI};
     }
 
-    protected void update(EntityPlayer player, MCH_EntityAircraft vehicle, MCH_AircraftInfo info) {
-        if (info != null) {
+    private void update(EntityPlayer player, MCH_EntityAircraft vehicle, MCH_AircraftInfo info, MCH_SeatInfo sight) {
+        if (sight != null) {
+            setRotLimitPitch(sight.minPitch, sight.maxPitch, player);
+        } else {
             setRotLimitPitch(info.minRotationPitch, info.maxRotationPitch, player);
         }
 
@@ -79,7 +82,11 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
 
         if (var7 != null && var7.getAcInfo() != null) {
             MCH_Lib.disableFirstPersonItemRender(var6.getCurrentEquippedItem());
-            this.update(var6, var7, var7.getAcInfo());
+            boolean shipPassenger = var7 instanceof MCH_EntityShip && !var8;
+            MCH_SeatInfo sight = shipPassenger && ((MCH_EntityShip) var7).getShipInfo().useGunnerCameras
+                ? var7.getSeatInfo(var6) : null;
+            if (sight != null && !sight.invCamPos) sight = null;
+            this.update(var6, var7, var7.getAcInfo(), sight);
             MCH_ViewEntityDummy var10 = MCH_ViewEntityDummy.getInstance(super.mc.theWorld);
             var10.update(var7.camera);
             if (!inGUI) {
@@ -90,7 +97,7 @@ public class MCH_ClientVehicleTickHandler extends MCH_AircraftClientTickHandler 
                 this.playerControlInGUI(var6, var7, var8);
             }
 
-            if (var7 instanceof MCH_EntityShip && !var8) {
+            if (shipPassenger && sight == null) {
                 MCH_Lib.setRenderViewEntity(var6);
             } else {
                 MCH_Lib.setRenderViewEntity(var10);

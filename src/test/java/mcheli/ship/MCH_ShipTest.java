@@ -20,6 +20,59 @@ import static org.junit.Assert.*;
 
 public class MCH_ShipTest {
     @Test
+    public void shipGunnerCamerasAreOptInAndResetOnReload() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("camera_test");
+        assertFalse(ship.useGunnerCameras);
+        ship.loadItemData("usegunnercameras", "true");
+        assertTrue(ship.useGunnerCameras);
+        ship.preReload();
+        assertFalse(ship.useGunnerCameras);
+    }
+
+    @Test
+    public void deckFollowsTheHullAndOnlyAcceptsLandingsOnThePad() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("test");
+        MCH_ShipDeck deck = ship.deck;
+        assertFalse(deck.enabled());
+        ship.loadItemData("adddecksection", "-90, 6, 4");
+        ship.loadItemData("adddecksection", "-70, 8, 3.5");
+        ship.loadItemData("adddecksection", "-64, 9, 6");
+        ship.loadItemData("helipad", "-89, -71");
+        deck.validate();
+        assertEquals(7, deck.width(-80), 0);
+        assertEquals(3.75, deck.height(-80), 0);
+        assertEquals(4.75, deck.height(-67), 0);
+        assertTrue(Double.isNaN(deck.height(-91)));
+        assertTrue(deck.onPad(6, -80));
+        assertFalse(deck.onPad(-6.1, -80));
+        assertFalse(deck.onPad(0, -68));
+        assertNotNull(deck.rail(net.minecraft.util.Vec3.createVectorHelper(0, -1, -92)));
+        assertNull(deck.rail(net.minecraft.util.Vec3.createVectorHelper(0, -1, -94)));
+        assertNull(deck.rail(net.minecraft.util.Vec3.createVectorHelper(0, -1, -80)));
+        assertEquals(-6, deck.rail(net.minecraft.util.Vec3.createVectorHelper(-9, -1, -80)).xCoord, 0);
+        ship.preReload();
+        assertFalse(deck.enabled());
+        assertFalse(deck.onPad(0, -80));
+    }
+
+    @Test
+    public void descentCanCrossTheSurfaceButLiftAndJumpAreFree() {
+        assertTrue(MCH_ShipDeck.touches(-0.35, 0.1, -0.45, true));
+        assertFalse(MCH_ShipDeck.touches(-0.35, -0.2, -0.15, true));
+        assertTrue(MCH_ShipDeck.touches(0, 0, 0, true));
+        assertFalse(MCH_ShipDeck.touches(0, 0, 0.001, true));
+        assertFalse(MCH_ShipDeck.touches(0.2, 0, 0.28, false));
+        assertTrue(MCH_ShipDeck.touches(-0.18, -0.18, 0, false));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void helipadMustHaveSupportingDeck() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("test");
+        ship.loadItemData("helipad", "-45,-5");
+        ship.deck.validate();
+    }
+
+    @Test
     public void installedRhibHasOneTwinFmurGroupForTheSecondSeat() throws Exception {
         MCH_WeaponInfo gun = new MCH_WeaponInfo("rhib_hmg");
         for (String line : Files.readAllLines(new File("content/weapons/rhib_hmg.txt").toPath())) {

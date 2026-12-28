@@ -65,6 +65,41 @@ both sides. Repository examples can differ in balance. The Wargames RHIB uses
 `mcheli:rhib`. Older worlds using `mcheli:ship_rhib` need that separate ID and
 its original files. Preserve both when present.
 
+### Boarding and landing on destroyers
+
+Swim within three blocks of a side or the stern and right-click with an empty
+hand to climb aboard. On deck, right-click empty-handed within five blocks
+of a weapon station to crew it. Elsewhere the same action requests the helm,
+then an available seat if the helm is occupied. Normal team restrictions apply.
+Aim at a parked helicopter to board it.
+
+Set down on the aft pad and reduce collective. The helicopter follows the
+ship through turns. Dismount to walk on deck, or raise collective to take off.
+Keep the skids at least one block inside the edge.
+
+The client and server need matching naval builds and ship definitions.
+Define at least two `AddDeckSection = Z, halfWidth, height` lines in order
+from stern to bow, in blocks relative to the model origin. Width and height
+interpolate between sections. Use a short ramp between different deck levels.
+Optional `Helipad = aftZ, forwardZ` limits helicopter support to that part
+of the deck. Hull damage boxes remain independent of the walking surface.
+
+On the Burke the bridge operates the rudder, throttle, VLS and four RGM-84D
+Harpoons. Select a surface contact within 1,200 blocks and establish a red
+radar track before firing. The two racks alternate. Each missile uses its
+own active radar after launch, so the bridge can release the lock.
+
+The two Phalanx mounts, Mk 45, two 25 mm guns and two torpedo banks each
+have their own station. The torpedo banks are forward of the aft 25 mm guns.
+Use `UseGunnerCameras = true` in the ship definition to use the camera
+coordinates and pitch limits on each `AddGunnerSeat`. An ordinary seat
+keeps the player view.
+
+For a rotating ship gun or tube, set the `AddWeapon` position at the
+rotation pivot and `ShipBarrelLength` in the weapon file to the distance
+from that pivot to the muzzle in blocks. Flash and smoke distances then
+start at the muzzle. Omit the length or set it to zero for legacy origins.
+
 ### Operating the RHIB
 
 Use `/give <player> mcheli:rhib 1` and place it on open water. For a spawner,

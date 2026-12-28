@@ -4664,6 +4664,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         MCH_PacketTitle title = new MCH_PacketTitle();
         title.chatComponent = new ChatComponentText(message);
         title.showTime = 40;
+        if (this instanceof mcheli.ship.MCH_EntityShip) {
+            title.position = MCH_PacketTitle.SHIP_NOTICE;
+            title.showTime = 70;
+        }
         W_Network.sendToPlayer(title, player);
     }
 
@@ -5782,7 +5786,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         tryMountSeat(player, seatId);
     }
 
-    private boolean tryMountSeat(EntityPlayer player, int seatId) {
+    protected boolean tryMountSeat(EntityPlayer player, int seatId) {
         MCH_SeatInfo info = getSeatInfo(seatId);
         if (info == null || info.pos == null || info instanceof MCH_SeatRackInfo
             || !canRideSeatOrRack(seatId, player, true)) return false;
@@ -6416,11 +6420,13 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public MCH_AircraftInfo.Weapon getGunnerAimGunMount(Entity operator) {
-        if (!(this instanceof MCH_EntityHeli) || !(operator instanceof EntityPlayer)
+        boolean ship = this instanceof mcheli.ship.MCH_EntityShip;
+        if ((!ship && !(this instanceof MCH_EntityHeli)) || !(operator instanceof EntityPlayer)
             || !getIsGunnerMode(operator)) return null;
         int id = getCurrentWeaponID(operator);
         MCH_WeaponInfo weapon = getWeaponInfoById(id);
         if (weapon == null || !weapon.isGun() || !canSelectWeaponForSeat(getSeatIdByEntity(operator), id)) return null;
+        if (ship && weapon.shipBarrelLength <= 0) return null;
         MCH_AircraftInfo.Weapon mount = getAcInfo().getWeaponById(id);
         return mount.minYaw <= -360.0F && mount.maxYaw >= 360.0F && mount.minPitch < mount.maxPitch ? mount : null;
     }

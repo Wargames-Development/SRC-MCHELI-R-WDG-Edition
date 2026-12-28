@@ -6,6 +6,25 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCH_WeaponBaseTest {
+    @Test
+    public void shipMuzzleFollowsTraverseAndElevationAroundThePivot() {
+        Vec3 pivot = Vec3.createVectorHelper(3, 14, -58);
+        Vec3 broadside = MCH_WeaponBase.shipMuzzle(pivot, 4, 90, -30);
+        assertEquals(3 - Math.sqrt(12), broadside.xCoord, 0.001);
+        assertEquals(16, broadside.yCoord, 0.001);
+        assertEquals(-58, broadside.zCoord, 0.001);
+        Vec3 aft = MCH_WeaponBase.shipMuzzle(pivot, 4, 180, 0);
+        assertEquals(3, aft.xCoord, 0.001);
+        assertEquals(-62, aft.zCoord, 0.001);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void shipBarrelCannotInjectInvalidCoordinates() {
+        MCH_WeaponInfo info = new MCH_WeaponInfo("test");
+        info.loadItemData("shipbarrellength", "NaN");
+        info.checkData();
+    }
+
     @Test public void manualTvExtendsOnlyShortPositiveTimers() {
         assertEquals(200, MCH_EntityTvMissile.manualDuration(30));
         assertEquals(250, MCH_EntityTvMissile.manualDuration(250));

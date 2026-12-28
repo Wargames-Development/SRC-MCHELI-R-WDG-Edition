@@ -2,6 +2,7 @@ package mcheli.weapon;
 
 import mcheli.MCH_Lib;
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.wrapper.W_McClient;
 import mcheli.wrapper.W_MOD;
 import mcheli.wrapper.W_WorldFunc;
@@ -189,7 +190,7 @@ public abstract class MCH_WeaponBase {
         prm.posX += v.xCoord;
         prm.posY += v.yCoord;
         prm.posZ += v.zCoord;
-        Vec3 v1 = this.getMuzzleFlashPos(prm.entity);
+        Vec3 v1 = hasShipBarrel(prm.entity) ? v : this.getMuzzleFlashPos(prm.entity);
         prm.muzzleFlashPosX += v1.xCoord;
         prm.muzzleFlashPosY += v1.yCoord;
         prm.muzzleFlashPosZ += v1.zCoord;
@@ -203,6 +204,17 @@ public abstract class MCH_WeaponBase {
     }
 
     public Vec3 getShotPos(Entity entity) {
+        if (hasShipBarrel(entity)) {
+            MCH_EntityShip ship = (MCH_EntityShip) entity;
+            MCH_WeaponSet mount = ship.getWeaponByName(name);
+            if (mount != null) {
+                // The pivot rotates with the hull. Only the tube beyond it follows the gunner.
+                Vec3 pivot = MCH_Lib.RotVec3(position, -ship.getRotYaw(), -ship.getRotPitch(), -ship.getRotRoll());
+                return shipMuzzle(pivot, getInfo().shipBarrelLength,
+                    ship.getRotYaw() + mount.rotationYaw + fixRotationYaw,
+                    ship.getRotPitch() + mount.rotationPitch + fixRotationPitch);
+            }
+        }
         if (entity instanceof MCH_EntityAircraft && this.onTurret) {
             return ((MCH_EntityAircraft) entity).calcOnTurretPos(this.position);
         } else {
@@ -210,6 +222,23 @@ public abstract class MCH_WeaponBase {
             float roll = entity instanceof MCH_EntityAircraft ? ((MCH_EntityAircraft) entity).getRotRoll() : 0.0F;
             return MCH_Lib.RotVec3(v, -entity.rotationYaw, -entity.rotationPitch, -roll);
         }
+    }
+
+    private boolean hasShipBarrel(Entity entity) {
+        return entity instanceof MCH_EntityShip && getInfo() != null && getInfo().shipBarrelLength > 0;
+    }
+
+    static Vec3 shipMuzzle(Vec3 pivot, float length, float yaw, float pitch) {
+        Vec3 tube = MCH_Lib.RotVec3(0, 0, length, -yaw, -pitch);
+        return pivot.addVector(tube.xCoord, tube.yCoord, tube.zCoord);
+    }
+
+    protected void advanceGunRound(MCH_EntityBullet bullet, Entity source) {
+        // Standard guns clear their mounting point with a half step. Measured barrels already end at the muzzle.
+        if (hasShipBarrel(source)) return;
+        bullet.posX += bullet.motionX * 0.5D;
+        bullet.posY += bullet.motionY * 0.5D;
+        bullet.posZ += bullet.motionZ * 0.5D;
     }
 
     public Vec3 getMuzzleFlashPos(Entity entity) {

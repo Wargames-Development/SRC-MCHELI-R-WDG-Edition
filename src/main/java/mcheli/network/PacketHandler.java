@@ -151,6 +151,8 @@ public class PacketHandler extends MessageToMessageCodec<FMLProxyPacket, PacketB
         registerPacket(PacketPlaySound.class);
         registerPacket(PacketUseWeapon.class);
         registerPacket(PacketWeaponLaserShooting.class);
+        // The ship package sorts after network.packets, preserving all previous discriminators.
+        registerPacket(mcheli.ship.MCH_PacketBoardShip.class);
     }
 
     /**

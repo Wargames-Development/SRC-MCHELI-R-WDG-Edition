@@ -10,6 +10,7 @@ import mcheli.aircraft.MCH_PacketStatusRequest;
 import mcheli.aircraft.MCH_Rotor;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.wrapper.W_Entity;
 import mcheli.wrapper.W_Lib;
 import net.minecraft.entity.Entity;
@@ -37,6 +38,22 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
     public int foldBladesCooldown;
     public float prevRollFactor = 0.0F;
     private MCH_HeliInfo heliInfo = null;
+    private MCH_EntityShip landingShip;
+    private long deckTick = -10;
+
+    public void landedOn(MCH_EntityShip ship) {
+        if (!worldObj.isRemote) landingShip = ship;
+        deckTick = worldObj.getTotalWorldTime();
+    }
+
+    @Override
+    public void setUnmountPosition(Entity rider, Vec3 seat) {
+        // The default client dismount would overwrite the server's deck exit for five ticks.
+        if (worldObj.isRemote && worldObj.getTotalWorldTime() - deckTick <= 2) return;
+        if (landingShip == null || !landingShip.dismountHelicopter(this, rider)) {
+            super.setUnmountPosition(rider, seat);
+        }
+    }
 
 
     public MCH_EntityHeli(World world) {
@@ -893,7 +910,16 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
             }
         }
 
-        this.moveEntity(super.motionX, super.motionY, super.motionZ);
+        // The ship can tick on either side of this aircraft. Only hold it while the pad
+        // keeps reporting contact, and release on the first tick of positive lift.
+        if (landingShip != null && (isDestroyed() || landingShip.isDead || landingShip.isDestroyed() || motionY > 0
+            || ridingEntity != null || worldObj.getTotalWorldTime() - deckTick > 1)) landingShip = null;
+        if (landingShip == null) {
+            this.moveEntity(super.motionX, super.motionY, super.motionZ);
+        } else {
+            motionX = motionY = motionZ = 0;
+            onGround = true;
+        }
         super.motionY *= 0.95D;
         super.motionX *= 0.99D;
         super.motionZ *= 0.99D;

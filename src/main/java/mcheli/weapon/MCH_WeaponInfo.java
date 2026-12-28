@@ -38,6 +38,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     public boolean fmurTracerGlow = false;
     public float fmurTracerScale = 1.0F;
     public int roundsPerShot = 1;
+    public float shipBarrelLength;
     /** Base gun damage before the FMUR ammunition's own multipliers. */
     public float fmurBulletDamage = 1.0F;
     public float acceleration;
@@ -665,6 +666,9 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     }
 
     public void checkData() {
+        if (!Float.isFinite(shipBarrelLength) || shipBarrelLength < 0 || shipBarrelLength > 64) {
+            throw new IllegalArgumentException("ShipBarrelLength must be between 0 and 64 blocks: " + name);
+        }
         if (this.roundsPerShot < 1 || this.roundsPerShot > 8
             || (this.roundsPerShot > 1 && (!"machinegun2".equals(this.type) || !this.fmurBullet.isEmpty()
                 || this.delay != 1))) {
@@ -883,6 +887,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
             this.fmurTracerScale = Float.parseFloat(data.trim());
         } else if (item.equalsIgnoreCase("RoundsPerShot")) {
             this.roundsPerShot = Integer.parseInt(data.trim());
+        } else if (item.equalsIgnoreCase("ShipBarrelLength")) {
+            shipBarrelLength = Float.parseFloat(data.trim());
         } else if (item.equalsIgnoreCase("FMURBulletDamage")) {
             this.fmurBulletDamage = Float.parseFloat(data.trim());
         } else if (item.equalsIgnoreCase("sound")) {

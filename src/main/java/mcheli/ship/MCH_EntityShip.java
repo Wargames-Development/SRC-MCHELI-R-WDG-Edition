@@ -4,6 +4,7 @@ import mcheli.MCH_Config;
 import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_PacketStatusRequest;
+import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -11,6 +12,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 public class MCH_EntityShip extends MCH_EntityAircraft {
@@ -193,6 +195,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         prevPosX = posX;
         prevPosY = posY;
         prevPosZ = posZ;
+        float oldYaw = rotationYaw;
         if (worldObj.isRemote) {
             setCurrentThrottle(getThrottle());
             // Tracker yaw is quantized and may arrive separately from position updates.
@@ -207,6 +210,86 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         } else {
             updateHull(getShipInfo());
         }
+        if (hasDeck()) getShipInfo().deck.update(this, oldYaw);
+    }
+
+    private boolean hasDeck() {
+        return !isDead && !isDestroyed() && getShipInfo() != null && getShipInfo().deck.enabled();
+    }
+
+    boolean canReachDeck(EntityPlayer player) {
+        if (!hasDeck() || player.worldObj != worldObj || !player.isEntityAlive() || player.ridingEntity != null
+            || player.isSneaking() || player.getHeldItem() != null || !getShipInfo().canRide) return false;
+        Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
+        MCH_ShipDeck deck = getShipInfo().deck;
+        if (player.isInWater()) return deck.rail(p) != null;
+        return Math.abs(p.xCoord) <= deck.width(p.zCoord) && Math.abs(p.yCoord - deck.height(p.zCoord)) <= 0.6D;
+    }
+
+    void board(EntityPlayer player) {
+        if (worldObj.isRemote || !canReachDeck(player)) return;
+        if (!checkTeam(player)) {
+            showBoardingMessage(player, "Boarding denied. You must be in the same faction or team.");
+            return;
+        }
+        Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
+        if (player.isInWater()) {
+            Vec3 rail = getShipInfo().deck.rail(p);
+            if (rail != null && placeOnDeck(player, rail.xCoord, rail.zCoord)) {
+                showBoardingMessage(player, "Right-click with an empty hand\nNear a weapon to crew it   |   Elsewhere for the helm");
+            }
+            return;
+        }
+        int station = 0;
+        double nearest = 25.0D;
+        for (int i = 1; i < getShipInfo().getNumSeat(); i++) {
+            MCH_SeatInfo seat = getSeatInfo(i);
+            if (seat == null || !seat.gunner) continue;
+            double dx = seat.pos.xCoord - p.xCoord, dz = seat.pos.zCoord - p.zCoord;
+            double distance = dx * dx + dz * dz;
+            if (distance < nearest) {
+                station = i;
+                nearest = distance;
+            }
+        }
+        if (station == 0) super.interactFirst(player);
+        else if (!tryMountSeat(player, station)) showBoardingMessage(player, "Weapon station unavailable");
+    }
+
+    private boolean placeOnDeck(EntityPlayer player, double x, double z) {
+        MCH_ShipDeck deck = getShipInfo().deck;
+        if (!(Math.abs(x) <= deck.width(z) - 0.35D)) return false;
+        Vec3 point = getTransformedPosition(x, deck.height(z) + 0.02D, z);
+        AxisAlignedBB box = player.boundingBox.getOffsetBoundingBox(point.xCoord - player.posX,
+            point.yCoord - player.boundingBox.minY, point.zCoord - player.posZ);
+        if (!worldObj.blockExists(MathHelper.floor_double(point.xCoord), MathHelper.floor_double(point.yCoord),
+            MathHelper.floor_double(point.zCoord)) || !worldObj.func_147461_a(box).isEmpty()) return false;
+        player.motionX = player.motionY = player.motionZ = 0;
+        player.fallDistance = 0;
+        player.setPositionAndUpdate(point.xCoord, point.yCoord, point.zCoord);
+        return true;
+    }
+
+    @Override
+    public void setUnmountPosition(Entity rider, Vec3 seat) {
+        if (hasDeck() && rider instanceof EntityPlayer) {
+            if (worldObj.isRemote || rider.ridingEntity != null) return;
+            double side = Math.copySign(Math.max(0, getShipInfo().deck.width(seat.zCoord) - 1.2D), seat.xCoord);
+            if (placeOnDeck((EntityPlayer) rider, side, seat.zCoord)
+                || placeOnDeck((EntityPlayer) rider, -side, seat.zCoord)) return;
+        }
+        super.setUnmountPosition(rider, seat);
+    }
+
+    public boolean dismountHelicopter(Entity heli, Entity rider) {
+        if (!hasDeck() || worldObj.isRemote || !(rider instanceof EntityPlayer) || rider.ridingEntity != null
+            || heli.worldObj != worldObj || rider.worldObj != worldObj) return false;
+        Vec3 p = MCH_ShipDeck.local(heli, posX, posY, posZ, rotationYaw);
+        if (!getShipInfo().deck.onPad(p.xCoord, p.zCoord)
+            || Math.abs(p.yCoord - getShipInfo().deck.height(p.zCoord)) > 0.25D) return false;
+        double side = p.xCoord > 0 ? -3.5D : 3.5D;
+        return placeOnDeck((EntityPlayer) rider, p.xCoord + side, p.zCoord)
+            || placeOnDeck((EntityPlayer) rider, p.xCoord - side, p.zCoord);
     }
 
     // Clear the swept hull before collision resolution can stop the boat. Include pads

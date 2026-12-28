@@ -27,6 +27,9 @@ public class MCH_GuiTitle extends MCH_Gui {
     private int showTick = 0;
     private float colorAlpha = 0.0F;
     private int position = 0;
+    private String shipNotice;
+    private int noticeWidth;
+    private List<String> noticeLines;
 
 
     public MCH_GuiTitle(Minecraft minecraft) {
@@ -43,7 +46,7 @@ public class MCH_GuiTitle extends MCH_Gui {
     }
 
     public boolean isDrawGui(EntityPlayer player) {
-        if (this.restShowTick > 0 && this.chatLines.size() > 0 && player != null && player.worldObj != null) {
+        if (this.restShowTick > 0 && (this.shipNotice != null || !this.chatLines.isEmpty()) && player != null && player.worldObj != null) {
             if (this.prevPlayerTick != player.ticksExisted) {
                 ++this.showTick;
                 --this.restShowTick;
@@ -56,8 +59,6 @@ public class MCH_GuiTitle extends MCH_Gui {
     }
 
     public void drawGui(EntityPlayer player, boolean isThirdPersonView) {
-        GL11.glLineWidth((float) (MCH_Gui.scaleFactor * 2));
-        GL11.glDisable(3042);
         if (MCH_Gui.scaleFactor <= 0) {
             MCH_Gui.scaleFactor = 1;
         }
@@ -71,7 +72,45 @@ public class MCH_GuiTitle extends MCH_Gui {
             this.colorAlpha = 0.2F * (float) this.restShowTick;
         }
 
+        if (shipNotice != null) {
+            drawShipNotice();
+            return;
+        }
+        GL11.glLineWidth((float) (MCH_Gui.scaleFactor * 2));
+        GL11.glDisable(3042);
         this.drawChat();
+    }
+
+    private void drawShipNotice() {
+        if (colorAlpha <= 0 || width < 48) return;
+        if (noticeLines == null || noticeWidth != width) {
+            noticeWidth = width;
+            noticeLines = mc.fontRenderer.listFormattedStringToWidth(shipNotice, width - 40);
+        }
+        int textWidth = 0;
+        for (String line : noticeLines) textWidth = Math.max(textWidth, mc.fontRenderer.getStringWidth(line));
+        int halfWidth = (textWidth + 1) / 2 + 12;
+        int lineStep = mc.fontRenderer.FONT_HEIGHT + 3;
+        int panelHeight = noticeLines.size() * lineStep + 9;
+        int top = Math.max(4, Math.min(height * 7 / 10 - panelHeight / 2, height - 52 - panelHeight));
+        int left = width / 2 - halfWidth, right = width / 2 + halfWidth;
+        int alpha = (int) (255 * colorAlpha) << 24;
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        try {
+            drawRect(left, top, right, top + panelHeight, (int) (206 * colorAlpha) << 24 | 0x091725);
+            drawRect(left, top, right, top + 1, (int) (155 * colorAlpha) << 24 | 0x388DA5);
+            drawRect(width / 2 - 13, top, width / 2 + 13, top + 1, alpha | 0x86F3EE);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            for (int i = 0; i < noticeLines.size(); i++) {
+                String line = noticeLines.get(i);
+                int x = (width - mc.fontRenderer.getStringWidth(line)) / 2;
+                int color = i == 0 && noticeLines.size() > 1 ? 0x8EECE8 : 0xEFF6FC;
+                mc.fontRenderer.drawStringWithShadow(line, x, top + 6 + lineStep * i, alpha | color);
+            }
+        } finally {
+            GL11.glPopAttrib();
+        }
     }
 
     private String func_146235_b(String s) {
@@ -91,6 +130,9 @@ public class MCH_GuiTitle extends MCH_Gui {
         this.position = pos;
         this.showTick = 0;
         this.restShowTick = showTime;
+        shipNotice = pos == MCH_PacketTitle.SHIP_NOTICE ? chatComponent.getUnformattedText() : null;
+        noticeLines = null;
+        if (shipNotice != null) return;
         int k = MathHelper.floor_float((float) this.func_146233_a() / super.mc.gameSettings.chatScale);
         int l = 0;
         ChatComponentText chatcomponenttext = new ChatComponentText("");
