@@ -931,7 +931,7 @@ public class MCH_RenderBVRLockBox {
             double agl = resolveTrackedAgl(player.worldObj, entity);
             return Double.isNaN(agl) || agl <= maxAgl;
         }
-        if (multiMode && isGroundVehicle(entity.entityClassName)) {
+        if (multiMode && MCH_RenderRWR.isSurfaceVehicle(entity.entityClassName)) {
             float maxAgl = acInfo != null ? acInfo.radarMaxScanAltitude : 25.0F;
             double agl = resolveTrackedAgl(player.worldObj, entity);
             return Double.isNaN(agl) || agl <= maxAgl;
@@ -975,11 +975,6 @@ public class MCH_RenderBVRLockBox {
 
     private boolean isGroundTrackMode(MCH_AircraftInfo acInfo) {
         return isGmtiMode(acInfo) || isMultiMode(acInfo);
-    }
-
-    private boolean isGroundVehicle(String className) {
-        return className != null && (className.contains("MCH_EntityTank")
-            || className.contains("MCH_EntityVehicle"));
     }
 
     private double resolveTrackedAgl(net.minecraft.world.World world, MCH_EntityInfo entity) {
@@ -1035,10 +1030,7 @@ public class MCH_RenderBVRLockBox {
     }
 
     public boolean isVehicle(String className) {
-        return className.contains("MCH_EntityHeli")
-            || className.contains("MCP_EntityPlane")
-            || className.contains("MCH_EntityTank")
-            || className.contains("MCH_EntityVehicle");
+        return MCH_RenderRWR.isRadarVehicle(className);
     }
 
     public boolean isMissile(String className) {

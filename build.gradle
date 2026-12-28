@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 buildscript {
     repositories {
         mavenCentral()
@@ -248,8 +250,96 @@ gradle.buildFinished { result ->
         if (!(content =~ /(?m)^modBuildNumber=[0-9]+[ \t]*\r?$/).find()) {
             throw new GradleException('Missing or invalid modBuildNumber in gradle.properties.')
         }
+        installNavalBuild(file("build/libs/${jar.archiveName}"))
         propertiesFile.setText(content.replaceFirst(/(?m)^modBuildNumber=[0-9]+[ \t]*(?=\r?$)/,
             "modBuildNumber=${nextBuildNumber}"), 'UTF-8')
         logger.lifecycle("Saved successful build number X${nextBuildNumber}")
+    }
+}
+
+// This checkout's Prism instance is opt-in. Never deploy server fixes or development launches.
+void installNavalBuild(File artifact) {
+    File setting = file('.gradle/naval-minecraft.txt')
+    if (!setting.isFile() || project.hasProperty('skipNavalDeploy')) return
+    File head = file('.git/HEAD')
+    if (!head.isFile() || head.getText('UTF-8').trim() != 'ref: refs/heads/barrack-NavalUpdate') return
+
+    File minecraftDir = new File(setting.getText('UTF-8').trim())
+    if (!minecraftDir.isAbsolute()) throw new GradleException("Expected an absolute Minecraft path in ${setting}")
+    File mods = new File(minecraftDir.canonicalFile, 'mods')
+    def installs = mods.listFiles()?.findAll {
+        (it.isDirectory() || it.name.endsWith('.jar')) &&
+            (it.name.startsWith("${jarBaseName}-") || it.name == modBaseName || it.name == "${modBaseName}.jar")
+    }
+    if (installs?.size() != 1 || !installs[0].isDirectory()) {
+        throw new GradleException("Expected one unpacked ${jarBaseName} installation in ${mods}")
+    }
+    File installed = installs[0]
+    File metadata = new File(installed, 'mcmod.info')
+    if (installed.canonicalFile != installed || !metadata.isFile() ||
+            new groovy.json.JsonSlurper().parse(metadata)[0].modid != modBaseName ||
+            !new File(installed, 'assets/mcheli').isDirectory() ||
+            !new File(installed, 'mcheli/MCH_MOD.class').isFile()) {
+        throw new GradleException("Unrecognized unpacked MCHELI installation at ${installed}")
+    }
+
+    // Replace the whole class tree to retire removed classes. Keep all pack content in place.
+    def current = installed.toPath()
+    def destination = current.resolveSibling(artifact.name - '.jar')
+    def paths = Files.walk(current.resolve('mcheli'))
+    try {
+        if (paths.anyMatch { path ->
+            Files.isSymbolicLink(path) || (!Files.isDirectory(path) && !path.toString().endsWith('.class'))
+        }) throw new GradleException("Unexpected content in ${installed}/mcheli. Deployment stopped.")
+    } finally {
+        paths.close()
+    }
+    def work = Files.createTempDirectory(mods.parentFile.toPath(), '.mcheli-update-')
+    def staged = work.resolve('new')
+    def previous = work.resolve('old')
+    def moves = []
+    boolean cleanup = true
+    try {
+        copy {
+            from zipTree(artifact)
+            include 'mcheli/**/*.class', 'mcmod.info'
+            into staged.toFile()
+        }
+        if (!staged.resolve('mcheli/MCH_MOD.class').toFile().isFile() || !staged.resolve('mcmod.info').toFile().isFile()) {
+            throw new GradleException("Incomplete extraction from ${artifact}")
+        }
+        Files.createDirectory(previous)
+        ['mcheli', 'mcmod.info'].each { name ->
+            moveNavalFile(current.resolve(name), previous.resolve(name))
+            moves << [previous.resolve(name), current.resolve(name)]
+            moveNavalFile(staged.resolve(name), current.resolve(name))
+            moves << [current.resolve(name), staged.resolve(name)]
+        }
+        if (current != destination) moveNavalFile(current, destination)
+    } catch (Exception failure) {
+        try {
+            moves.reverseEach { pair -> moveNavalFile(pair[0], pair[1]) }
+        } catch (Exception rollback) {
+            cleanup = false
+            failure.addSuppressed(rollback)
+            throw new GradleException("Could not restore MCHELI. Recovery files retained in ${work}", failure)
+        }
+        throw new GradleException("Could not install ${artifact.name}. Close Minecraft and retry.", failure)
+    } finally {
+        if (cleanup) project.delete(work.toFile())
+    }
+    logger.lifecycle("Installed naval build in ${destination}")
+}
+
+// Windows can briefly lock a directory while it indexes newly extracted classes.
+void moveNavalFile(java.nio.file.Path source, java.nio.file.Path target) {
+    for (int attempt = 0; ; attempt++) {
+        try {
+            Files.move(source, target)
+            return
+        } catch (java.nio.file.AccessDeniedException locked) {
+            if (attempt >= 5) throw locked
+            Thread.sleep(100L * (attempt + 1))
+        }
     }
 }

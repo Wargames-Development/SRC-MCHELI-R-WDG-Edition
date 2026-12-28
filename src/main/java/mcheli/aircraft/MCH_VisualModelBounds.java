@@ -5,6 +5,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import java.util.*;
 import mcheli.helicopter.MCH_HeliInfo;
 import mcheli.plane.MCP_PlaneInfo;
+import mcheli.ship.MCH_ShipInfo;
 import mcheli.vehicle.MCH_VehicleInfo;
 import mcheli.wrapper.modelloader.W_ModelCustom;
 import net.minecraft.util.Vec3;
@@ -18,9 +19,10 @@ public final class MCH_VisualModelBounds {
     private MCH_VisualModelBounds(double body) { this.body=body; }
     public static double markerRadius(MCH_AircraftInfo info) {
         double envelope = radius(info);
-        // DH rejects markers above 128 blocks. Long pivot arms can exceed that
-        // even when the entire airframe fits. Keep full bounds for model rendering.
-        if (info instanceof MCP_PlaneInfo && Double.isFinite(envelope) && envelope > 128.0D) {
+        // DH rejects markers above 128 blocks. Wing and turret pivots can exceed
+        // that limit even when the body fits. Keep full bounds for model rendering.
+        if ((info instanceof MCP_PlaneInfo || info instanceof MCH_ShipInfo)
+                && Double.isFinite(envelope) && envelope > 128.0D) {
             return model(info.model) + 1.0D;
         }
         return envelope;

@@ -8,6 +8,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCH_RadarSearchTest {
+    @Test public void shipSnapshotsRequireSurfaceSearch() {
+        MCH_EntityInfo ship = new MCH_EntityInfo(1, "world", "test_ship", "mcheli.ship.MCH_EntityShip",
+            900, 63, 900, 900, 63, 900);
+        assertTrue(MCH_RenderRWR.isRadarVehicle(ship.entityClassName));
+        assertTrue(MCH_RenderRWR.isSurfaceVehicle(ship.entityClassName));
+        for (String mode : new String[]{"MULTI_SRC", "MULTI_TWS", "GMTI_SRC", "GMTI_TWS"}) {
+            assertTrue(mode, MCH_RenderRWR.isTrackableForSearchType(ship, mode));
+        }
+        assertFalse(MCH_RenderRWR.isTrackableForSearchType(ship, "SRC"));
+        assertFalse(MCH_RenderRWR.isTrackableForSearchType(ship, "TWS"));
+        assertFalse(MCH_RenderRWR.isSurfaceVehicle("MCP_EntityPlane"));
+        assertTrue(MCH_RenderRWR.isSurfaceVehicle("MCH_EntityTank"));
+    }
+
     @Test public void ordinaryAirframeHoldsItsContactThroughTheNextSweep() {
         MCP_PlaneInfo aircraft = new MCP_PlaneInfo("ordinary_test_plane");
         boolean fullSignature = MCH_RenderRWR.hasFullAirframeRadarSignature(aircraft);

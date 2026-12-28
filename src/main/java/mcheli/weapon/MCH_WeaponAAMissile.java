@@ -76,10 +76,10 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                 }
             }
         }
-        if (shouldBlockShotWithoutBvrRadarTrack(prm)) {
+        if (shouldBlockShotByDataLink(prm)) {
             return false;
         }
-        if (shouldBlockShotByDataLink(prm)) {
+        if (shouldBlockShotWithoutBvrRadarTrack(prm)) {
             return false;
         }
         if (shouldBlockShotByArmBandConstraint(prm)) {
@@ -281,7 +281,14 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         double maxRange = Math.max(1.0D, getInfo().maxLockOnRange);
         if (requiresBvrRadarTrack(prm)) {
             MCH_EntityAircraft ac = (MCH_EntityAircraft)prm.entity;
-            if (!ac.isRadarEnabledRuntime()
+            if ((prm.option2 & OPTION_FLAG_DATALINK_TWS_SELECTED_ONLY) != 0) {
+                if (!isTwsDataLinkLaunch(ac, prm.option2)
+                    || !MCH_MOD.rwrThreatManager.canEngageTwsAirContact(ac, target)
+                    || !MCH_WeaponGuidanceSystem.inLockCone(ac, getLaunchYaw(prm), getLaunchPitch(prm),
+                        target, (float)getInfo().getEffectiveMaxDegreeOfMissile(0))) {
+                    return false;
+                }
+            } else if (!ac.isRadarEnabledRuntime()
                 || !MCH_MOD.rwrThreatManager.isEmitterTrackingTarget(ac.getEntityId(), target.getEntityId(),
                     MCH_MOD.rwrThreatManager.getCurrentTick())) {
                 return false;
@@ -302,6 +309,13 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         return ac.getAcInfo() != null && ac.getAcInfo().enableBVR && ac.getAcInfo().enableRadar;
     }
 
+    private boolean isTwsDataLinkLaunch(MCH_EntityAircraft ac, int options) {
+        String mode = ac.getAcInfo().radarSearchType;
+        return (options & OPTION_FLAG_DATALINK) != 0 && (options & OPTION_FLAG_DATALINK_TWS_SELECTED_ONLY) != 0
+            && getInfo().enableDataLink && getInfo().activeRadar && !getInfo().passiveRadar && !getInfo().semiActiveRadar
+            && ac.isRadarEnabledRuntime() && ("TWS".equals(mode) || "MULTI_TWS".equals(mode));
+    }
+
     private boolean shouldBlockShotWithoutBvrRadarTrack(MCH_WeaponParam prm) {
         if (!super.worldObj.isRemote || !requiresBvrRadarTrack(prm)) {
             return false;
@@ -310,6 +324,10 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             return true;
         }
         MCH_EntityAircraft ac = (MCH_EntityAircraft)prm.entity;
+        // The datalink gate already checked the selected contact or its fresh snapshot.
+        if (isTwsDataLinkLaunch(ac, super.optionParameter2)) {
+            return false;
+        }
         int targetId = ac.isRadarEnabledRuntime()
             ? Math.max(0, MCH_RenderRWR.getRadarTrackingTargetId(ac)) : 0;
         Entity target = targetId > 0 ? prm.user.worldObj.getEntityByID(targetId) : null;
@@ -763,7 +781,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                 return true;
             }
         } else if (getInfo().activeRadar) {
-            boolean srcLike = "SRC".equals(searchType) || "GMTI_SRC".equals(searchType);
+            boolean srcLike = "SRC".equals(searchType) || "GMTI_SRC".equals(searchType) || "MULTI_SRC".equals(searchType);
             if (srcLike) {
                 targetId = trackingId;
             } else {
@@ -989,7 +1007,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             if (getInfo().passiveRadar || getInfo().semiActiveRadar) {
                 targetId = Math.max(0, trackingId);
             } else if (getInfo().activeRadar) {
-                boolean srcLike = "SRC".equals(searchType) || "GMTI_SRC".equals(searchType);
+                boolean srcLike = "SRC".equals(searchType) || "GMTI_SRC".equals(searchType) || "MULTI_SRC".equals(searchType);
                 targetId = srcLike ? Math.max(0, trackingId) : Math.max(0, trackingId > 0 ? trackingId : selectedId);
             }
         }

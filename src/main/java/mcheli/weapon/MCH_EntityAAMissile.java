@@ -107,6 +107,12 @@ public class MCH_EntityAAMissile extends MCH_EntityBaseBullet implements MCH_IEn
         return Minecraft.getMinecraft().thePlayer;
     }
 
+    @Override
+    public void clientSetTargetEntity(Entity entity) {
+        // Selection can move to the next shot while this missile follows its own server target.
+        if (!isDataLinkTwsSelectedOnly()) super.clientSetTargetEntity(entity);
+    }
+
     public void onUpdate() {
         super.onUpdate();
 
@@ -182,6 +188,12 @@ public class MCH_EntityAAMissile extends MCH_EntityBaseBullet implements MCH_IEn
                     setDead();
                 } else if (getCountOnUpdate() > getInfo().rigidityTime) {
                     guidanceToTarget(super.targetEntity.posX, super.targetEntity.posY, super.targetEntity.posZ);
+                    // A retained TWS contact never enters scanForTargets, which normally signals capture.
+                    if (dlRelay && isDataLinkTwsSelectedOnly() && getInfo().activeRadar
+                        && !isActiveRadarCaptured() && !isDataLinkActiveRadarDelayPhase()
+                        && super.targetEntity != null && d <= (double)getInfo().maxLockOnRange * getInfo().maxLockOnRange) {
+                        setActiveRadarCaptured(true);
+                    }
                 }
             } else {
                 if (dlRelay) {

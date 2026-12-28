@@ -40,6 +40,17 @@ separately from packaging.
 
 ## Update an installation
 
+On `barrack-NavalUpdate`, a checkout can install each successful production
+build into an existing unpacked Prism instance. Put the absolute path to its
+`minecraft` directory in `.gradle/naval-minecraft.txt` (one line, no quotes).
+This local setting stays out of Git. Close the game, run `.\gradlew.bat build`
+and restart the instance after the install message. The build replaces the
+`mcheli/` classes and `mcmod.info`, updates the folder name to match the JAR,
+and preserves the pack's assets. Use `-PskipNavalDeploy` to package without
+installing. Tests and compilation alone leave the instance unchanged.
+
+For manual installation, follow these steps.
+
 1. Stop the game and server. Check the instance and installed version in
    `mcmod.info`. An unpacked folder can retain an older name.
 2. Update the existing unpacked mod's `mcheli/` classes, `mcmod.info` and

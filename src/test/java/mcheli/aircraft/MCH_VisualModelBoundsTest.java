@@ -2,6 +2,7 @@ package mcheli.aircraft;
 
 import mcheli.helicopter.MCH_HeliInfo;
 import mcheli.plane.MCP_PlaneInfo;
+import mcheli.ship.MCH_ShipInfo;
 import mcheli.wrapper.modelloader.W_ModelCustom;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -39,6 +40,28 @@ public class MCH_VisualModelBoundsTest {
         assertEquals(label, MCH_EntityAircraft.advancedAirRadarName(info));
         info.nameOnAdvancedAARadar = "custom";
         assertEquals("custom", MCH_EntityAircraft.advancedAirRadarName(info));
+    }
+
+    @Test public void shipMarkerUsesHullWhenDistantWeaponPivotsExceedDhLimit() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("test_destroyer");
+        Model hull = new Model(8);
+        hull.minZ = -84;
+        hull.maxZ = 36;
+        hull.maxY = 35;
+        ship.model = hull;
+        double hullRadius = MCH_VisualModelBounds.radius(ship);
+        ship.partWeaponBay.add(ship.new WeaponBay("launcher", 2, 6, 8, 1, 0, 0, 90, "forward", false));
+        double withinLimit = MCH_VisualModelBounds.radius(ship);
+        assertTrue(withinLimit > hullRadius && withinLimit <= 128);
+        assertEquals(withinLimit, MCH_VisualModelBounds.markerRadius(ship), 0.0D);
+        ship.partWeaponBay.add(ship.new WeaponBay("launcher", 2, 6, -53, 1, 0, 0, 90, "bay", false));
+        double full = MCH_VisualModelBounds.radius(ship);
+        assertTrue(full > 128);
+        assertTrue(hullRadius < 128);
+        assertEquals(hullRadius, MCH_VisualModelBounds.markerRadius(ship), 0.0D);
+        assertEquals(full, MCH_VisualModelBounds.radius(ship), 0.0D);
+        hull.maxX = Float.NaN;
+        assertTrue(Double.isNaN(MCH_VisualModelBounds.markerRadius(ship)));
     }
 
     @Test public void namedBodyPartsRemainInsideBoundsDuringPivotRotation() {

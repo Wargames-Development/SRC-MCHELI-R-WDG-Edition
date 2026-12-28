@@ -3,6 +3,7 @@ package mcheli.network.packets;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import mcheli.network.PacketBase;
+import mcheli.weapon.MCH_EntityAAMissile;
 import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.wrapper.W_Entity;
 import net.minecraft.entity.Entity;
@@ -40,6 +41,9 @@ public class PacketLockTarget extends PacketBase {
             return;
         }
         MCH_EntityBaseBullet bullet = (MCH_EntityBaseBullet)bulletEntity;
+        if (bullet instanceof MCH_EntityAAMissile && bullet.isDataLinkTwsSelectedOnly()) {
+            return;
+        }
         if (!W_Entity.isEqual(bullet.shootingEntity, playerEntity) || bullet.isCountermeasureDiversionActive()) {
             return;
         }

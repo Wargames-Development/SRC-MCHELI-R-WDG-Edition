@@ -1,14 +1,22 @@
 package mcheli;
 
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.network.packets.PacketLockTarget;
+import mcheli.network.packets.PacketLockTargetBVR;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.render.MCH_RenderRWR;
+import mcheli.ship.MCH_EntityShip;
+import mcheli.ship.MCH_ShipInfo;
+import mcheli.ship.MCH_ShipInfoManager;
+import mcheli.weapon.MCH_EntityAAMissile;
 import mcheli.weapon.MCH_EntityTvMissile;
 import mcheli.weapon.MCH_WeaponAAMissile;
+import mcheli.weapon.MCH_WeaponATMissile;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponParam;
+import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.client.multiplayer.ChunkProviderClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.AxisAlignedBB;
@@ -43,6 +51,7 @@ public class MCH_RadarSignatureTest {
     private final MCP_PlaneInfo jet = new MCP_PlaneInfo("test_b2_signature");
     private TestWorld world;
     private TestPlane emitter, target;
+    private TestShip ship;
     private TestPilot pilot;
 
     @Test public void radarScenariosWithForgeTracker() throws Throwable {
@@ -87,6 +96,134 @@ public class MCH_RadarSignatureTest {
         fixture.handheldIrFollowsAircraftAcrossTrackingBoundary();
         fixture.advancedAaSeesFlyingBombers();
         fixture.manualTvFollowsServerBeyondTrackingUntilChunkEdgeOrImpact();
+        MCH_RadarSignatureTest naval = new MCH_RadarSignatureTest();
+        naval.setup();
+        naval.surfaceRadarTracksAndLocksSilentShip();
+        MCH_RadarSignatureTest tws = new MCH_RadarSignatureTest();
+        tws.setup();
+        tws.selectedAirContactSupportsActiveDatalink();
+    }
+
+    private void selectedAirContactSupportsActiveDatalink() throws Exception {
+        emitter.setEntityId(8201);
+        radar.enableBVR = true;
+        radar.radarSearchType = "MULTI_TWS";
+        radar.radarScanAzimuthDeg = radar.radarScanElevationDeg = 120;
+        radar.radarElevationCoverage = "FULL";
+        radar.radarDetectChanceBase = 1;
+        world.time = 500;
+        target.posZ = 250;
+        target.rotationYaw = 180;
+        assertTrue(MCH_RenderRWR.isRadarContactVisible(emitter, pilot, publish(250, 180), 1));
+        assertEquals(1, MCH_RenderRWR.cycleRadarSelection(pilot, emitter, 1, true));
+        assertTrue(MCH_RenderRWR.getRadarTrackingTargetId(emitter) <= 0);
+        MCH_WeaponInfo info = new MCH_WeaponInfo("test_tws");
+        info.type = "aamissile";
+        info.activeRadar = info.isRadarMissile = info.enableDataLink = info.enableBVR = true;
+        info.isHeatSeekerMissile = false;
+        info.maxDegreeOfMissile = 39;
+        info.maxLockOnRange = 1000;
+        MCH_WeaponAAMissile missile = new MCH_WeaponAAMissile(world, Vec3.createVectorHelper(0, 0, 0),
+            0, 0, info.name, info);
+        emitter.weapon = new MCH_WeaponSet(missile);
+        MCH_WeaponParam aim = new MCH_WeaponParam();
+        aim.entity = emitter;
+        aim.user = pilot;
+        world.isRemote = true;
+        assertFalse(missile.shot(aim));
+        emitter.weapon.setDataLinkMode(true);
+        // The distant contact has a radar snapshot but no local Minecraft entity.
+        assertTrue(missile.shot(aim));
+        aim.option1 = missile.optionParameter1;
+        aim.option2 = missile.optionParameter2;
+        assertEquals(8102, aim.option1);
+        assertEquals(0x300, aim.option2);
+        radar.radarSearchType = "MULTI_SRC";
+        assertFalse(missile.shot(aim));
+        radar.radarSearchType = "MULTI_TWS";
+        world.loadedEntityList.add(target);
+        assertTrue(missile.shot(aim));
+        world.isRemote = false;
+        Method valid = MCH_WeaponAAMissile.class.getDeclaredMethod("isValidServerTarget", MCH_WeaponParam.class, Entity.class);
+        valid.setAccessible(true);
+        assertEquals(Boolean.TRUE, valid.invoke(missile, aim, target));
+        assertFalse(MCH_MOD.rwrThreatManager.isEmitterTrackingTarget(8201, 8102, 0));
+        MCH_EntityAAMissile launched = new MCH_EntityAAMissile(world);
+        launched.setInfo(info.name, info);
+        launched.shootingEntity = pilot;
+        launched.shootingAircraft = emitter;
+        launched.setDataLinkRelayMode(true);
+        launched.setDataLinkTwsSelectedOnly(true);
+        launched.setTargetEntity(target);
+        world.loadedEntityList.add(launched);
+        new PacketLockTarget(0, launched.getEntityId()).handleServerSide(pilot);
+        new PacketLockTargetBVR(launched.getEntityId(), 0, 0, -1, 0).handleServerSide(pilot);
+        assertSame(target, launched.targetEntity);
+        aim.option2 = 0x100;
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        aim.option2 = 0x300;
+        radar.radarSearchType = "SRC";
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        radar.radarSearchType = "TWS";
+        info.semiActiveRadar = true;
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        info.semiActiveRadar = false;
+        target.posZ = -250;
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        target.posZ = 250;
+        info.maxLockOnRange = 200;
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        info.maxLockOnRange = 1000;
+        aim.option2 = 0;
+        MCH_MOD.rwrThreatManager.reportRadarTracking(pilot, 8201, 8102);
+        assertEquals(Boolean.TRUE, valid.invoke(missile, aim, target));
+    }
+
+    private void surfaceRadarTracksAndLocksSilentShip() {
+        world.ocean = true;
+        world.rand.setSeed(42L);
+        emitter.posY = 160;
+        radar.radarType = mcheli.aircraft.EnumRadarType.MODERN_AA;
+        radar.radarSearchType = "MULTI_TWS";
+        radar.radarDetectChanceBase = 0.9F;
+        radar.radarMinScanAltitude = 5;
+        radar.radarMaxScanAltitude = 10;
+        ship.type = new MCH_ShipInfo("test_ship");
+        ship.type.nameOnModernAARadar = "DDG";
+        MCH_ShipInfoManager.map.put(ship.type.name, ship.type);
+        MCH_ShipInfo.allAircraftInfo.put(ship.type.name, ship.type);
+        ship.worldObj = world;
+        ship.setEntityId(8103);
+        ship.posY = 64;
+        ship.posZ = 900;
+        MCH_EntityInfo contact = new MCH_EntityInfo(8103, "world", ship.type.name, MCH_EntityShip.class.getName(),
+            0, 64, 900, 0, 64, 900);
+        contact.altitudeAboveGround = 0;
+        boolean detected = false;
+        for (int i = 0; i < 20 && !detected; i++) {
+            world.time += radar.radarScanTick;
+            MCH_EntityInfoClientTracker.updateEntities(Collections.singletonList(contact), world.time);
+            detected = MCH_RenderRWR.isRadarContactVisible(emitter, pilot, contact, 1);
+        }
+        assertTrue(detected);
+        assertEquals("DDG", emitter.getNameOnMyRadar(contact));
+        world.loadedEntityList.add(ship);
+        MCH_RWRThreatManager manager = new MCH_RWRThreatManager();
+        manager.reportRadarTracking(pilot, 8101, 8103);
+        assertTrue(manager.isEmitterTrackingTarget(8101, 8103, 0));
+        MCH_WeaponInfo info = new MCH_WeaponInfo("test_surface");
+        info.type = "atmissile";
+        info.activeRadar = true;
+        info.isRadarMissile = true;
+        info.isHeatSeekerMissile = false;
+        info.ridableOnly = true;
+        info.maxLockOnRange = 1200;
+        info.lockMinHeight = 50;
+        MCH_WeaponATMissile missile = new MCH_WeaponATMissile(world,
+            Vec3.createVectorHelper(0, 0, 0), 0, 0, info.name, info);
+        assertTrue(missile.guidanceSystem.canLockEntity(ship));
+        ship.chaffUseTime = 10;
+        assertFalse(missile.guidanceSystem.canLockEntity(ship));
     }
 
     @SuppressWarnings("unchecked")
@@ -223,6 +360,7 @@ public class MCH_RadarSignatureTest {
         world = new TestWorld();
         emitter = (TestPlane)allocator.allocateInstance(TestPlane.class);
         target = (TestPlane)allocator.allocateInstance(TestPlane.class);
+        ship = (TestShip)allocator.allocateInstance(TestShip.class);
         pilot = (TestPilot)allocator.allocateInstance(TestPilot.class);
         pilot.worldObj = emitter.worldObj = target.worldObj = world;
         emitter.setEntityId(8101);
@@ -432,15 +570,24 @@ public class MCH_RadarSignatureTest {
     private static class TestPilot extends EntityPlayerMP {
         TestPilot() { super(null, null, null, null); }
         @Override public Team getTeam() { return null; }
+        @Override public void addChatMessage(net.minecraft.util.IChatComponent message) { }
     }
 
     private static class TestPlane extends MCP_EntityPlane {
         MCP_PlaneInfo type;
+        MCH_WeaponSet weapon;
+        @Override public MCH_WeaponSet getCurrentWeapon(Entity user) { return weapon; }
         TestPlane(World world) { super(world); }
         @Override public MCP_PlaneInfo getAcInfo() { return type; }
         @Override public boolean isRadarEnabledRuntime() { return true; }
         @Override public int getSeatNum() { return 0; }
         @Override public Entity getRiddenByEntity() { return riddenByEntity; }
+    }
+
+    private static class TestShip extends MCH_EntityShip {
+        MCH_ShipInfo type;
+        TestShip(World world) { super(world); }
+        @Override public MCH_ShipInfo getAcInfo() { return type; }
     }
 
     private static class TestWorld extends World {
@@ -449,10 +596,16 @@ public class MCH_RadarSignatureTest {
         long time;
         Entity localTarget;
         boolean blocked;
+        boolean ocean;
+        @Override public java.util.List getEntitiesWithinAABB(Class type, AxisAlignedBB bounds) {
+            return Collections.emptyList();
+        }
         @Override public java.util.List getEntitiesWithinAABBExcludingEntity(Entity except, AxisAlignedBB bounds) {
             return localTarget == null ? Collections.emptyList() : Collections.singletonList(localTarget);
         }
-        @Override public net.minecraft.block.Block getBlock(int x, int y, int z) { return net.minecraft.init.Blocks.air; }
+        @Override public net.minecraft.block.Block getBlock(int x, int y, int z) {
+            return ocean && y <= 63 ? net.minecraft.init.Blocks.water : net.minecraft.init.Blocks.air;
+        }
         @Override public MovingObjectPosition func_147447_a(Vec3 from, Vec3 to, boolean liquids, boolean ignore, boolean last) {
             return blocked ? new MovingObjectPosition(0, 0, 0, 0, from) : null;
         }

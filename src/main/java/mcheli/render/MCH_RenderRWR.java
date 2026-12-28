@@ -20,6 +20,7 @@ import mcheli.network.packets.PacketRadarLockState;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.ship.MCH_EntityShip;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_TankInfoManager;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.hud.VehicleHudProfile;
@@ -1025,10 +1026,19 @@ public class MCH_RenderRWR {
     }
 
     public boolean isVehicle(String className) {
-        return className.contains("MCH_EntityHeli")
+        return isRadarVehicle(className);
+    }
+
+    static boolean isRadarVehicle(String className) {
+        return className != null && (className.contains("MCH_EntityHeli")
             || className.contains("MCP_EntityPlane")
-            || className.contains("MCH_EntityTank")
-            || className.contains("MCH_EntityVehicle");
+            || isSurfaceVehicle(className));
+    }
+
+    static boolean isSurfaceVehicle(String className) {
+        return className != null && (className.contains("MCH_EntityTank")
+            || className.contains("MCH_EntityVehicle")
+            || className.contains("MCH_EntityShip"));
     }
 
     public boolean isMissile(String className) {
@@ -2553,8 +2563,7 @@ public class MCH_RenderRWR {
             }
         } else {
             String className = info.entityClassName != null ? info.entityClassName : "";
-            if (className.contains("MCH_EntityHeli") || className.contains("MCP_EntityPlane")
-                || className.contains("MCH_EntityTank") || className.contains("MCH_EntityVehicle")) {
+            if (isRadarVehicle(className)) {
                 MCH_AircraftInfo ai = resolveAircraftInfo(info);
                 if (ai != null) {
                     front = ai.radarRcsFrontFactor;
@@ -2612,6 +2621,7 @@ public class MCH_RenderRWR {
         if (snapshot.entityClassName.contains("MCP_EntityPlane")) return MCP_PlaneInfoManager.get(name);
         if (snapshot.entityClassName.contains("MCH_EntityHeli")) return MCH_HeliInfoManager.get(name);
         if (snapshot.entityClassName.contains("MCH_EntityTank")) return MCH_TankInfoManager.get(name);
+        if (snapshot.entityClassName.contains("MCH_EntityShip")) return MCH_ShipInfoManager.get(name);
         return MCH_VehicleInfoManager.get(name);
     }
 
@@ -2658,9 +2668,13 @@ public class MCH_RenderRWR {
         return isGroundRadarTargetEntity(entity) || isAirRadarTargetEntity(entity);
     }
 
-    private static boolean isTrackableForSearchType(MCH_EntityInfo entity, String searchType) {
+    static boolean isTrackableForSearchType(MCH_EntityInfo entity, String searchType) {
         if (entity == null || entity.entityClassName == null) {
             return false;
+        }
+        // A ship stays a surface contact even when the client has only the server snapshot.
+        if (entity.entityClassName.contains("MCH_EntityShip")) {
+            return isMultiMode(searchType) || isGmtiMode(searchType);
         }
         if (isMultiMode(searchType)) {
             return isAirRadarTargetEntity(entity) || isGroundRadarTargetEntity(entity);
@@ -2699,9 +2713,7 @@ public class MCH_RenderRWR {
             return false;
         }
         String className = entity.entityClassName;
-        return className.contains("MCH_EntityTank")
-            || className.contains("MCH_EntityVehicle")
-            || isFacGroundTargetEntity(entity);
+        return isSurfaceVehicle(className) || isFacGroundTargetEntity(entity);
     }
 
     private static boolean isFacGroundTargetEntity(MCH_EntityInfo entity) {
@@ -3816,10 +3828,7 @@ public class MCH_RenderRWR {
                     || info.entityClassName.contains("MCH_EntityASMissile")
                     || info.entityClassName.contains("MCH_EntityATMissile")
                     || info.entityClassName.contains("MCH_EntityTvMissile") ? 1
-                    : (info.entityClassName.contains("MCH_EntityHeli")
-                    || info.entityClassName.contains("MCP_EntityPlane")
-                    || info.entityClassName.contains("MCH_EntityTank")
-                    || info.entityClassName.contains("MCH_EntityVehicle")) ? 3 : 2;
+                    : isRadarVehicle(info.entityClassName) ? 3 : 2;
                 if (p.pointSize == 3) {
                     double vx = info.posX - info.lastTickPosX;
                     double vy = info.posY - info.lastTickPosY;

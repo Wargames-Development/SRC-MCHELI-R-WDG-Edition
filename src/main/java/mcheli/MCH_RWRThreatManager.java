@@ -2,8 +2,10 @@ package mcheli;
 
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.mob.MCH_EntityGunner;
 import mcheli.network.packets.PacketRWRThreatSync;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.weapon.MCH_IMissile;
 import net.minecraft.entity.Entity;
@@ -141,6 +143,21 @@ public class MCH_RWRThreatManager {
             && tracking.report != null
             && tracking.report.targetEntityId == targetEntityId
             && tracking.report.expireTick >= now;
+    }
+
+    // A TWS selection is launch intent only. Never publish it as a hard lock to the receiver.
+    public boolean canEngageTwsAirContact(MCH_EntityAircraft emitter, Entity target) {
+        if (!(target instanceof MCP_EntityPlane || target instanceof MCH_EntityHeli)
+            || !canEmitRadarThreat(emitter) || !validRadarTarget(emitter, target)
+            || selectTrackingSource(emitter.getEntityId(), threatManagerTick) != null
+            || MCH_RadarTerrain.isKnownBlocked(emitter.getEntityId(), target.getEntityId())) {
+            return false;
+        }
+        MCH_EntityAircraft aircraft = (MCH_EntityAircraft)target;
+        double range = emitter.getAcInfo().radarMaxTargetRange;
+        return !isTargetCountermeasureActive(aircraft)
+            && isTargetInsideScanCone(emitter, aircraft, range > 0 ? range : 4096.0D,
+                emitter.getAcInfo().radarScanAzimuthDeg, emitter.getAcInfo().radarScanElevationDeg);
     }
 
     public void serverTick() {

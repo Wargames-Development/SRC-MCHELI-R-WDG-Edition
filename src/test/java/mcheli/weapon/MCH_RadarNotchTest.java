@@ -179,6 +179,23 @@ public class MCH_RadarNotchTest {
         assertFalse(missile.isActiveRadarCaptured());
     }
 
+    @Test public void twsLaunchKeepsItsContactAndGoesActiveAfterRelayDelay() {
+        info.notchDegrees = 0;
+        info.maxLockOnRange = 1000;
+        info.maxDegreeOfMissile = 39;
+        target.motionZ = 0;
+        missile.setDataLinkRelayMode(true);
+        missile.setDataLinkTwsSelectedOnly(true);
+        missile.ticksExisted = 38;
+        missile.onUpdate();
+        assertSame(target, missile.targetEntity);
+        assertFalse(missile.isActiveRadarCaptured());
+        missile.ticksExisted = 40;
+        missile.onUpdate();
+        assertSame(target, missile.targetEntity);
+        assertTrue(missile.isActiveRadarCaptured());
+    }
+
     @Test public void enteringActiveEcmBreaksRadarTrackBeforeProximityChecks() {
         activateJammer();
         info.rigidityTime = 100;
