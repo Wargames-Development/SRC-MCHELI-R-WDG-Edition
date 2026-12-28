@@ -4,12 +4,17 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Config;
 import mcheli.MCH_Lib;
+import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.aircraft.MCH_AircraftControlMath;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_PacketStatusRequest;
 import mcheli.aircraft.MCH_Parts;
+import mcheli.flare.MCH_EntityChaff;
+import mcheli.flare.MCH_EntityFlare;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
+import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.weapon.MCH_WeaponGuidanceSystem;
 import mcheli.wrapper.W_Block;
 import mcheli.wrapper.W_Entity;
@@ -25,16 +30,29 @@ import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
-
+import net.minecraft.util.AxisAlignedBB;
 public class MCP_EntityPlane extends MCH_EntityAircraft {
 
+    static final float MAX_TAXI_STEP = 0.5F;
+    // Et Futurum dirt paths can have a 15/16-block collision surface.
+    private static final double RUNWAY_TOLERANCE = 1.0D / 16.0D;
+    private static final double TERRAIN_CONTACT_MARGIN = 1.0E-7D;
     public float soundVolume;
     public MCH_Parts partNozzle;
     public MCH_Parts partWing;
     public float rotationRotor;
+    /** Unwrapped cosmetic phase for distant sampling; never used by flight or weapon simulation. */
+    public double presentationRotorPhase;
     public float prevRotationRotor;
     public float addkeyRotValue;
     private MCP_PlaneInfo planeInfo = null;
+    private boolean clientFixedWingGrounded;
+    private double runwayDistance;
+    private double runwayHeight;
+    private float runwayYaw;
+    private boolean taxiing;
+    private MCP_PlaneInterpolation pilotInterpolation;
+    private int lastFlightCatchTraceTick = -20;
 
     public float prevRotationExhaustFlameX;
     public float prevRotationExhaustFlameY;
@@ -60,7 +78,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         this.soundVolume = 0.0F;
         this.partNozzle = null;
         this.partWing = null;
-        super.stepHeight = 0.6F;
+        super.stepHeight = MAX_TAXI_STEP;
         this.rotationRotor = 0.0F;
         this.prevRotationRotor = 0.0F;
     }
@@ -83,9 +101,12 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         }
 
         if (this.planeInfo == null) {
-            MCH_Lib.Log(this, "##### MCP_EntityPlane changePlaneType() Plane info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
-            this.setDead();
+            if (this.shouldDiscardForMissingAircraftInfo(type)) {
+                MCH_Lib.Log(this, "##### MCP_EntityPlane changePlaneType() Plane info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
+                this.setDead();
+            }
         } else {
+            this.markAircraftInfoResolved();
             this.setAcInfo(this.planeInfo);
             this.newSeats(this.getAcInfo().getNumSeatAndRack());
             this.partNozzle = this.createNozzle(this.planeInfo);
@@ -176,6 +197,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             this.onUpdate_Control();
             this.prevRotationRotor = this.rotationRotor;
             this.rotationRotor = (float) ((double) this.rotationRotor + this.getCurrentThrottle() * (double) this.getAcInfo().rotorSpeed);
+            this.presentationRotorPhase += (double)this.rotationRotor - (double)this.prevRotationRotor;
             if (this.rotationRotor > 360.0F) {
                 this.rotationRotor -= 360.0F;
                 this.prevRotationRotor -= 360.0F;
@@ -218,15 +240,170 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public boolean canUpdateYaw(Entity player) {
+        if (this.isPilotedFixedWingAirborne()) {
+            return this.getCountOnUpdate() >= 30;
+        }
         return super.canUpdateYaw(player) && !this.isHovering();
     }
 
     public boolean canUpdatePitch(Entity player) {
-        return super.canUpdatePitch(player) && !this.isHovering();
+        if (this.isHovering()) {
+            return false;
+        }
+
+        if (this.hasBlockImmediatelyInFrontOfEntityBox()) {
+            return false;
+        }
+
+        if (this.isPilotedFixedWingAirborne()) {
+            return this.getCountOnUpdate() >= 30;
+        }
+        return super.canUpdatePitch(player);
     }
 
     public boolean canUpdateRoll(Entity player) {
+        if (this.isPilotedFixedWingAirborne()) {
+            return this.getCountOnUpdate() >= 30;
+        }
         return super.canUpdateRoll(player) && !this.isHovering();
+    }
+
+    private boolean isPilotedFixedWingAirborne() {
+        return this.usesPilotedFixedWingFlight() && !this.isFixedWingGrounded();
+    }
+
+    private boolean isFixedWingGrounded() {
+        return super.worldObj.isRemote ? this.clientFixedWingGrounded : super.onGround || this.taxiing;
+    }
+
+    private boolean usesPilotedFixedWingFlight() {
+        return this.planeInfo != null && !this.isUAV() && !this.isTargetDrone()
+                && this.getDirectRiddenByEntity() instanceof EntityPlayer && this.getRidingEntity() == null
+                && !this.isDestroyed() && !this.isHovering() && this.getVtolMode() == 0 && !this.isInWater();
+    }
+
+    private boolean isNearGroundForFrontBlockCheck() {
+        return this.usesPilotedFixedWingFlight() ? this.isFixedWingGrounded()
+                : super.onGround || MCH_Lib.getBlockIdY(this, 1, -2) > 0;
+    }
+
+    private boolean hasBlockImmediatelyInFrontOfEntityBox() {
+        if (this.getAcInfo() == null) {
+            return false;
+        }
+
+        // Ignore this logic in VTOL / nozzle mode
+        if (this.getNozzleRotation() > 0.01F) {
+            return false;
+        }
+
+        // Only care while on or very near the ground
+        if (!this.isNearGroundForFrontBlockCheck()) {
+            return false;
+        }
+
+        // Use plane forward direction based on yaw only
+        Vec3 fwd = MCH_Lib.Rot2Vec3(this.getRotYaw(), -10.0F);
+
+        double len = Math.sqrt(fwd.xCoord * fwd.xCoord + fwd.zCoord * fwd.zCoord);
+        if (len < 1.0E-4D) {
+            return false;
+        }
+
+        double dirX = fwd.xCoord / len;
+        double dirZ = fwd.zCoord / len;
+
+        // Step assistance can still carry a coasting plane over a slab, but it breaks a level roll.
+        double clearance = usesPilotedFixedWingFlight() ? RUNWAY_TOLERANCE : Math.min(super.stepHeight, MAX_TAXI_STEP);
+        AxisAlignedBB baseSlice = AxisAlignedBB.getBoundingBox(
+                super.boundingBox.minX,
+                super.boundingBox.minY + clearance + TERRAIN_CONTACT_MARGIN,
+                super.boundingBox.minZ,
+                super.boundingBox.maxX,
+                super.boundingBox.minY + 1.05D,
+                super.boundingBox.maxZ
+        );
+
+        // Move that slice just in front of the blue entity box face
+        double forwardOffset = (super.width * 0.5D) + 0.10D;
+        AxisAlignedBB probe = baseSlice.offset(dirX * forwardOffset, 0.0D, dirZ * forwardOffset);
+
+        return !super.worldObj.getCollidingBoundingBoxes(this, probe).isEmpty();
+    }
+
+    @Override
+    public AxisAlignedBB getCollisionBox(Entity other) {
+        if (this.getDirectRiddenByEntity() instanceof EntityPlayer && !this.isUAV() && !this.isTargetDrone()) {
+            if (other instanceof MCH_EntityFlare || other instanceof MCH_EntityChaff) {
+                return null;
+            }
+            // Projectile impact checks already ignore the launching aircraft. Aircraft movement
+            // also needs to ignore ordnance released into the path of its own collision box.
+            if (other instanceof MCH_EntityBaseBullet && ((MCH_EntityBaseBullet) other).shootingAircraft == this) {
+                return null;
+            }
+        }
+        return super.getCollisionBox(other);
+    }
+
+    @Override
+    public void moveEntity(double x, double y, double z) {
+        movePlane(x, y, z, false);
+    }
+
+    private void movePlane(double x, double y, double z, boolean clearedForTakeoff) {
+        // Keep a taxiing plane within half a block of support, including while it settles onto a slab.
+        if (!clearedForTakeoff && (x != 0.0D || z != 0.0D) && y <= 0.0D && this.getNozzleRotation() <= 0.01F
+                && !this.isPilotedFixedWingAirborne()
+                && !this.isInWater() && this.hasTaxiGround(0.0D, 0.0D) && !this.hasTaxiGround(x, z)) {
+            if (x != 0.0D && this.hasTaxiGround(x, 0.0D)) {
+                z = 0.0D;
+                super.motionZ = 0.0D;
+            } else {
+                x = 0.0D;
+                super.motionX = 0.0D;
+                if (z != 0.0D && !this.hasTaxiGround(0.0D, z)) {
+                    z = 0.0D;
+                    super.motionZ = 0.0D;
+                }
+            }
+        }
+
+        float configuredStep = super.stepHeight;
+        super.stepHeight = Math.min(configuredStep, MAX_TAXI_STEP);
+        try {
+            super.moveEntity(x, y, z, taxiing ? RUNWAY_TOLERANCE : 0.0D);
+        } finally {
+            super.stepHeight = configuredStep;
+        }
+    }
+
+    private boolean hasTaxiGround(double x, double z) {
+        return this.hasGroundBelow(x, z, MAX_TAXI_STEP);
+    }
+
+    private boolean hasLevelRunwayAhead() {
+        // The full taxi box can still touch the last block after the center has passed the edge.
+        double yaw = Math.toRadians(getRotYaw());
+        double x = posX - 0.5D * Math.sin(yaw);
+        double z = posZ + 0.5D * Math.cos(yaw);
+        double y = boundingBox.minY;
+        // Touching faces alone do not intersect in 1.7.10.
+        double reach = RUNWAY_TOLERANCE + TERRAIN_CONTACT_MARGIN;
+        AxisAlignedBB probe = AxisAlignedBB.getBoundingBox(x - 0.05D, y - reach, z - 0.05D,
+                x + 0.05D, y + reach, z + 0.05D);
+        for (Object collision : getCollidingBoundingBoxes(this, probe)) {
+            if (isLevelRunway(((AxisAlignedBB) collision).maxY, y)) return true;
+        }
+        return false;
+    }
+
+    private boolean hasGroundBelow(double x, double z, double clearance) {
+        AxisAlignedBB box = super.boundingBox;
+        AxisAlignedBB below = AxisAlignedBB.getBoundingBox(box.minX + x,
+            box.minY - clearance - TERRAIN_CONTACT_MARGIN, box.minZ + z,
+            box.maxX + x, box.minY + TERRAIN_CONTACT_MARGIN, box.maxZ + z);
+        return !getCollidingBoundingBoxes(this, below).isEmpty();
     }
 
     public float getYawFactor() {
@@ -244,6 +421,11 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         return roll * 0.8F;
     }
 
+    public double getAddRotationRollLimit() {
+        float mobility = this.getAcInfo() != null ? this.getAcInfo().mobilityRoll : 1.0F;
+        return MCH_AircraftControlMath.planeRollLimit(mobility, MCH_Config.MouseControlFlightSimMode.prmBool);
+    }
+
     public boolean isOverridePlayerPitch() {
         return super.isOverridePlayerPitch() && !this.isHovering();
     }
@@ -257,7 +439,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             this.rotationByKey(tick);
             return this.addkeyRotValue * 20.0F;
         } else {
-            return mouseX;
+            return this.isPilotedFixedWingAirborne() ? mouseX * 0.45F : mouseX;
         }
     }
 
@@ -266,7 +448,15 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public float getControlRotRoll(float mouseX, float mouseY, float tick) {
-        return MCH_Config.MouseControlFlightSimMode.prmBool ? mouseX * 2.0F : (this.getVtolMode() == 0 ? mouseX * 0.5F : mouseX);
+        boolean flightSim = MCH_Config.MouseControlFlightSimMode.prmBool;
+        float key = 0.0F;
+        if (!flightSim && this.isAirborneForSteering() && !this.isFreeLookMode() && !super.isGunnerMode
+                && (!this.getAcInfo().isFloat || this.getWaterDepth() <= 0.0D)) {
+            this.rotationByKey(tick);
+            key = this.addkeyRotValue;
+        }
+        return MCH_AircraftControlMath.planeRollInput(mouseX, key, this.getAcInfo().mobilityRoll,
+                flightSim, this.getVtolMode() != 0);
     }
 
     private void rotationByKey(float partialTicks) {
@@ -285,25 +475,39 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
 
     }
 
+    private boolean isAirborneForSteering() {
+        return this.usesPilotedFixedWingFlight() ? !this.isFixedWingGrounded() : MCH_Lib.getBlockIdY(this, 3, -3) == 0;
+    }
+
     public void onUpdateAngles(float partialTicks) {
+        onUpdateAngles(partialTicks, 0.0F);
+    }
+
+    @Override
+    protected void onUpdateAngles(float partialTicks, float steeringYaw) {
         if (!this.isDestroyed()) {
             if (super.isGunnerMode) {
-                this.setRotPitch(this.getRotPitch() * 0.95F);
-                this.setRotYaw(this.getRotYaw() + this.getAcInfo().autoPilotRot * 0.2F);
+                this.setRotPitch(this.getRotPitch() * MCH_AircraftControlMath.retention(0.95F, partialTicks));
+                this.setRotYaw(this.getRotYaw() + this.getAcInfo().autoPilotRot * 0.2F * partialTicks);
                 if (MathHelper.abs(this.getRotRoll()) > 20.0F) {
-                    this.setRotRoll(this.getRotRoll() * 0.95F);
+                    this.setRotRoll(this.getRotRoll() * MCH_AircraftControlMath.retention(0.95F, partialTicks));
                 }
             }
 
-            boolean isFly = MCH_Lib.getBlockIdY(this, 3, -3) == 0;
+            boolean isFly = this.isAirborneForSteering();
+            if (isFly && this.usesPilotedFixedWingFlight() && this.getCountOnUpdate() >= 30) {
+                double speed = Math.sqrt(super.motionX * super.motionX + super.motionZ * super.motionZ);
+                float turnRate = MCH_AircraftControlMath.planeBankYawRate(this.getRotRoll(), this.getRotPitch(),
+                        MCH_AircraftControlMath.planeFlightSpeedFactor(speed, this.getMaxSpeed()),
+                        this.getAcInfo().mobilityYaw);
+                this.setRotYaw(this.getRotYaw() + MCH_AircraftControlMath.remainingBankYaw(
+                        turnRate * partialTicks, steeringYaw));
+            }
             float rot;
-            if (isFly && !this.isFreeLookMode() && !super.isGunnerMode && (!this.getAcInfo().isFloat || this.getWaterDepth() <= 0.0D)) {
-                if (!MCH_Config.MouseControlFlightSimMode.prmBool) {
-                    this.rotationByKey(partialTicks);
-                    this.setRotRoll(this.getRotRoll() + this.addkeyRotValue * 0.5F * this.getAcInfo().mobilityRoll);
-                }
-            } else {
-                rot = 1.0F;
+            boolean keyboardRoll = isFly && !this.isFreeLookMode() && !super.isGunnerMode
+                    && (!this.getAcInfo().isFloat || this.getWaterDepth() <= 0.0D);
+            if (!keyboardRoll) {
+                rot = this.getAcInfo().mobilityYaw * (this.getVtolMode() > 0 ? this.getPlaneInfo().vtolYaw : 1.0F);
                 if (!isFly) {
                     rot = this.getAcInfo().mobilityYawOnGround;
                     if (!this.getAcInfo().canRotOnGround) {
@@ -323,15 +527,15 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
                 }
             }
 
-            this.addkeyRotValue = (float) ((double) this.addkeyRotValue * (1.0D - (double) (0.1F * partialTicks)));
+            this.addkeyRotValue *= MCH_AircraftControlMath.retention(0.9F, partialTicks);
             if (!isFly && MathHelper.abs(this.getRotPitch()) < 40.0F) {
-                this.applyOnGroundPitch(0.97F);
+                this.applyOnGroundPitch(MCH_AircraftControlMath.retention(0.97F, partialTicks));
             }
 
             if (this.getNozzleRotation() > 0.001F) {
-                rot = 1.0F - 0.03F * partialTicks;
+                rot = MCH_AircraftControlMath.retention(0.97F, partialTicks);
                 this.setRotPitch(this.getRotPitch() * rot);
-                rot = 1.0F - 0.1F * partialTicks;
+                rot = MCH_AircraftControlMath.retention(0.9F, partialTicks);
                 this.setRotRoll(this.getRotRoll() * rot);
             }
 
@@ -650,16 +854,41 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         super.rotDestroyedRoll = (0.5F + super.rand.nextFloat()) * (float) inv;
     }
 
+    @Override
+    @SideOnly(Side.CLIENT)
+    public boolean wdgWorldBorderClientSeam(double[] state, float yaw, float delta) {
+        if (!super.wdgWorldBorderClientSeam(state, yaw, delta)) return false;
+        // A packet gap must not extrapolate the pre-crossing flight direction.
+        this.pilotInterpolation = null;
+        return true;
+    }
+
     protected void onUpdate_Client() {
         if (this.getRiddenByEntity() != null && W_Lib.isClientPlayer(this.getRiddenByEntity())) {
             this.getRiddenByEntity().rotationPitch = this.getRiddenByEntity().prevRotationPitch;
         }
 
-        if (super.aircraftPosRotInc > 0) {
+        boolean smoothFlight = W_Lib.isClientPlayer(this.getDirectRiddenByEntity())
+                && !MCH_MOD.proxy.isSinglePlayer() && this.isPilotedFixedWingAirborne();
+        if (smoothFlight) {
+            if (this.pilotInterpolation == null) this.pilotInterpolation = new MCP_PlaneInterpolation();
+        } else {
+            this.pilotInterpolation = null;
+        }
+        if (this.pilotInterpolation != null && this.pilotInterpolation.step(
+                this.aircraftX - this.posX, this.aircraftY - this.posY, this.aircraftZ - this.posZ,
+                this.aircraftPosRotInc, this.getMaxSpeed())) {
+            this.setPosition(this.posX + this.pilotInterpolation.x, this.posY + this.pilotInterpolation.y,
+                    this.posZ + this.pilotInterpolation.z);
+            if (this.aircraftPosRotInc > 0) {
+                this.setRotation(this.getRotYaw(), this.getRotPitch());
+                --this.aircraftPosRotInc;
+            }
+        } else if (super.aircraftPosRotInc > 0) {
             this.applyServerPositionAndRotation();
         } else {
             this.setPosition(super.posX + super.motionX, super.posY + super.motionY, super.posZ + super.motionZ);
-            if (!this.isDestroyed() && (super.onGround || MCH_Lib.getBlockIdY(this, 1, -2) > 0)) {
+            if (!this.isDestroyed() && this.isNearGroundForFrontBlockCheck()) {
                 super.motionX *= 0.95D;
                 super.motionZ *= 0.95D;
                 this.applyOnGroundPitch(0.95F);
@@ -669,6 +898,13 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
                 super.motionX *= 0.99D;
                 super.motionZ *= 0.99D;
             }
+        }
+
+        // Position packets in 1.7.10 do not carry the server's ground-contact flag.
+        this.clientFixedWingGrounded = this.usesPilotedFixedWingFlight() && this.hasGroundBelow(0.0D, 0.0D, RUNWAY_TOLERANCE);
+        if (clientFixedWingGrounded && W_Lib.isClientPlayer(this.getRiddenByEntity())
+                && (hasBlockImmediatelyInFrontOfEntityBox() || (getThrottle() == 0 && !hasLevelRunwayAhead()))) {
+            setCurrentThrottle(0.0D);
         }
 
         if (this.isDestroyed()) {
@@ -696,9 +932,72 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         this.updateCamera(super.posX, super.posY, super.posZ);
     }
 
+    private void redirectFlightMomentum(double noseAngle, double blend) {
+        double yaw = Math.toRadians(this.getRotYaw());
+        double forwardX = -Math.sin(yaw);
+        double forwardZ = Math.cos(yaw);
+        double forward = super.motionX * forwardX + super.motionZ * forwardZ;
+        double alongNose = forward * Math.cos(noseAngle) + super.motionY * Math.sin(noseAngle);
+        float speedFactor = MCH_AircraftControlMath.planeFlightSpeedFactor(
+                forward + blend * (alongNose - forward), this.getMaxSpeed());
+
+        if (blend > 0.0D && alongNose > 0.0D) {
+            double step = MCH_AircraftControlMath.planePitchStep(forward, super.motionY, noseAngle, blend);
+            double sin = Math.sin(step);
+            double cos = Math.cos(step);
+            double change = forward * (cos - 1.0D) - super.motionY * sin;
+            super.motionX += change * forwardX;
+            super.motionZ += change * forwardZ;
+            super.motionY = forward * sin + super.motionY * cos;
+        }
+
+        // Yaw becomes ambiguous as the nose passes through vertical.
+        double slip = (super.motionX * forwardZ - super.motionZ * forwardX) * 0.12D * speedFactor;
+        slip *= 1.0D - blend;
+        super.motionX -= slip * forwardZ;
+        super.motionZ += slip * forwardX;
+        super.motionY += (1.0D - blend) * MCH_AircraftControlMath.planeLiftAdjustment(
+                speedFactor, this.getRotRoll(), this.getCurrentThrottle());
+    }
+
+    static boolean isLevelRunway(double height, double reference) {
+        return Math.abs(height - reference) <= RUNWAY_TOLERANCE + TERRAIN_CONTACT_MARGIN;
+    }
+
+    static double forwardComponent(double x, double z, double yawRadians) {
+        return z * Math.cos(yawRadians) - x * Math.sin(yawRadians);
+    }
+
+    static boolean readyForTakeoff(double distance, double forwardSpeed, float yawChange, boolean blocked) {
+        return !blocked && distance >= 8.0D && forwardSpeed >= 0.2D
+            && Math.abs(MathHelper.wrapAngleTo180_float(yawChange)) <= 15.0F;
+    }
+
     private void onUpdate_Server() {
-        Entity rdnEnt = this.getRiddenByEntity();
+        boolean pilotedFixedWing = this.usesPilotedFixedWingFlight();
+        // Leaving the seat must not release stored thrust when the taxi restrictions end.
+        if (taxiing && getDirectRiddenByEntity() == null) {
+            setCurrentThrottle(0.0D);
+            setThrottle(0.0D);
+            throttleBack = 0.0F;
+        }
+        taxiing = pilotedFixedWing && (super.onGround || (taxiing ? hasTaxiGround(0, 0)
+            : super.motionY == 0.0D && hasGroundBelow(0, 0, RUNWAY_TOLERANCE)));
+        if (!taxiing) runwayDistance = 0.0D;
+        boolean airborneFixedWing = pilotedFixedWing && !taxiing;
+        double noseAngle = -Math.toRadians(this.getRotPitch());
+        double pitchBlend = airborneFixedWing ? MCH_AircraftControlMath.planePitchBlend(noseAngle) : 0.0D;
         double prevMotion = Math.sqrt(super.motionX * super.motionX + super.motionZ * super.motionZ);
+        boolean frontBlocked = hasBlockImmediatelyInFrontOfEntityBox();
+        double yaw = Math.toRadians(getRotYaw());
+        double forwardSpeed = taxiing ? forwardComponent(motionX, motionZ, yaw) : 0.0D;
+        boolean clearedForTakeoff = taxiing && readyForTakeoff(runwayDistance, forwardSpeed,
+                getRotYaw() - runwayYaw, frontBlocked);
+        boolean runwayBlocked = taxiing && !clearedForTakeoff && (frontBlocked || !hasLevelRunwayAhead());
+        if (runwayBlocked) {
+            setCurrentThrottle(0.0D);
+            setThrottle(0.0D);
+        }
         double dp = 0.0D;
         if (this.canFloatWater()) {
             dp = this.getWaterDepth();
@@ -748,7 +1047,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
 
 
             if (!levelOff) {
-                super.motionY += 0.04D + (double) (!this.isInWater() ? this.getAcInfo().gravity : this.getAcInfo().gravityInWater);
+                super.motionY += 0.04D + (double) this.getEffectiveAircraftGravity(this.isInWater());
                 super.motionY += -0.047D * (1.0D - this.getCurrentThrottle());
             } else {
                 super.motionY *= 0.8D;
@@ -772,7 +1071,17 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         }
 
         // 计算油门1的值，当前油门除以10
-        float throttle1 = (float) (this.getCurrentThrottle() / 10.0D);
+        // Smoothly reduce current throttle while a block is directly in front
+        if (frontBlocked && !taxiing) {
+            double ct = this.getCurrentThrottle() - 0.08D;
+            if (ct < 0.0D) {
+                ct = 0.0D;
+            }
+            this.setCurrentThrottle(ct);
+        }
+
+        // 计算油门1的值，当前油门除以10
+        float throttle1 = (float)(this.getCurrentThrottle() / 10.0D);
         Vec3 v;
 
         // 如果喷嘴的旋转角度大于0.001F
@@ -795,7 +1104,14 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         if (!levelOff) {
             // 如果喷嘴旋转角度小于等于0.01F，根据油门调整垂直方向上的速度
             if (this.getNozzleRotation() <= 0.01F) {
-                super.motionY += v.yCoord * (double) throttle1 / 2.0D;
+                if (airborneFixedWing) {
+                    this.redirectFlightMomentum(noseAngle, pitchBlend);
+                    if (pitchBlend > 0.0D) {
+                        // Fade out the cruise pitch offset so thrust cannot reverse at the top of a loop.
+                        v = MCH_Lib.Rot2Vec3(this.getRotYaw(), this.getRotPitch() - 10.0F * (float)(1.0D - pitchBlend));
+                    }
+                }
+                super.motionY += v.yCoord * throttle1 * (0.5D + 0.5D * pitchBlend);
             } else {
                 super.motionY += v.yCoord * (double) throttle1 / 8.0D;
             }
@@ -809,7 +1125,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
 
         // 判断是否可以在地面移动
         boolean canMove = true;
-        if (!this.getAcInfo().canMoveOnGround) {
+        if (!this.getAcInfo().canMoveOnGround && !airborneFixedWing) {
             // 获取地面方块信息，判断是否可以移动
             Block motion = MCH_Lib.getBlockY(this, 3, -2, false);
             // 如果方块不是水或者空气方块，设置canMove为false，表示不能移动
@@ -818,6 +1134,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             }
         }
 
+        // 如果可以移动，则更新水平速度
         // 如果可以移动，则更新水平速度
         if (canMove) {
             // 如果启用了倒车功能，并且油门向后，则根据油门倒退
@@ -829,10 +1146,16 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
                 super.motionX += v.xCoord * (double) throttle1;
                 super.motionZ += v.zCoord * (double) throttle1;
             }
+
+            // 顶着前方障碍物时，额外衰减水平速度，避免“蓄力弹出”
+            if (frontBlocked) {
+                super.motionX *= 0.75D;
+                super.motionZ *= 0.75D;
+            }
         }
 
         // 对垂直速度进行衰减
-        super.motionY *= 0.95D;
+        super.motionY *= 0.95D + 0.025D * pitchBlend * this.getCurrentThrottle();
         // 根据飞行器的运动系数衰减水平速度
         super.motionX *= this.getAcInfo().motionFactor;
         super.motionZ *= this.getAcInfo().motionFactor;
@@ -841,6 +1164,16 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         double motion1 = Math.sqrt(super.motionX * super.motionX + super.motionZ * super.motionZ);
         // 获取最大速度限制
         float speedLimit = this.getMaxSpeed();
+        if (pitchBlend > 0.0D) {
+            double speed = Math.hypot(motion1, super.motionY);
+            if (speed > speedLimit && speed > 0.0D) {
+                double scale = 1.0D + pitchBlend * (speedLimit / speed - 1.0D);
+                super.motionX *= scale;
+                super.motionY *= scale;
+                super.motionZ *= scale;
+                motion1 *= scale;
+            }
+        }
         // 如果当前速度超过最大速度限制，按最大速度比例缩小水平速度
         if (motion1 > (double) speedLimit) {
             super.motionX *= (double) speedLimit / motion1;
@@ -863,7 +1196,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         }
 
         // 如果飞行器在地面或距离地面较近，则缩减水平速度，应用地面俯仰角度
-        if (super.onGround || MCH_Lib.getBlockIdY(this, 1, -2) > 0) {
+        if (this.isNearGroundForFrontBlockCheck()) {
             super.motionX *= this.getAcInfo().motionFactor;
             super.motionZ *= this.getAcInfo().motionFactor;
             // 如果俯仰角度小于40度，则根据地面状态调整俯仰角度
@@ -872,8 +1205,54 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             }
         }
 
-        // 更新飞行器位置
-        this.moveEntity(super.motionX, super.motionY, super.motionZ);
+        if (taxiing && !clearedForTakeoff) {
+            // Downward contact keeps vanilla step handling active across slabs and paths.
+            super.motionY = Math.min(super.motionY, -0.08D);
+        }
+        double startX = super.posX;
+        double startY = super.posY;
+        double startZ = super.posZ;
+        double requestedX = super.motionX;
+        double requestedZ = super.motionZ;
+        double requestedY = super.motionY;
+        if (clearedForTakeoff && requestedY > 0.0D) {
+            // Clear the path lip on rotation. Once airborne the plane loses step assistance.
+            // Keep the engine's vertical speed and let normal collision checks limit travel.
+            double lip = Math.ceil(boundingBox.minY) - boundingBox.minY;
+            if (lip <= RUNWAY_TOLERANCE) requestedY = Math.max(requestedY, lip);
+        }
+        this.movePlane(requestedX, requestedY, requestedZ, clearedForTakeoff);
+        if (taxiing) {
+            double forward = forwardComponent(posX - startX, posZ - startZ, yaw);
+            // Vertical collision is resolved before horizontal travel, so onGround can lag a deck exit.
+            if (clearedForTakeoff && ((requestedY > 0 && posY > startY && !onGround) || !hasTaxiGround(0, 0))) {
+                onGround = false;
+                taxiing = false;
+                runwayDistance = 0;
+            } else if (runwayBlocked || (isCollidedHorizontally && posY <= startY) || forward < 0.05D
+                    || !isLevelRunway(boundingBox.minY, runwayHeight)
+                    || Math.abs(MathHelper.wrapAngleTo180_float(getRotYaw() - runwayYaw)) > 15.0F) {
+                runwayDistance = 0;
+                runwayHeight = boundingBox.minY;
+                runwayYaw = getRotYaw();
+            } else {
+                runwayDistance += forward;
+            }
+        }
+        if (MCH_Config.DebugLog && pilotedFixedWing && this.getCurrentThrottle() >= 0.95D
+                && this.getCountOnUpdate() - this.lastFlightCatchTraceTick >= 20) {
+            double requestedSq = requestedX * requestedX + requestedY * requestedY + requestedZ * requestedZ;
+            double movedX = super.posX - startX;
+            double movedY = super.posY - startY;
+            double movedZ = super.posZ - startZ;
+            if (requestedSq >= 0.01D && movedX * movedX + movedY * movedY + movedZ * movedZ < requestedSq * 0.25D) {
+                this.lastFlightCatchTraceTick = this.getCountOnUpdate();
+                MCH_Lib.DbgTrace(super.worldObj,
+                        "event=plane_motion_blocked entity=%d pos=(%.2f,%.2f,%.2f) requested=(%.3f,%.3f,%.3f) moved=(%.3f,%.3f,%.3f) ground=%s frontBlocked=%s collided=%s",
+                        this.getEntityId(), super.posX, super.posY, super.posZ, requestedX, requestedY, requestedZ,
+                        movedX, movedY, movedZ, super.onGround, frontBlocked, super.isCollided);
+            }
+        }
 
         // 更新旋转角度
         this.setRotation(this.getRotYaw(), this.getRotPitch());
@@ -1044,12 +1423,26 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         return wing;
     }
 
+    public boolean usesCargoHatchControl() {
+        return this.getPlaneInfo() != null && "c5m".equalsIgnoreCase(this.getPlaneInfo().name);
+    }
+
+    @Override
+    protected boolean canLoadCargoRack() {
+        if (!this.usesCargoHatchControl()) return true;
+        // The C-5M content animates its cargo doors using the wing part.
+        MCH_Parts doors = this.getPlaneInfo().haveHatch() ? this.partHatch : this.partWing;
+        return doors != null && doors.isON();
+    }
+
     public boolean canUseWing() {
-        return this.partWing == null || (this.getPlaneInfo().isVariableSweepWing ? (!(this.getCurrentThrottle() < 0.2D) || this.partWing.isOFF()) : this.partWing.isOFF());
+        return this.usesCargoHatchControl() || this.partWing == null || (this.getPlaneInfo().isVariableSweepWing ? (!(this.getCurrentThrottle() < 0.2D) || this.partWing.isOFF()) : this.partWing.isOFF());
     }
 
     public boolean canFoldWing() {
         if (this.partWing != null && this.getModeSwitchCooldown() <= 0) {
+            if (this.usesCargoHatchControl()) return this.partWing.isOFF();
+            if (!this.getPlaneInfo().isEnableManualWingControl) return false;
             if (this.getPlaneInfo().isVariableSweepWing) {
                 if (!super.onGround && MCH_Lib.getBlockIdY(this, 3, -20) == 0) {
                     if (this.getCurrentThrottle() < 0.699999988079071D) {
@@ -1075,11 +1468,12 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public boolean canUnfoldWing() {
-        return this.partWing != null && this.getModeSwitchCooldown() <= 0 && this.partWing.isON();
+        return this.partWing != null && this.getModeSwitchCooldown() <= 0 && this.partWing.isON()
+            && (this.usesCargoHatchControl() || this.getPlaneInfo().isEnableManualWingControl);
     }
 
     public void foldWing(boolean fold) {
-        if (this.partWing != null && this.getModeSwitchCooldown() <= 0) {
+        if (fold ? this.canFoldWing() : this.canUnfoldWing()) {
             this.partWing.setStatusServer(fold);
             this.setModeSwitchCooldown(20);
         }

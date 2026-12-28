@@ -3,6 +3,7 @@ package mcheli;
 import cpw.mods.fml.common.FMLCommonHandler;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_SoundUpdater;
+import mcheli.ship.MCH_EntityShip;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.IChatComponent;
@@ -37,6 +38,12 @@ public class MCH_CommonProxy {
     public void registerModelsTank(String name, boolean reload) {
     }
 
+    public void registerModelsShip(String name, boolean reload) {
+    }
+
+    public void spawnShipWake(MCH_EntityShip ship) {
+    }
+
     public void registerClientTick() {
     }
 
@@ -45,6 +52,23 @@ public class MCH_CommonProxy {
     }
 
     public boolean isRemote() {
+        return false;
+    }
+
+    public boolean isViewEntityDummy(Entity entity) {
+        return false;
+    }
+
+    public boolean useLocalExplosionEffects(net.minecraft.entity.player.EntityPlayer player,
+                                            MCH_PacketEffectExplosion.ExplosionParam effect) {
+        return false;
+    }
+
+    public String vehicleDetailsKeyName() {
+        return "Shift";
+    }
+
+    public boolean isShiftKeyDown() {
         return false;
     }
 
@@ -70,12 +94,6 @@ public class MCH_CommonProxy {
     public MCH_Config reconfig() {
         MCH_Lib.DbgLog(false, "MCH_CommonProxy.reconfig()", new Object[0]);
         return this.loadConfig(this.lastConfigFileName);
-    }
-
-    public void loadHUD(String path) {
-    }
-
-    public void reloadHUD() {
     }
 
     public Entity getClientPlayer() {

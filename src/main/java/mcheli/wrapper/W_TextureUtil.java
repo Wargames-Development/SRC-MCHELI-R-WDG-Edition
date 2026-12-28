@@ -14,24 +14,63 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public class W_TextureUtil {
-    private static W_TextureUtil instance = new W_TextureUtil();
+    private static final W_TextureUtil instance = new W_TextureUtil();
+    private static final ClientTextureWarmup WARMUP = new ClientTextureWarmup("MCHR texture decoder");
+    private static final Map<ResourceLocation, TextureParam> DIMENSIONS = new HashMap<>();
 
     private W_TextureUtil() {
     }
 
     public static TextureParam getTextureInfo(String domain, String name) {
-        TextureManager textureManager = Minecraft.getMinecraft().getTextureManager();
-        ResourceLocation r = new ResourceLocation(domain, name);
-        textureManager.bindTexture(r);
-        TextureParam info = instance.newParam();
-        info.width = GL11.glGetTexLevelParameteri((int) 3553, (int) 0, (int) 4096);
-        info.height = GL11.glGetTexLevelParameteri((int) 3553, (int) 0, (int) 4097);
+        Minecraft.getMinecraft().getTextureManager().bindTexture(new ResourceLocation(domain, name));
+        return readBoundTextureInfo();
+    }
+
+    public static TextureParam getTextureInfo(ResourceLocation texture) {
+        TextureParam info = DIMENSIONS.get(texture);
+        if (info == null) {
+            TextureManager manager = Minecraft.getMinecraft().getTextureManager();
+            if (!WARMUP.request(manager, texture, true)) return null;
+            ClientTextureWarmup.PreparedTexture prepared = ClientTextureWarmup.preparedTexture(manager.getTexture(texture));
+            if (prepared == null) {
+                manager.bindTexture(texture);
+                info = readBoundTextureInfo();
+            } else {
+                info = instance.new TextureParam();
+                info.width = prepared.width;
+                info.height = prepared.height;
+            }
+            DIMENSIONS.put(texture, info);
+        }
         return info;
     }
 
-    private TextureParam newParam() {
-        return new TextureParam();
+    private static TextureParam readBoundTextureInfo() {
+        TextureParam info = instance.new TextureParam();
+        info.width = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+        info.height = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        return info;
+    }
+
+    public static boolean preload(TextureManager manager, ResourceLocation texture) {
+        return WARMUP.request(manager, texture, false);
+    }
+
+    public static boolean textureReady(TextureManager manager, ResourceLocation texture) {
+        return WARMUP.request(manager, texture, true);
+    }
+
+    public static void uploadReady(Minecraft mc) {
+        WARMUP.uploadReady(mc);
+    }
+
+    public static void clearTextureInfo() {
+        DIMENSIONS.clear();
+        WARMUP.reset();
     }
 
     public class TextureParam {

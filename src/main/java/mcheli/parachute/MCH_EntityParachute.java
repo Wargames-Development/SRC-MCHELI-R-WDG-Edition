@@ -388,6 +388,13 @@ public class MCH_EntityParachute extends W_Entity {
         return this.getType() != 2 || super.motionY < -0.1D;
     }
 
+    public static float cargoCanopyOffset(Entity vehicle) {
+        if (!(vehicle.ridingEntity instanceof MCH_EntityParachute)) return Float.NaN;
+        MCH_EntityParachute parachute = (MCH_EntityParachute) vehicle.ridingEntity;
+        if (parachute.isDead || parachute.getType() != 3 || parachute.riddenByEntity != vehicle) return Float.NaN;
+        return (float) (-parachute.getMountedYOffset() - vehicle.getYOffset());
+    }
+
     public void updateRiderPosition() {
         if (super.riddenByEntity != null) {
             double x = -Math.sin((double) super.rotationYaw * 3.141592653589793D / 180.0D) * 0.1D;

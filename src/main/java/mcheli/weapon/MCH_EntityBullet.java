@@ -1,5 +1,8 @@
 package mcheli.weapon;
 
+import cpw.mods.fml.common.registry.IEntityAdditionalSpawnData;
+import io.netty.buffer.ByteBuf;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.MCH_Config;
 import mcheli.MCH_Lib;
 import mcheli.wrapper.W_MovingObjectPosition;
@@ -13,7 +16,44 @@ import net.minecraft.world.World;
 
 import java.util.List;
 
-public class MCH_EntityBullet extends MCH_EntityBaseBullet {
+public class MCH_EntityBullet extends MCH_EntityBaseBullet implements IEntityAdditionalSpawnData {
+
+    // Optional visual origin for the first rendered tick. Older spawns have no tail.
+    int visualPlaneId;
+    Vec3 visualOrigin;
+
+    @Override
+    public void setParameterFromWeapon(MCH_WeaponBase weapon, Entity aircraft, Entity user) {
+        super.setParameterFromWeapon(weapon, aircraft, user);
+        if (aircraft instanceof MCP_EntityPlane && !weapon.onTurret) {
+            MCP_EntityPlane plane = (MCP_EntityPlane) aircraft;
+            if (!plane.isUAV() && !plane.isTargetDrone() && plane.getDirectRiddenByEntity() == user) {
+                visualPlaneId = plane.getEntityId();
+                visualOrigin = weapon.muzzleFlashPosition != null ? weapon.muzzleFlashPosition : weapon.position;
+            }
+        }
+    }
+
+    @Override
+    public void writeSpawnData(ByteBuf data) {
+        if (visualOrigin == null || getCountOnUpdate() > 1) return;
+        data.writeInt(visualPlaneId);
+        data.writeFloat((float) visualOrigin.xCoord);
+        data.writeFloat((float) visualOrigin.yCoord);
+        data.writeFloat((float) visualOrigin.zCoord);
+    }
+
+    @Override
+    public void readSpawnData(ByteBuf data) {
+        if (data.readableBytes() < 16) return;
+        visualPlaneId = data.readInt();
+        float x = data.readFloat();
+        float y = data.readFloat();
+        float z = data.readFloat();
+        if (Float.isFinite(x) && Float.isFinite(y) && Float.isFinite(z)) {
+            visualOrigin = Vec3.createVectorHelper(x, y, z);
+        }
+    }
 
     public MCH_EntityBullet(World par1World) {
         super(par1World);
@@ -24,7 +64,18 @@ public class MCH_EntityBullet extends MCH_EntityBaseBullet {
     }
 
     public void onUpdate() {
-        super.onUpdate();
+        if (this.getCountOnUpdate() == 0 && this.getInfo() == null) this.setInfoByName(this.getName());
+        int rounds = this.getInfo() == null ? 1 : this.getInfo().roundsPerShot;
+        if (this.getCountOnUpdate() != 0 || rounds <= 1) {
+            super.onUpdate();
+            return;
+        }
+        // Both sides know the entity ID and definition. Phase the first collision-checked
+        // movement within this tick, rather than teleporting rounds ahead through cover.
+        double factor = this.accelerationFactor;
+        this.accelerationFactor *= (Math.floorMod(this.getEntityId(), rounds) + 1) / (double) rounds;
+        try { super.onUpdate(); }
+        finally { this.accelerationFactor = factor; }
     }
 
     @Override
@@ -77,8 +128,7 @@ public class MCH_EntityBullet extends MCH_EntityBaseBullet {
             for (Object o : entities) {
                 Entity entity = (Entity) o;
                 if (this.canBeCollidedEntity(entity) && shootingAircraft != o) {
-                    float f = 0.3F;
-                    MovingObjectPosition movingObjectPosition = entity.boundingBox.expand(f, f, f).calculateIntercept(src, dir);
+                    MovingObjectPosition movingObjectPosition = this.getProjectileCollision(entity, src, dir);
                     if (movingObjectPosition != null) {
                         double d1 = src.distanceTo(movingObjectPosition.hitVec);
                         if (d1 < d2 || d2 == 0.0D) {

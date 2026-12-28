@@ -8,7 +8,14 @@ import net.minecraft.util.DamageSource;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
+
 public class MCH_WeaponBomb extends MCH_WeaponBase {
+
+    public static final String SELECT_GPS_TARGET_MESSAGE = "Pin a GPS waypoint with the fire-control lock key before dropping a GPS bomb.";
+
+    public static boolean requiresSelectedGpsTarget(MCH_WeaponInfo info) {
+        return info != null && info.isGPSMissile && "bomb".equalsIgnoreCase(info.type);
+    }
 
     public MCH_WeaponBomb(World w, Vec3 v, float yaw, float pitch, String nm, MCH_WeaponInfo wi) {
         super(w, v, yaw, pitch, nm, wi);
@@ -19,6 +26,12 @@ public class MCH_WeaponBomb extends MCH_WeaponBase {
     }
 
     public boolean shot(MCH_WeaponParam prm) {
+        boolean gpsBomb = this.getInfo() != null && this.getInfo().isGPSMissile;
+        MCH_GPSPosition gpsPosition = prm.gpsTarget;
+        if (gpsBomb && !MCH_GPSPosition.isUsableTarget(gpsPosition)) {
+            return false;
+        }
+
         //自毁
         if (this.getInfo() != null && this.getInfo().destruct) {
             if (prm.entity instanceof MCH_EntityAircraft) {
@@ -35,7 +48,7 @@ public class MCH_WeaponBomb extends MCH_WeaponBase {
                             .isPlaySound(true)
                             .isSmoking(true)
                             .isFlaming(this.getInfo().flaming)
-                            .isDestroyBlock(true)
+                            .isDestroyBlock(!this.getInfo().disableDestroyBlock)
                             .countSetFireEntity(0)
                             .isInWater(false)
                             .damageVsPlayer(getInfo().explosionDamageVsPlayer)
@@ -63,7 +76,7 @@ public class MCH_WeaponBomb extends MCH_WeaponBase {
                             .isPlaySound(true)
                             .isSmoking(true)
                             .isFlaming(this.getInfo().flaming)
-                            .isDestroyBlock(true)
+                            .isDestroyBlock(!this.getInfo().disableDestroyBlock)
                             .countSetFireEntity(0)
                             .isInWater(false)
                             .damageVsPlayer(getInfo().explosionDamageVsPlayer)
@@ -82,17 +95,26 @@ public class MCH_WeaponBomb extends MCH_WeaponBase {
                     }
                 }
             }
-        } else if (!super.worldObj.isRemote) {
-            this.playSound(prm.entity);
+        } else {
+            if (super.worldObj.isRemote) {
+                return true;
+            }
             MCH_EntityBomb e = new MCH_EntityBomb(super.worldObj, prm.posX, prm.posY, prm.posZ, prm.entity.motionX, prm.entity.motionY, prm.entity.motionZ, prm.entity.rotationYaw, 0.0F, (double) super.acceleration);
             e.setInfoByName(super.name);
             e.setParameterFromWeapon(this, prm.entity, prm.user);
+            if (gpsBomb) {
+                e.setGpsTarget(gpsPosition.x, gpsPosition.y, gpsPosition.z);
+            }
             e.motionX = prm.entity.motionX;
             e.motionY = prm.entity.motionY;
             e.motionZ = prm.entity.motionZ;
-            super.worldObj.spawnEntityInWorld(e);
+            if (!super.worldObj.spawnEntityInWorld(e)) {
+                return false;
+            }
+            this.playSound(prm.entity);
         }
 
         return true;
     }
+
 }

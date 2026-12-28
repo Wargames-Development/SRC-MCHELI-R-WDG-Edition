@@ -5,19 +5,14 @@ import mcheli.MCH_Config;
 import mcheli.MCH_Key;
 import mcheli.MCH_Lib;
 import mcheli.wrapper.W_Network;
-import mcheli.wrapper.W_Reflection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.entity.player.EntityPlayer;
 
 public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
 
-    public MCH_Key KeySwitchNextSeat;
-    public MCH_Key KeySwitchPrevSeat;
-    public MCH_Key KeyParachuting;
-    public MCH_Key KeyHeliEject;
+    public MCH_Key KeyBailOut;
     public MCH_Key KeyFreeLook;
-    public MCH_Key KeyUnmountForce;
     public MCH_Key[] Keys;
     protected boolean isRiding = false;
     protected boolean isBeforeRiding = false;
@@ -29,13 +24,9 @@ public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
     }
 
     public void updateKeybind(MCH_Config config) {
-        this.KeySwitchNextSeat = new MCH_Key(MCH_Config.KeyExtra.prmInt);
-        this.KeySwitchPrevSeat = new MCH_Key(MCH_Config.KeyGUI.prmInt);
-        this.KeyParachuting = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
-        this.KeyHeliEject = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
-        this.KeyUnmountForce = new MCH_Key(42);
+        this.KeyBailOut = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
         this.KeyFreeLook = new MCH_Key(MCH_Config.KeyFreeLook.prmInt);
-        this.Keys = new MCH_Key[]{this.KeySwitchNextSeat, this.KeySwitchPrevSeat, this.KeyParachuting, this.KeyUnmountForce, this.KeyFreeLook};
+        this.Keys = new MCH_Key[]{this.KeyBailOut, this.KeyFreeLook};
     }
 
     protected void onTick(boolean inGUI) {
@@ -60,14 +51,8 @@ public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
             this.isRiding = false;
         }
 
-        if (this.isBeforeRiding != this.isRiding) {
-            if (this.isRiding) {
-                W_Reflection.setThirdPersonDistance(ac.thirdPersonDist);
-            } else {
-                if (entityClientPlayerMP == null || !(entityClientPlayerMP.ridingEntity instanceof MCH_EntityAircraft))
-                    W_Reflection.restoreDefaultThirdPersonDistance();
-                MCH_Lib.setRenderViewEntity(entityClientPlayerMP);
-            }
+        if (this.isBeforeRiding && !this.isRiding) {
+            MCH_Lib.setRenderViewEntity(entityClientPlayerMP);
         }
     }
 
@@ -77,11 +62,13 @@ public class MCH_ClientSeatTickHandler extends MCH_ClientTickHandlerBase {
     private void playerControl(EntityPlayer player, MCH_EntitySeat seat, MCH_EntityAircraft ac) {
         MCH_PacketSeatPlayerControl pc = new MCH_PacketSeatPlayerControl();
         boolean send = false;
-        if (this.KeyFreeLook.isKeyDown() && ac.canSwitchGunnerFreeLook(player)) {
+        if (this.KeyFreeLook.isKeyDown() && ac.canSwitchGunnerFreeLook(player)
+                && (this.KeyFreeLook.key != MCH_Config.KeyAlternateAirburst.prmInt || ac.getManualAirburstWeapon(player) == null)
+                && MCH_Config.KeyFreeLook.prmInt != MCH_Config.KeyMarkGunnerGPS.prmInt) {
             ac.switchGunnerFreeLookMode();
         }
 
-        if (this.KeyParachuting.isKeyDown() || this.KeyHeliEject.isKeyDown()) {
+        if (this.KeyBailOut.isKeyDown()) {
             if (ac.canParachuting(player)) {
                 pc.parachuting = true;
                 send = true;

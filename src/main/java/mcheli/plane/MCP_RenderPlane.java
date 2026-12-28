@@ -6,14 +6,19 @@ import mcheli.MCH_ModelManager;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_RenderAircraft;
+import mcheli.lod.MCH_ExternalVehicleRenderer;
+import mcheli.render.MCH_RenderFarVehicle;
 import mcheli.wrapper.W_Render;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -111,12 +116,16 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
     public void renderWing(MCP_EntityPlane plane, MCP_PlaneInfo planeInfo, float tickTime) {
         float rot = plane.getWingRotation();
         float prevRot = plane.getPrevWingRotation();
+        renderWings(planeInfo, prevRot + (rot - prevRot) * tickTime);
+    }
+
+    public static void renderWings(MCP_PlaneInfo planeInfo, float rotation) {
 
         for (Iterator i$ = planeInfo.wingList.iterator(); i$.hasNext(); GL11.glPopMatrix()) {
             MCP_PlaneInfo.Wing w = (MCP_PlaneInfo.Wing) i$.next();
             GL11.glPushMatrix();
             GL11.glTranslated(w.pos.xCoord, w.pos.yCoord, w.pos.zCoord);
-            GL11.glRotatef((prevRot + (rot - prevRot) * tickTime) * w.maxRotFactor, (float) w.rot.xCoord, (float) w.rot.yCoord, (float) w.rot.zCoord);
+            GL11.glRotatef(rotation * w.maxRotFactor, (float) w.rot.xCoord, (float) w.rot.yCoord, (float) w.rot.zCoord);
             GL11.glTranslated(-w.pos.xCoord, -w.pos.yCoord, -w.pos.zCoord);
             renderPart(w.model, planeInfo.model, w.modelName);
             if (w.pylonList != null) {
@@ -125,7 +134,7 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
                     MCP_PlaneInfo.Pylon p = (MCP_PlaneInfo.Pylon) o;
                     GL11.glPushMatrix();
                     GL11.glTranslated(p.pos.xCoord, p.pos.yCoord, p.pos.zCoord);
-                    GL11.glRotatef((prevRot + (rot - prevRot) * tickTime) * p.maxRotFactor, (float) p.rot.xCoord, (float) p.rot.yCoord, (float) p.rot.zCoord);
+                    GL11.glRotatef(rotation * p.maxRotFactor, (float) p.rot.xCoord, (float) p.rot.yCoord, (float) p.rot.zCoord);
                     GL11.glTranslated(-p.pos.xCoord, -p.pos.yCoord, -p.pos.zCoord);
                     renderPart(p.model, planeInfo.model, p.modelName);
                     GL11.glPopMatrix();
@@ -176,6 +185,7 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
         pitchFactor = clamp(pitchFactor, -1.0F, 1.0F);
 
         float scaleZ = throttle;
+        boolean capture = MCH_ExternalVehicleRenderer.isVisual(plane) || MCH_RenderFarVehicle.isCapturingModel();
 
         for (int i = 0; i < n; i++) {
             MCP_PlaneInfo.ExhaustFlame ef = planeInfo.exhaustFlames.get(i);
@@ -195,35 +205,109 @@ public class MCP_RenderPlane extends MCH_RenderAircraft {
             st.frame[i] = frame;
             st.tick[i] = t;
 
-            this.bindTexture(TEX_EXHAUST_DIR + ef.texturePrefix + frame + ".png");
-
-            GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            RenderHelper.disableStandardItemLighting();
-            OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
-
-            // 计算旋转角度
-            float yawDeg = clamp(yawFactor * ef.degreeYaw, -ef.degreeYaw, ef.degreeYaw);
-
+            GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT
+                    | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_LIGHTING_BIT);
             GL11.glPushMatrix();
+            try {
+                GL11.glDisable(GL11.GL_LIGHTING);
+                GL11.glDisable(GL11.GL_CULL_FACE);
+                GL11.glEnable(GL11.GL_DEPTH_TEST);
+                GL11.glDepthMask(true);
+                GL11.glEnable(GL11.GL_ALPHA_TEST);
+                GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+                GL11.glDisable(GL11.GL_BLEND);
+                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+                RenderHelper.disableStandardItemLighting();
+                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
 
-            // 将火焰平移到飞机上的相对位置
-            GL11.glTranslated(ef.pos.xCoord, ef.pos.yCoord, ef.pos.zCoord);
+                float yawDeg = clamp(yawFactor * ef.degreeYaw, -ef.degreeYaw, ef.degreeYaw);
+                GL11.glTranslated(ef.pos.xCoord, ef.pos.yCoord, ef.pos.zCoord);
+                GL11.glRotated(-yawDeg, ef.rot.xCoord, ef.rot.yCoord, ef.rot.zCoord);
+                GL11.glScalef(1.0F, 1.0F, scaleZ);
 
-            GL11.glRotated(-yawDeg, ef.rot.xCoord, ef.rot.yCoord, ef.rot.zCoord);
-
-            GL11.glScalef(1.0F, 1.0F, scaleZ);
-
-            // 渲染火焰模型
-            String flameModelName = (ef.modelName != null && !ef.modelName.isEmpty()) ? ef.modelName : "Exhaustflame";
-            MCH_ModelManager.render("exhaustflames", flameModelName);
-
-            GL11.glPopMatrix();
-            GL11.glPopAttrib();
+                String model = ef.modelName != null && !ef.modelName.isEmpty() ? ef.modelName : "Exhaustflame";
+                renderExhaustBacking(model, ef.texturePrefix);
+                this.bindTexture(TEX_EXHAUST_DIR + ef.texturePrefix + frame + ".png");
+                drawExhaustModel(model, capture);
+            } finally {
+                GL11.glPopMatrix();
+                GL11.glPopAttrib();
+            }
         }
+    }
+
+    private static void drawExhaustModel(String model, boolean capture) {
+        if ("radar".equalsIgnoreCase(model)) {
+            MCH_ModelManager.render("exhaustflames", model);
+            return;
+        }
+
+        // Blend all layers of the plume while preserving opaque airframe coverage.
+        GL11.glDepthMask(false);
+        GL11.glAlphaFunc(GL11.GL_GREATER, 0.0F);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL14.glBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        MCH_ModelManager.render("exhaustflames", model);
+
+        if (capture) {
+            // Both capture compositors discard pixels without depth. Record the nearest
+            // nontransparent surface after blending so the plume cannot occlude itself.
+            GL11.glColorMask(false, false, false, false);
+            GL11.glDepthMask(true);
+            MCH_ModelManager.render("exhaustflames", model);
+        }
+    }
+
+    private static ResourceLocation opaqueWhite;
+
+    private static void renderExhaustBacking(String model, String texture) {
+        // Match the eight vertices at the engine end of each stock MQO (units / 100).
+        // The same animation system also draws cockpit screens. Leave other models alone.
+        double rx, ry, z;
+        if ("Exhaustflame".equalsIgnoreCase(model)) {
+            rx = ry = 0.3175;
+            z = 0.0364;
+        } else if ("BIG_Exhaustflame".equalsIgnoreCase(model)) {
+            rx = ry = 0.381;
+            z = -0.00738;
+        } else if ("F119".equalsIgnoreCase(model)) {
+            rx = 0.4337;
+            ry = 0.2337;
+            z = -0.00738;
+        } else if ("F16".equalsIgnoreCase(model)) {
+            rx = ry = 0.4381;
+            z = 0.66395;
+        } else {
+            return;
+        }
+
+        // Use a real opaque texel so shader packs cannot sample the flame's alpha.
+        if (opaqueWhite == null) {
+            DynamicTexture white = new DynamicTexture(1, 1);
+            white.getTextureData()[0] = 0xFFFFFFFF;
+            white.updateDynamicTexture();
+            opaqueWhite = Minecraft.getMinecraft().getTextureManager().getDynamicTextureLocation("mcheli_exhaust_core", white);
+        }
+        Minecraft.getMinecraft().getTextureManager().bindTexture(opaqueWhite);
+        boolean blue = texture.toLowerCase(java.util.Locale.ROOT).contains("blue");
+        GL11.glShadeModel(GL11.GL_SMOOTH);
+        Tessellator tess = Tessellator.instance;
+        tess.startDrawing(GL11.GL_TRIANGLES);
+        tess.setNormal(0.0F, 0.0F, -1.0F);
+        double x = rx, y = 0.0;
+        for (int i = 1; i <= 8; i++) {
+            tess.setColorOpaque_I(blue ? 0xE8F8FF : 0xFFF2C2);
+            tess.addVertexWithUV(0, 0, z, 0.5, 0.5);
+            tess.setColorOpaque_I(blue ? 0x4876C0 : 0xC45628);
+            tess.addVertexWithUV(x, y, z, 0.5, 0.5);
+            double angle = -i * Math.PI / 4.0;
+            x = rx * Math.cos(angle);
+            y = ry * Math.sin(angle);
+            tess.addVertexWithUV(x, y, z, 0.5, 0.5);
+        }
+        tess.draw();
     }
 
     private static float lerp(float prev, float now, float t) {

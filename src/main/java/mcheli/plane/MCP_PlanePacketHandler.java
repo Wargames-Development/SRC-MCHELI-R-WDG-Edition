@@ -1,6 +1,8 @@
 package mcheli.plane;
 
 import com.google.common.io.ByteArrayDataInput;
+import mcheli.MCH_FreeLookDebug;
+import mcheli.MCH_ServerSettings;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.uav.MCH_EntityUavStation;
 import net.minecraft.entity.player.EntityPlayer;
@@ -65,7 +67,7 @@ public class MCP_PlanePacketHandler {
                         plane.switchCameraMode(player, pc.switchCameraMode - 1);
                     }
 
-                    if (pc.switchWeapon >= 0) {
+                    if (plane.canSelectWeapon(player, pc.switchWeapon)) {
                         plane.switchWeapon(player, pc.switchWeapon);
                     }
 
@@ -76,12 +78,13 @@ public class MCP_PlanePacketHandler {
                         plane.moveRight = pc.moveRight;
                     }
 
-                    if (pc.useFlareType > 0) {
-                        plane.useFlare(pc.useFlareType);
-                    }
-
-                    if (pc.useChaff) {
-                        plane.useChaff();
+                    if (plane.canOperateCountermeasures(player)) {
+                        if (pc.useFlareType > 0) {
+                            plane.useFlare(pc.useFlareType);
+                        }
+                        if (pc.useChaff) {
+                            plane.useChaff();
+                        }
                     }
 
                     if (pc.useMaintenance) {
@@ -109,6 +112,10 @@ public class MCP_PlanePacketHandler {
                     }
 
                     if (pc.switchFreeLook > 0) {
+                        if (MCH_ServerSettings.enableDebugFreeLook) {
+                            MCH_FreeLookDebug.trace(plane.worldObj, player, "[Packet][Plane] player=%s acId=%d switchFreeLook=%d",
+                                player.getCommandSenderName(), plane.getEntityId(), pc.switchFreeLook);
+                        }
                         plane.switchFreeLookMode(pc.switchFreeLook == 1);
                     }
 

@@ -13,8 +13,6 @@ import net.minecraft.item.ItemStack;
 public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
 
     public MCH_Key KeyUseItem;
-    public MCH_Key KeyZoomIn;
-    public MCH_Key KeyZoomOut;
     public MCH_Key KeySwitchMode;
     public MCH_Key[] Keys;
 
@@ -25,11 +23,16 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
     }
 
     public void updateKeybind(MCH_Config config) {
-        this.KeyUseItem = new MCH_Key(MCH_Config.KeyAttack.prmInt);
-        this.KeyZoomIn = new MCH_Key(MCH_Config.KeyZoom.prmInt);
-        this.KeyZoomOut = new MCH_Key(MCH_Config.KeySwWeaponMode.prmInt);
-        this.KeySwitchMode = new MCH_Key(MCH_Config.KeyFlare.prmInt);
-        this.Keys = new MCH_Key[]{this.KeyUseItem, this.KeyZoomIn, this.KeyZoomOut, this.KeySwitchMode};
+        this.KeyUseItem = new MCH_Key(MCH_Config.KeyAttack.assignedKey());
+        // The handheld profile deactivates vehicle flares, but the scope shares their assigned key.
+        this.KeySwitchMode = new MCH_Key(MCH_Config.KeyFlare.assignedKey());
+        this.Keys = new MCH_Key[]{this.KeyUseItem, this.KeySwitchMode};
+    }
+
+    public static void scrollZoom(int steps) {
+        if (!MCH_ItemRangeFinder.continueUsingItem) MCH_ItemRangeFinder.onStartUseItem();
+        MCH_ItemRangeFinder.zoom = MCH_ItemRangeFinder.scrollMagnification(MCH_ItemRangeFinder.zoom, steps);
+        W_McClient.MOD_playSoundFX("zoom", 0.05F, steps > 0 ? 1.0F : 0.9F);
     }
 
     protected void onTick(boolean inGUI) {
@@ -50,53 +53,20 @@ public class MCH_ClientToolTickHandler extends MCH_ClientTickHandlerBase {
             --MCH_ItemRangeFinder.rangeFinderUseCooldown;
         }
 
-        ItemStack itemStack = null;
-        if (player != null) {
-            itemStack = super.mc.thePlayer.getCurrentEquippedItem();
-            if (itemStack != null && itemStack.getItem() instanceof MCH_ItemRangeFinder) {
-                boolean usingItem = player.getItemInUseDuration() > 8 && MCH_ItemRangeFinder.canUse(player);
-                if (!MCH_ItemRangeFinder.continueUsingItem && usingItem) {
-                    MCH_ItemRangeFinder.onStartUseItem();
-                }
-
-                if (usingItem) {
-                    if (this.KeyUseItem.isKeyDown()) {
-                        ((MCH_ItemRangeFinder) itemStack.getItem()).spotEntity(player, itemStack);
-                    }
-
-                    if (this.KeyZoomIn.isKeyPress() && MCH_ItemRangeFinder.zoom < 10.0F) {
-                        MCH_ItemRangeFinder.zoom += MCH_ItemRangeFinder.zoom / 10.0F;
-                        if (MCH_ItemRangeFinder.zoom > 10.0F) {
-                            MCH_ItemRangeFinder.zoom = 10.0F;
-                        }
-
-                        W_McClient.MOD_playSoundFX("zoom", 0.05F, 1.0F);
-                        W_Reflection.setCameraZoom(MCH_ItemRangeFinder.zoom);
-                    }
-
-                    if (this.KeyZoomOut.isKeyPress() && MCH_ItemRangeFinder.zoom > 1.2F) {
-                        MCH_ItemRangeFinder.zoom -= MCH_ItemRangeFinder.zoom / 10.0F;
-                        if (MCH_ItemRangeFinder.zoom < 1.2F) {
-                            MCH_ItemRangeFinder.zoom = 1.2F;
-                        }
-
-                        W_McClient.MOD_playSoundFX("zoom", 0.05F, 0.9F);
-                        W_Reflection.setCameraZoom(MCH_ItemRangeFinder.zoom);
-                    }
-
-                    if (this.KeySwitchMode.isKeyDown()) {
-                        W_McClient.MOD_playSoundFX("lockon", 1.0F, 0.9F);
-                        MCH_ItemRangeFinder.mode = (MCH_ItemRangeFinder.mode + 1) % 3;
-                        if (super.mc.isSingleplayer() && MCH_ItemRangeFinder.mode == 0) {
-                            MCH_ItemRangeFinder.mode = 1;
-                        }
-                    }
-                }
-            }
+        if (!MCH_ItemRangeFinder.isUsingScope(player)) {
+            if (MCH_ItemRangeFinder.continueUsingItem) MCH_ItemRangeFinder.onStopUseItem();
+            return;
         }
+        if (!MCH_ItemRangeFinder.continueUsingItem) MCH_ItemRangeFinder.onStartUseItem();
+        if (inGUI) return;
 
-        if (MCH_ItemRangeFinder.continueUsingItem && (itemStack == null || !(itemStack.getItem() instanceof MCH_ItemRangeFinder))) {
-            MCH_ItemRangeFinder.onStopUseItem();
+        if (this.KeyUseItem.isKeyDown() && MCH_ItemRangeFinder.rangeFinderUseCooldown == 0) {
+            ItemStack stack = player.getCurrentEquippedItem();
+            ((MCH_ItemRangeFinder) stack.getItem()).spotEntity(player, stack);
+        }
+        if (this.KeySwitchMode.isKeyDown()) {
+            W_McClient.MOD_playSoundFX("lockon", 1.0F, 0.9F);
+            MCH_ItemRangeFinder.mode = (MCH_ItemRangeFinder.mode + 1) % 3;
         }
 
     }

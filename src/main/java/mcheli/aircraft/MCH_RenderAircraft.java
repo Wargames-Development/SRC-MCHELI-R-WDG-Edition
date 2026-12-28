@@ -6,10 +6,21 @@ import mcheli.flare.MCH_EntityFlare;
 import mcheli.gui.MCH_Gui;
 import mcheli.lweapon.MCH_ClientLightWeaponTickHandler;
 import mcheli.multiplay.MCH_GuiTargetMarker;
+import mcheli.parachute.MCH_RenderParachute;
+import mcheli.render.MCH_RadarDisplayTextureManager;
+import mcheli.render.MCH_RenderFarVehicle;
+import mcheli.render.MCH_RWRDisplayTextureManager;
+import mcheli.render.MCH_TextureRenderUtil;
+import mcheli.render.MCH_WGMapOcclusion;
+import mcheli.tank.MCH_EntityTank;
+import mcheli.tank.MCH_WheeledControlMath;
 import mcheli.uav.MCH_EntityUavStation;
+import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.vector.Vector3f;
 import mcheli.weapon.MCH_EntityGuidanceSystem;
 import mcheli.weapon.MCH_IGuidanceSystem;
+import mcheli.weapon.MCH_WeaponAAMissile;
+import mcheli.weapon.MCH_WeaponBase;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.*;
@@ -17,6 +28,7 @@ import mcheli.wrapper.modelloader.W_ModelCustom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
@@ -24,19 +36,38 @@ import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.*;
 import net.minecraftforge.client.model.IModelCustom;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 public abstract class MCH_RenderAircraft extends W_Render {
 
     public static boolean renderingEntity = false;
     public static IModelCustom debugModel = null;
+    private static final Map<String, ResourceLocation> ADD_SIGN_TEXTURES = new HashMap<String, ResourceLocation>();
+    private static final float ADD_SIGN_BASE_SIZE = 0.7F;
 
     public static Random rand = new Random();
+
+    private static final ResourceLocation THERMAL_WHITE = new ResourceLocation(W_MOD.DOMAIN, "textures/test.png");
+
+    private static boolean shouldRenderAsThermalTarget(MCH_EntityAircraft ac) {
+        if (ac == null || MCH_Camera.currentCameraMode != MCH_Camera.MODE_THERMALVISION || mcheli.render.MCH_FMURThermal.isAvailable()) {
+            return false;
+        }
+        Entity viewer = MCH_Lib.getClientPlayer();
+        return viewer == null || MCH_EntityAircraft.getAircraft_RiddenOrControl(viewer) != ac;
+    }
 
     public static boolean shouldSkipRender(Entity entity) {
         if (entity instanceof MCH_IEntityCanRideAircraft) {
@@ -130,11 +161,11 @@ public abstract class MCH_RenderAircraft extends W_Render {
         if (model != null) {
             if (model instanceof W_ModelCustom) {
                 if (((W_ModelCustom) model).containsPart("$body")) {
-                    model.renderPart("$body");
-                } else {
+                    renderCachedPart(model, "$body");
+                } else if (!MCH_ModelDisplayListCache.renderAll(model)) {
                     model.renderAll();
                 }
-            } else {
+            } else if (!MCH_ModelDisplayListCache.renderAll(model)) {
                 model.renderAll();
             }
         }
@@ -143,11 +174,28 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     public static void renderPart(IModelCustom model, IModelCustom modelBody, String partName) {
         if (model != null) {
-            model.renderAll();
+            if (!MCH_ModelDisplayListCache.renderAll(model)) {
+                model.renderAll();
+            }
         } else if (modelBody instanceof W_ModelCustom && ((W_ModelCustom) modelBody).containsPart("$" + partName)) {
-            modelBody.renderPart("$" + partName);
+            renderCachedPart(modelBody, "$" + partName);
         }
 
+    }
+
+    private static void renderCachedPart(IModelCustom model, String partName) {
+        if (!MCH_ModelDisplayListCache.renderPart(model, partName)) {
+            model.renderPart(partName);
+        }
+    }
+
+    public static void clearModelDisplayListCache() {
+        MCH_ModelDisplayListCache.clear();
+    }
+
+    public static void beginRenderFrame() {
+        MCH_RenderFarVehicle.clearNativeShaderDraws();
+        MCH_ModelDisplayListCache.beginFrame();
     }
 
     public static void renderLightHatch(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
@@ -222,9 +270,42 @@ public abstract class MCH_RenderAircraft extends W_Render {
         }
     }
 
+    public static void renderTurretRotPart(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
+        if (ac.haveTurretRotPart()) {
+            for (int i = 0; i < ac.turretRotPartRotation.length; ++i) {
+                float rot = ac.turretRotPartRotation[i];
+                float prevRot = ac.prevTurretRotPartRotation[i];
+                if (prevRot > rot) {
+                    rot += 360.0F;
+                }
+                rot = MCH_Lib.smooth(rot, prevRot, tickTime);
+                MCH_AircraftInfo.TurretRotPart trp = (MCH_AircraftInfo.TurretRotPart) info.partTurretRotPart.get(i);
+                GL11.glPushMatrix();
+                GL11.glTranslated(info.turretPosition.xCoord, info.turretPosition.yCoord, info.turretPosition.zCoord);
+                float turretYaw = getTurretRenderYaw(ac, tickTime);
+                GL11.glRotatef(turretYaw, 0.0F, -1.0F, 0.0F);
+                GL11.glTranslated(-info.turretPosition.xCoord, -info.turretPosition.yCoord, -info.turretPosition.zCoord);
+                GL11.glTranslated(trp.pos.xCoord, trp.pos.yCoord, trp.pos.zCoord);
+                GL11.glRotatef(rot, (float) trp.rot.xCoord, (float) trp.rot.yCoord, (float) trp.rot.zCoord);
+                GL11.glTranslated(-trp.pos.xCoord, -trp.pos.yCoord, -trp.pos.zCoord);
+                renderPart(trp.model, info.model, trp.modelName);
+                GL11.glPopMatrix();
+            }
+        }
+    }
+
+    protected static boolean shouldHideFirstPersonParts(MCH_EntityAircraft aircraft) {
+        if (!W_Lib.isFirstPerson()) return false;
+
+        // F5 selects first person before the chase camera has finished returning to the cockpit.
+        Entity view = Minecraft.getMinecraft().renderViewEntity;
+        return !(view instanceof MCH_3rdCamera) || ((MCH_3rdCamera) view).entity != aircraft;
+    }
+
     public static void renderWeapon(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
         MCH_WeaponSet beforeWs = null;
         Entity e = ac.getRiddenByEntity();
+        boolean hideFirstPersonParts = shouldHideFirstPersonParts(ac);
         int weaponIndex = 0;
         for (Object o : info.partWeapon) {
             MCH_AircraftInfo.PartWeapon w = (MCH_AircraftInfo.PartWeapon) o;
@@ -239,7 +320,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
             float prevPitch = 0.0F;
             boolean rev_sign;
             int len$;
-            if (w.hideGM && W_Lib.isFirstPerson()) {
+            if (w.hideGM && hideFirstPersonParts) {
                 if (ws != null) {
                     rev_sign = false;
                     String[] i$1 = w.name;
@@ -265,7 +346,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
             float var22;
             if (w.turret) {
                 GL11.glTranslated(info.turretPosition.xCoord, info.turretPosition.yCoord, info.turretPosition.zCoord);
-                var22 = MCH_Lib.smooth(ac.getLastRiderYaw() - ac.getRotYaw(), ac.prevLastRiderYaw - ac.prevRotationYaw, tickTime);
+                var22 = getTurretRenderYaw(ac, tickTime);
                 GL11.glRotatef(var22, 0.0F, -1.0F, 0.0F);
                 GL11.glTranslated(-info.turretPosition.xCoord, -info.turretPosition.yCoord, -info.turretPosition.zCoord);
             }
@@ -273,8 +354,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
             GL11.glTranslated(w.pos.xCoord, w.pos.yCoord, w.pos.zCoord);
             if (w.yaw) {
                 if (ws != null) {
-                    rotYaw = ws.rotationYaw - ws.defaultRotationYaw;
-                    prevYaw = ws.prevRotationYaw - ws.defaultRotationYaw;
+                    rotYaw = prevYaw = ws.getInterpolatedYaw(ac, tickTime) - ws.defaultRotationYaw;
                 } else if (e != null) {
                     rotYaw = e.rotationYaw - ac.getRotYaw();
                     prevYaw = e.prevRotationYaw - ac.prevRotationYaw;
@@ -293,7 +373,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
             }
 
             if (w.turret) {
-                var22 = MCH_Lib.smooth(ac.getLastRiderYaw() - ac.getRotYaw(), ac.prevLastRiderYaw - ac.prevRotationYaw, tickTime);
+                var22 = getTurretRenderYaw(ac, tickTime);
                 if (ws != null) {
                     var22 -= ws.rotationTurretYaw;
                 }
@@ -356,7 +436,12 @@ public abstract class MCH_RenderAircraft extends W_Render {
             }
 
             GL11.glTranslated(-w.pos.xCoord, -w.pos.yCoord, -w.pos.zCoord);
-            if (!w.isMissile || !ac.isWeaponNotCooldown(ws, weaponIndex)) {
+            boolean hideByCooldown = w.isMissile && ac.isWeaponNotCooldown(ws, weaponIndex);
+            boolean hideByAmmo = false;
+            if (w.isMissile && ws != null) {
+                hideByAmmo = weaponIndex >= ws.getAmmoNum();
+            }
+            if (!hideByCooldown && !hideByAmmo) {
                 renderPart(w.model, info.model, w.modelName);
                 for (Object object : w.child) {
                     MCH_AircraftInfo.PartWeaponChild var28 = (MCH_AircraftInfo.PartWeaponChild) object;
@@ -372,6 +457,26 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     }
 
+    public static void renderERA(MCH_EntityAircraft ac, MCH_AircraftInfo info) {
+        if (!(info.model instanceof W_ModelCustom)) {
+            return;
+        }
+        W_ModelCustom bodyModel = (W_ModelCustom) info.model;
+        int eraIndex = 0;
+        for (MCH_BoundingBox bb : ac.extraBoundingBox) {
+            if (!bb.isERA) {
+                continue;
+            }
+            if (bb.eraActive) {
+                String partName = "$ERA" + eraIndex;
+                if (bodyModel.containsPart(partName)) {
+                    bodyModel.renderPart(partName);
+                }
+            }
+            eraIndex++;
+        }
+    }
+
     public static void renderWeaponChild(MCH_EntityAircraft ac, MCH_AircraftInfo info, MCH_AircraftInfo.PartWeaponChild w, MCH_WeaponSet ws, Entity e, float tickTime) {
         float rotYaw = 0.0F;
         float prevYaw = 0.0F;
@@ -380,8 +485,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
         GL11.glTranslated(w.pos.xCoord, w.pos.yCoord, w.pos.zCoord);
         if (w.yaw) {
             if (ws != null) {
-                rotYaw = ws.rotationYaw - ws.defaultRotationYaw;
-                prevYaw = ws.prevRotationYaw - ws.defaultRotationYaw;
+                rotYaw = prevYaw = ws.getInterpolatedYaw(ac, tickTime) - ws.defaultRotationYaw;
             } else if (e != null) {
                 rotYaw = e.rotationYaw - ac.getRotYaw();
                 prevYaw = e.prevRotationYaw - ac.prevRotationYaw;
@@ -471,13 +575,14 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     public static void renderCrawlerTrack(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
         if (!info.partCrawlerTrack.isEmpty()) {
-            int prevWidth = GL11.glGetInteger(2833);
+            boolean testMode = MCH_Config.TestMode.prmBool;
+            int prevWidth = testMode ? GL11.glGetInteger(2833) : 0;
             Tessellator tessellator = Tessellator.instance;
             for (Object o : info.partCrawlerTrack) {
                 MCH_AircraftInfo.CrawlerTrack c = (MCH_AircraftInfo.CrawlerTrack) o;
-                GL11.glPointSize(c.len * 20.0F);
                 int L;
-                if (MCH_Config.TestMode.prmBool) {
+                if (testMode) {
+                    GL11.glPointSize(c.len * 20.0F);
                     GL11.glDisable(3553);
                     GL11.glDisable(3042);
                     tessellator.startDrawing(0);
@@ -531,7 +636,9 @@ public abstract class MCH_RenderAircraft extends W_Render {
             }
 
             GL11.glEnable(3042);
-            GL11.glPointSize((float) prevWidth);
+            if (testMode) {
+                GL11.glPointSize((float) prevWidth);
+            }
         }
     }
 
@@ -561,18 +668,20 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     public static void renderThrottle(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
         if (info.havePartThrottle()) {
-            float throttle = MCH_Lib.smooth((float) ac.getCurrentThrottle(), (float) ac.getPrevCurrentThrottle(), tickTime);
-            for (Object o : info.partThrottle) {
-                MCH_AircraftInfo.Throttle h = (MCH_AircraftInfo.Throttle) o;
-                GL11.glPushMatrix();
-                GL11.glTranslated(h.pos.xCoord, h.pos.yCoord, h.pos.zCoord);
-                GL11.glRotatef(throttle * h.rot2, (float) h.rot.xCoord, (float) h.rot.yCoord, (float) h.rot.zCoord);
-                GL11.glTranslated(-h.pos.xCoord, -h.pos.yCoord, -h.pos.zCoord);
-                GL11.glTranslated(h.slide.xCoord * (double) throttle, h.slide.yCoord * (double) throttle, h.slide.zCoord * (double) throttle);
-                renderPart(h.model, info.model, h.modelName);
-                GL11.glPopMatrix();
-            }
+            renderThrottle(info, MCH_Lib.smooth((float) ac.getCurrentThrottle(), (float) ac.getPrevCurrentThrottle(), tickTime));
+        }
+    }
 
+    public static void renderThrottle(MCH_AircraftInfo info, float throttle) {
+        for (Object o : info.partThrottle) {
+            MCH_AircraftInfo.Throttle h = (MCH_AircraftInfo.Throttle) o;
+            GL11.glPushMatrix();
+            GL11.glTranslated(h.pos.xCoord, h.pos.yCoord, h.pos.zCoord);
+            GL11.glRotatef(throttle * h.rot2, (float) h.rot.xCoord, (float) h.rot.yCoord, (float) h.rot.zCoord);
+            GL11.glTranslated(-h.pos.xCoord, -h.pos.yCoord, -h.pos.zCoord);
+            GL11.glTranslated(h.slide.xCoord * (double) throttle, h.slide.yCoord * (double) throttle, h.slide.zCoord * (double) throttle);
+            renderPart(h.model, info.model, h.modelName);
+            GL11.glPopMatrix();
         }
     }
 
@@ -596,6 +705,40 @@ public abstract class MCH_RenderAircraft extends W_Render {
             GL11.glPopMatrix();
         }
 
+    }
+
+    public static float getTurretRenderYaw(MCH_EntityAircraft ac, float tickTime) {
+        if (ac instanceof MCH_EntityTank) {
+            float aim = W_Lib.isClientPlayer(ac.getRiddenByEntity()) && !ac.hasGroundTurret() ? ac.getLastRiderYaw()
+                    : MCH_Lib.smoothRot(ac.getLastRiderYaw(), ac.prevLastRiderYaw, tickTime);
+            return MCH_WheeledControlMath.relativeRenderYaw(0.0F, aim, ac.calcRotYaw(tickTime));
+        }
+        return MCH_Lib.smooth(ac.getLastRiderYaw() - ac.getRotYaw(), ac.prevLastRiderYaw - ac.prevRotationYaw, tickTime);
+    }
+
+    public static void renderTurretWeaponBay(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
+        for (int i = 0; i < info.partTurretWeaponBay.size(); ++i) {
+            MCH_AircraftInfo.WeaponBay w = (MCH_AircraftInfo.WeaponBay) info.partTurretWeaponBay.get(i);
+            MCH_EntityAircraft.WeaponBay ws = ac.turretWeaponBays[i];
+            GL11.glPushMatrix();
+            GL11.glTranslated(info.turretPosition.xCoord, info.turretPosition.yCoord, info.turretPosition.zCoord);
+            float riderYaw = getTurretRenderYaw(ac, tickTime);
+            GL11.glRotatef(riderYaw, 0.0F, -1.0F, 0.0F);
+            GL11.glTranslated(-info.turretPosition.xCoord, -info.turretPosition.yCoord, -info.turretPosition.zCoord);
+            if (w.isSlide) {
+                float r = ws.rot / 90.0F;
+                float pr = ws.prevRot / 90.0F;
+                float f = pr + (r - pr) * tickTime;
+                GL11.glTranslated(w.pos.xCoord * (double) f, w.pos.yCoord * (double) f, w.pos.zCoord * (double) f);
+            } else {
+                GL11.glTranslated(w.pos.xCoord, w.pos.yCoord, w.pos.zCoord);
+                GL11.glRotatef((ws.prevRot + (ws.rot - ws.prevRot) * tickTime) * w.maxRotFactor, (float) w.rot.xCoord, (float) w.rot.yCoord, (float) w.rot.zCoord);
+                GL11.glTranslated(-w.pos.xCoord, -w.pos.yCoord, -w.pos.zCoord);
+            }
+
+            renderPart(w.model, info.model, w.modelName);
+            GL11.glPopMatrix();
+        }
     }
 
     public static void renderCamera(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
@@ -650,8 +793,12 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
     public static void renderLandingGear(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
         if (info.haveLandingGear() && ac.partLandingGear != null) {
-            float rot = ac.getLandingGearRotation();
-            float prevRot = ac.getPrevLandingGearRotation();
+            renderLandingGear(info, ac.getLandingGearRotation(), ac.getPrevLandingGearRotation(), tickTime);
+        }
+    }
+
+    public static void renderLandingGear(MCH_AircraftInfo info, float rot, float prevRot, float tickTime) {
+        if (info.haveLandingGear()) {
             float revR = 90.0F - rot;
             float revPr = 90.0F - prevRot;
             float rot1 = prevRot + (rot - prevRot) * tickTime;
@@ -662,9 +809,17 @@ public abstract class MCH_RenderAircraft extends W_Render {
             }
             for (Object o : info.landingGear) {
                 MCH_AircraftInfo.LandingGear n = (MCH_AircraftInfo.LandingGear) o;
+                boolean render = true;
                 GL11.glPushMatrix();
                 GL11.glTranslated(n.pos.xCoord, n.pos.yCoord, n.pos.zCoord);
-                if (!n.reverse) {
+                if (n.scale) {
+                    float scale = 1.0F - rot1 / 90.0F;
+                    if (scale <= 0.001F) {
+                        render = false;
+                    } else {
+                        GL11.glScalef(scale, scale, scale);
+                    }
+                } else if (!n.reverse) {
                     if (!n.hatch) {
                         GL11.glRotatef(rot1 * n.maxRotFactor, (float) n.rot.xCoord, (float) n.rot.yCoord, (float) n.rot.zCoord);
                     } else {
@@ -674,7 +829,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
                     GL11.glRotatef(rot1Rev * n.maxRotFactor, (float) n.rot.xCoord, (float) n.rot.yCoord, (float) n.rot.zCoord);
                 }
 
-                if (n.enableRot2) {
+                if (!n.scale && n.enableRot2) {
                     if (!n.reverse) {
                         GL11.glRotatef(rot1 * n.maxRotFactor2, (float) n.rot2.xCoord, (float) n.rot2.yCoord, (float) n.rot2.zCoord);
                     } else {
@@ -692,7 +847,9 @@ public abstract class MCH_RenderAircraft extends W_Render {
                     GL11.glTranslated((double) f * n.slide.xCoord, (double) f * n.slide.yCoord, (double) f * n.slide.zCoord);
                 }
 
-                renderPart(n.model, info.model, n.modelName);
+                if (render) {
+                    renderPart(n.model, info.model, n.modelName);
+                }
                 GL11.glPopMatrix();
             }
         }
@@ -714,8 +871,22 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
                 if (ac != null) {
                     if (!W_Entity.isEqual(ac, entity)) {
-                        MCH_IGuidanceSystem guidanceSystem = ac.getCurrentWeapon(player).getCurrentWeapon().getGuidanceSystem();
-                        MCH_WeaponInfo wi = ac.getCurrentWeapon(player).getCurrentWeapon().getInfo();
+                        MCH_WeaponSet weaponSet = ac.getCurrentWeapon(player);
+                        MCH_WeaponBase weapon = weaponSet != null ? weaponSet.getCurrentWeapon() : null;
+                        if (weapon == null) {
+                            return;
+                        }
+                        if (weapon instanceof MCH_WeaponAAMissile
+                            && ((MCH_WeaponAAMissile)weapon).isPureHeatSeeker()) {
+                            return;
+                        }
+                        MCH_WeaponInfo wi = weapon.getInfo();
+                        // The Puma Spike LR already has a seeker cue in the shared vehicle HUD.
+                        if (wi != null && "iragm_puma_spikelr".equalsIgnoreCase(wi.name)
+                            && ac.getAcInfo() != null && "puma".equalsIgnoreCase(ac.getAcInfo().name)) {
+                            return;
+                        }
+                        MCH_IGuidanceSystem guidanceSystem = weapon.getGuidanceSystem();
                         if (guidanceSystem == null) {
                             return;
                         }
@@ -728,7 +899,15 @@ public abstract class MCH_RenderAircraft extends W_Render {
                                 // 计算目标实体与玩家之间的平方距离
                                 double dist = entity.getDistanceSqToEntity(rm.livingPlayer);
                                 double distance = Math.sqrt(dist);
-                                if (wi != null && wi.enableBVR && distance > wi.minRangeBVR) {
+                                if (wi != null && ac.getAcInfo() != null
+                                    && (ac.getAcInfo().enableBVR || isGroundRadarTarget(ac.getAcInfo(), entity))) {
+                                    return;
+                                }
+                                double bvrDisplayMaxRange = 4096.0D;
+                                if (ac.getAcInfo() != null && ac.getAcInfo().radarMaxTargetRange > 0.0F) {
+                                    bvrDisplayMaxRange = Math.min(4096.0D, ac.getAcInfo().radarMaxTargetRange);
+                                }
+                                if (distance > bvrDisplayMaxRange) {
                                     return;
                                 }
 //                     if(entity instanceof MCH_EntityFlare) {
@@ -752,9 +931,21 @@ public abstract class MCH_RenderAircraft extends W_Render {
                                 double y = entity.posY - RenderManager.renderPosY;
                                 double z = entity.posZ - RenderManager.renderPosZ;
 
-                                // 如果目标实体与玩家的距离小于1000，则进行渲染
-                                if (dist < 1000000.0D) {
+                                // 与BVR框保持同一显示距离上限（min(4096, radarMaxTargetRange)）
+                                if (dist < bvrDisplayMaxRange * bvrDisplayMaxRange) {
                                     float scl = 0.02666667F; // 缩放因子
+                                    boolean lightingEnabled = GL11.glIsEnabled(GL11.GL_LIGHTING);
+                                    boolean depthEnabled = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+                                    boolean textureEnabled = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+                                    boolean blendEnabled = GL11.glIsEnabled(GL11.GL_BLEND);
+                                    boolean depthWriteEnabled = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+                                    int srcBlend = GL11.glGetInteger(GL11.GL_BLEND_SRC);
+                                    int dstBlend = GL11.glGetInteger(GL11.GL_BLEND_DST);
+                                    int srcAlphaBlend = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+                                    int dstAlphaBlend = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+                                    float previousLineWidth = GL11.glGetFloat(GL11.GL_LINE_WIDTH);
+                                    float brightnessX = OpenGlHelper.lastBrightnessX;
+                                    float brightnessY = OpenGlHelper.lastBrightnessY;
                                     GL11.glPushMatrix();
                                     // 进行位置变换，将目标实体渲染到玩家视角中
                                     GL11.glTranslatef((float) x, (float) y + entity.height + 2F, (float) z);
@@ -772,7 +963,6 @@ public abstract class MCH_RenderAircraft extends W_Render {
                                     GL11.glDisable(2929 /* GL_DEPTH_TEST */);
 
                                     // 获取绘制前的屏幕宽度
-                                    int prevWidth = GL11.glGetInteger(2849);
                                     // 设置目标实体大小（根据实体的宽度和高度进行调整）
                                     float size1 = Math.max(entity.width, entity.height) * 20.0F;
                                     if (entity instanceof MCH_EntityAircraft
@@ -831,10 +1021,10 @@ public abstract class MCH_RenderAircraft extends W_Render {
                                         tessellator.setColorRGBA_F(0.0F, 1.0F, 0.0F, alpha); // 绿色
                                     }
                                     int color = 0x00ff00;
-                                    if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) {
+                                    if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION && !mcheli.render.MCH_FMURThermal.isAvailable()) {
                                         OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
-                                        GL11.glColor4f(1000F, 0F, 1000F, 1.0F);
-                                        tessellator.setColorRGBA_F(1000F, 0F, 1000F, 1.0F);
+                                        GL11.glColor4f(1.0F, 0.0F, 1.0F, 1.0F);
+                                        tessellator.setColorRGBA_F(1.0F, 0.0F, 1.0F, 1.0F);
                                         color = 0xff00ff;
                                     }
                                     // 绘制矩形框，表示锁定范围
@@ -895,12 +1085,18 @@ public abstract class MCH_RenderAircraft extends W_Render {
                                     }
 
                                     // 恢复之前的线宽，启用纹理，恢复深度写入和深度测试
-                                    GL11.glLineWidth((float) prevWidth);
-                                    GL11.glEnable(3553);
-                                    GL11.glDepthMask(true);
-                                    GL11.glEnable(2896);
-                                    GL11.glDisable(3042);
-                                    GL11.glEnable(2929 /* GL_DEPTH_TEST */);
+                                    GL11.glLineWidth(previousLineWidth);
+                                    if (textureEnabled) GL11.glEnable(GL11.GL_TEXTURE_2D);
+                                    else GL11.glDisable(GL11.GL_TEXTURE_2D);
+                                    GL11.glDepthMask(depthWriteEnabled);
+                                    if (lightingEnabled) GL11.glEnable(GL11.GL_LIGHTING);
+                                    else GL11.glDisable(GL11.GL_LIGHTING);
+                                    if (blendEnabled) GL11.glEnable(GL11.GL_BLEND);
+                                    else GL11.glDisable(GL11.GL_BLEND);
+                                    OpenGlHelper.glBlendFunc(srcBlend, dstBlend, srcAlphaBlend, dstAlphaBlend);
+                                    if (depthEnabled) GL11.glEnable(GL11.GL_DEPTH_TEST);
+                                    else GL11.glDisable(GL11.GL_DEPTH_TEST);
+                                    OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, brightnessX, brightnessY);
                                     GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F); // 恢复默认颜色
                                     GL11.glPopMatrix();
                                 }
@@ -912,6 +1108,23 @@ public abstract class MCH_RenderAircraft extends W_Render {
                 }
             }
         }
+    }
+
+    public static void renderStaticModel(IModelCustom model) {
+        if (model != null && !MCH_ModelDisplayListCache.renderAll(model)) {
+            model.renderAll();
+        }
+    }
+
+    private static boolean isGroundRadarTarget(MCH_AircraftInfo info, Entity target) {
+        if (info == null || info.radarSearchType == null
+            || !(target instanceof MCH_EntityTank || target instanceof MCH_EntityVehicle)) {
+            return false;
+        }
+        return "GMTI_SRC".equalsIgnoreCase(info.radarSearchType)
+            || "GMTI_TWS".equalsIgnoreCase(info.radarSearchType)
+            || "MULTI_SRC".equalsIgnoreCase(info.radarSearchType)
+            || "MULTI_TWS".equalsIgnoreCase(info.radarSearchType);
     }
 
     public static void renderRope(MCH_EntityAircraft ac, MCH_AircraftInfo info, double x, double y, double z, float tickTime) {
@@ -940,6 +1153,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
 
         MCH_EntityAircraft ac = (MCH_EntityAircraft) entity;
+        if (MCH_EntityInfoClientTracker.shouldSuppressAircraftRender(ac)) return;
         //this will fire like constantly so yay emoji
         //if(ac.getAcInfo() != null) {
         //   ac.getAcInfo().reload();
@@ -948,6 +1162,21 @@ public abstract class MCH_RenderAircraft extends W_Render {
         //}
         MCH_AircraftInfo info = ac.getAcInfo();
         if (info != null) {
+            boolean skipNormalRender = shouldSkipRender(entity);
+            // A carried aircraft is drawn recursively by its parent. The unified pass skips it
+            // outside that recursion, so the nested call must retain normal model ownership.
+            boolean nestedCarriedRender = renderingEntity && ac.isSkipNormalRender();
+            boolean externalOwner=mcheli.lod.MCH_ExternalVehicleRenderer.ownsLegacy();
+            boolean farRenderOwnsModel = externalOwner?mcheli.lod.MCH_ExternalVehicleRenderer.replaceNative(ac)
+                :MCH_RenderFarVehicle.usesUnifiedRender(ac) && !nestedCarriedRender;
+            boolean nativeShaderDraw = farRenderOwnsModel && !externalOwner && !skipNormalRender
+                && MCH_RenderFarVehicle.useNativeShaderDraw(posX, posY, posZ);
+            if (nativeShaderDraw) farRenderOwnsModel = false;
+            if (!skipNormalRender && !farRenderOwnsModel) {
+                boolean terrainSuppressed = !externalOwner && !nestedCarriedRender
+                    && MCH_WGMapOcclusion.shouldSuppressAircraft(ac, tickTime);
+                if (terrainSuppressed) return;
+            }
             GL11.glPushMatrix();
             float yaw = this.calcRot(ac.getRotYaw(), ac.prevRotationYaw, tickTime);
             float pitch = ac.calcRotPitch(tickTime);
@@ -956,7 +1185,7 @@ public abstract class MCH_RenderAircraft extends W_Render {
                 this.renderRiddenEntity(ac, tickTime, yaw, pitch + info.entityPitch, roll + info.entityRoll, info.entityWidth, info.entityHeight);
             }
 
-            if (!shouldSkipRender(entity)) {
+            if (!skipNormalRender && !farRenderOwnsModel) {
                 this.setCommonRenderParam(info.smoothShading, ac.getBrightnessForRender(tickTime));
                 if (ac.isDestroyed()) {
                     GL11.glColor4f(0.15F, 0.15F, 0.15F, 1.0F);
@@ -965,10 +1194,10 @@ public abstract class MCH_RenderAircraft extends W_Render {
                     GL11.glColor4f(1F, 1F, 1F, 1.0F);
                 }
 
-                if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) {
+                if (shouldRenderAsThermalTarget(ac)) {
                     RenderHelper.disableStandardItemLighting();
                     OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
-                    GL11.glColor4f(1000F, 0F, 1000F, 1.0F);
+                    GL11.glColor4f(1.0F, 0.0F, 1.0F, 1.0F);
                 }
 
                 if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_NIGHTVISION) {
@@ -984,16 +1213,108 @@ public abstract class MCH_RenderAircraft extends W_Render {
 
                 this.renderAircraft(ac, posX, posY, posZ, yaw, pitch, roll, tickTime);
                 this.renderCommonPart(ac, info, posX, posY, posZ, tickTime);
+                MCH_RenderParachute.renderNativeVehicleCanopy(ac, posX, posY, posZ, yaw);
                 renderLight(posX, posY, posZ, tickTime, ac, info);
                 this.restoreCommonRenderParam();
+                if (nativeShaderDraw) MCH_RenderFarVehicle.recordNativeShaderDraw(ac);
+                if(externalOwner) mcheli.lod.MCH_ExternalVehicleRenderer.observedNative(ac);
             }
 
             GL11.glPopMatrix();
             MCH_GuiTargetMarker.addMarkEntityPos(1, entity, posX, posY + (double) info.markerHeight, posZ);
+            this.addMountedGunnerMarkers(ac, tickTime);
             MCH_ClientLightWeaponTickHandler.markEntity(entity, posX, posY, posZ);
             renderEntityMarker(ac);
+            this.renderAddSigns(ac, info, posX, posY, posZ, tickTime);
         }
 
+    }
+
+    private void renderAddSigns(MCH_EntityAircraft ac, MCH_AircraftInfo info, double posX, double posY, double posZ, float tickTime) {
+        if (info.signMarkers == null || info.signMarkers.isEmpty())
+            return;
+        float yaw = this.calcRot(ac.getRotYaw(), ac.prevRotationYaw, tickTime);
+        float pitch = ac.calcRotPitch(tickTime);
+        float roll = this.calcRot(ac.getRotRoll(), ac.prevRotationRoll, tickTime);
+        float hpRatio = ac.getMaxHP() > 0 ? MathHelper.clamp_float((float)ac.getHP() / (float)ac.getMaxHP(), 0.0F, 1.0F) : 1.0F;
+        float lostRatio = 1.0F - hpRatio;
+        Tessellator tessellator = Tessellator.instance;
+        for (Object o : info.signMarkers) {
+            MCH_AircraftInfo.SignMarker sign = (MCH_AircraftInfo.SignMarker)o;
+            Vec3 rotated = MCH_Lib.RotVec3(sign.pos, -yaw, -pitch, -roll);
+            GL11.glPushMatrix();
+            GL11.glTranslated(posX + rotated.xCoord, posY + rotated.yCoord, posZ + rotated.zCoord);
+            GL11.glRotatef(-RenderManager.instance.playerViewY, 0.0F, 1.0F, 0.0F);
+            GL11.glRotatef(RenderManager.instance.playerViewX, 1.0F, 0.0F, 0.0F);
+            float drawSize = ADD_SIGN_BASE_SIZE * sign.size;
+            if (!sign.perspectiveScale) {
+                double dx = posX + rotated.xCoord;
+                double dy = posY + rotated.yCoord;
+                double dz = posZ + rotated.zCoord;
+                double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                ScaledResolution sc = new ScaledResolution(Minecraft.getMinecraft(), Minecraft.getMinecraft().displayWidth, Minecraft.getMinecraft().displayHeight);
+                double fovRad = Math.toRadians(Minecraft.getMinecraft().gameSettings.fovSetting);
+                float unitPerPixel = (float)((2.0D * Math.max(dist, 1.0D) * Math.tan(fovRad * 0.5D)) / sc.getScaledHeight_double());
+                float targetPixels = 64.0F * drawSize;
+                drawSize = unitPerPixel * targetPixels;
+            }
+            GL11.glScalef(-drawSize, -drawSize, drawSize);
+            boolean cullEnabled = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+            if (cullEnabled) {
+                GL11.glDisable(GL11.GL_CULL_FACE);
+            }
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(false);
+            this.bindTexture(getAddSignTexture(sign.signName));
+            double startDeg = -90.0D;
+            double lostSweepDeg = 360.0D * lostRatio;
+            double hpSweepDeg = 360.0D - lostSweepDeg;
+            if (hpSweepDeg > 0.001D) {
+                GL11.glColor4f(1.0F, 0.0F, 0.0F, 1.0F);
+                drawSignSector(tessellator, startDeg + lostSweepDeg, hpSweepDeg, 0.0D);
+            }
+            if (lostSweepDeg > 0.001D) {
+                GL11.glColor4f(1.0F, 1.0F, 1.0F, 0.55F);
+                drawSignSector(tessellator, startDeg, lostSweepDeg, 0.01D);
+            }
+            GL11.glDepthMask(true);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_LIGHTING);
+            if (cullEnabled) {
+                GL11.glEnable(GL11.GL_CULL_FACE);
+            }
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glPopMatrix();
+        }
+    }
+
+    private void drawSignSector(Tessellator tessellator, double startDeg, double sweepDeg, double z) {
+        int segments = Math.max(8, (int)(Math.abs(sweepDeg) / 5.0D));
+        tessellator.startDrawing(6);
+        tessellator.addVertexWithUV(0.0D, 0.0D, z, 0.5D, 0.5D);
+        for (int i = 0; i <= segments; ++i) {
+            double a = Math.toRadians(startDeg + sweepDeg * (double)i / (double)segments);
+            double px = Math.cos(a) * 0.5D;
+            double py = Math.sin(a) * 0.5D;
+            tessellator.addVertexWithUV(px, py, z, px + 0.5D, py + 0.5D);
+        }
+        tessellator.draw();
+    }
+
+    private ResourceLocation getAddSignTexture(String signName) {
+        String key = signName == null ? "" : signName.trim().toLowerCase();
+        if (key.isEmpty())
+            key = "gpsposition";
+        ResourceLocation location = ADD_SIGN_TEXTURES.get(key);
+        if (location == null) {
+            location = new ResourceLocation(W_MOD.DOMAIN, "textures/sign/" + key + ".png");
+            ADD_SIGN_TEXTURES.put(key, location);
+        }
+        return location;
     }
 
     public void doRenderShadowAndFire(Entity entity, double p_76979_2_, double p_76979_4_, double p_76979_6_, float p_76979_8_, float p_76979_9_) {
@@ -1052,9 +1373,25 @@ public abstract class MCH_RenderAircraft extends W_Render {
         GL11.glEnable(2896);
     }
 
+    /*
     protected void bindTexture(String path, MCH_EntityAircraft ac) {
         if (MCH_ClientCommonTickHandler.cameraMode == 2) {
             super.bindTexture(new ResourceLocation(W_MOD.DOMAIN, "textures/test.png"));
+        } else {
+            super.bindTexture(new ResourceLocation(W_MOD.DOMAIN, path));
+        }
+    }
+
+
+    protected void bindTexture(String path, MCH_EntityAircraft ac) {
+        super.bindTexture(new ResourceLocation(W_MOD.DOMAIN, path));
+    }
+    */
+
+    //@Override
+    protected void bindTexture(String path, MCH_EntityAircraft ac) {
+        if (shouldRenderAsThermalTarget(ac)) {
+            super.bindTexture(THERMAL_WHITE);
         } else {
             super.bindTexture(new ResourceLocation(W_MOD.DOMAIN, path));
         }
@@ -1072,6 +1409,53 @@ public abstract class MCH_RenderAircraft extends W_Render {
         }
         GL11.glPopMatrix();
         MCH_ClientEventHook.setCancelRender(true);
+    }
+
+    private void addMountedGunnerMarkers(MCH_EntityAircraft ac, float tickTime) {
+        Set<Integer> marked = new HashSet<Integer>();
+        this.addMountedGunnerMarkerEntity(ac.riddenByEntity, tickTime, marked);
+        MCH_EntitySeat[] arr$ = ac.getSeats();
+        for (MCH_EntitySeat s : arr$) {
+            if (s != null) {
+                this.addMountedGunnerMarkerEntity(s.riddenByEntity, tickTime, marked);
+            }
+        }
+        List<mcheli.mob.MCH_EntityGunner> gunners = ac.worldObj.getEntitiesWithinAABB(mcheli.mob.MCH_EntityGunner.class, ac.boundingBox.expand(2.5D, 2.5D, 2.5D));
+        for (int i = 0; i < gunners.size(); i++) {
+            mcheli.mob.MCH_EntityGunner gunner = gunners.get(i);
+            if (gunner == null || gunner.isDead) {
+                continue;
+            }
+            Entity riding = gunner.ridingEntity;
+            boolean mounted = riding == ac;
+            if (!mounted && riding instanceof MCH_EntitySeat) {
+                mounted = (((MCH_EntitySeat)riding).getParent() == ac);
+            }
+            if (mounted) {
+                this.addMountedGunnerMarkerEntity((Entity)gunner, tickTime, marked);
+            }
+        }
+    }
+
+    private void addMountedGunnerMarkerEntity(Entity entity, float tickTime, Set<Integer> marked) {
+        if (!(entity instanceof mcheli.mob.MCH_EntityGunner) || entity.isDead) {
+            return;
+        }
+        if (marked != null && !marked.add(Integer.valueOf(entity.getEntityId()))) {
+            return;
+        }
+        if (entity.ticksExisted == 0) {
+            entity.lastTickPosX = entity.posX;
+            entity.lastTickPosY = entity.posY;
+            entity.lastTickPosZ = entity.posZ;
+        }
+        double x = entity.lastTickPosX + (entity.posX - entity.lastTickPosX) * (double)tickTime;
+        double y = entity.lastTickPosY + (entity.posY - entity.lastTickPosY) * (double)tickTime;
+        double z = entity.lastTickPosZ + (entity.posZ - entity.lastTickPosZ) * (double)tickTime;
+        double rx = x - RenderManager.renderPosX;
+        double ry = y - RenderManager.renderPosY;
+        double rz = z - RenderManager.renderPosZ;
+        MCH_GuiTargetMarker.addMarkEntityPos(2, entity, rx, ry + (double)entity.height + 0.5D, rz);
     }
 
     public void renderEntitySimple(MCH_EntityAircraft ac, Entity entity, float tickTime, float yaw, float pitch, float roll, float width, float height) {
@@ -1133,7 +1517,6 @@ public abstract class MCH_RenderAircraft extends W_Render {
                 }
 
                 W_EntityRenderer.renderEntityWithPosYaw(super.renderManager, entity, dx, dy, dz, f1, tickTime, false);
-
                 if (isPilot && entityLiving != null && ac.getCameraId() > 0) {
                     entityLiving.rotationPitch = bkPitch;
                     entityLiving.prevRotationPitch = bkPrevPitch;
@@ -1187,18 +1570,26 @@ public abstract class MCH_RenderAircraft extends W_Render {
                 float pAngle = bb.rotationPitch;
                 float rAngle = bb.rotationRoll;
                 if (bb.boundingBoxType == EnumBoundingBoxType.TURRET) {
-                    yAngle += bb.localRotYaw;
-                    pAngle += bb.localRotPitch;
-                    rAngle += bb.localRotRoll;
+                    GL11.glRotatef(-yAngle, 0.0F, 1.0F, 0.0F);
+                    GL11.glRotatef(pAngle, 1.0F, 0.0F, 0.0F);
+                    GL11.glRotatef(rAngle, 0.0F, 0.0F, 1.0F);
+                    GL11.glRotatef(-bb.localRotYaw, 0.0F, 1.0F, 0.0F);
+                    GL11.glRotatef(bb.localRotPitch, 1.0F, 0.0F, 0.0F);
+                    GL11.glRotatef(bb.localRotRoll, 0.0F, 0.0F, 1.0F);
+                } else {
+                    GL11.glRotatef(-yAngle, 0.0F, 1.0F, 0.0F);
+                    GL11.glRotatef(pAngle, 1.0F, 0.0F, 0.0F);
+                    GL11.glRotatef(rAngle, 0.0F, 0.0F, 1.0F);
                 }
-                GL11.glRotatef(-yAngle, 0.0F, 1.0F, 0.0F);
-                GL11.glRotatef(pAngle, 1.0F, 0.0F, 0.0F);
-                GL11.glRotatef(rAngle, 0.0F, 0.0F, 1.0F);
 
                 // 缩放到包围盒的实际大小
                 GL11.glScalef(bb.width, bb.height, bb.widthZ);
                 // 绘制包围盒模型
-                bindTexture("textures/bounding_box.png");
+                String texture = "textures/bounding_box.png";
+                if (bb.isERA) {
+                    texture = bb.eraActive ? "textures/bounding_era_active.png" : "textures/bounding_era_negative.png";
+                }
+                bindTexture(texture);
                 debugModel.renderAll();
 
                 GL11.glPopMatrix();
@@ -1265,9 +1656,15 @@ public abstract class MCH_RenderAircraft extends W_Render {
     }
 
     public void renderCommonPart(MCH_EntityAircraft ac, MCH_AircraftInfo info, double x, double y, double z, float tickTime) {
-        renderRope(ac, info, x, y, z, tickTime);
+        if(!mcheli.lod.MCH_ExternalVehicleRenderer.isVisual(ac)) {
+            renderRope(ac, info, x, y, z, tickTime);
+            this.renderRadarDisplayPart(ac, info, tickTime);
+            this.renderRWRDisplayPart(ac, info, tickTime);
+        }
+        renderERA(ac, info);
         renderWeapon(ac, info, tickTime);
         renderRotPart(ac, info, tickTime);
+        renderTurretRotPart(ac, info, tickTime);
         renderHatch(ac, info, tickTime);
         renderTrackRoller(ac, info, tickTime);
         renderCrawlerTrack(ac, info, tickTime);
@@ -1278,7 +1675,91 @@ public abstract class MCH_RenderAircraft extends W_Render {
         renderCamera(ac, info, tickTime);
         renderLandingGear(ac, info, tickTime);
         renderWeaponBay(ac, info, tickTime);
+        renderTurretWeaponBay(ac, info, tickTime);
         renderCanopy(ac, info, tickTime);
+    }
+
+    private void renderRadarDisplayPart(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
+        if (ac == null || info == null || info.model == null || !(info.model instanceof W_ModelCustom)) {
+            return;
+        }
+        if (!info.enableRadar || !ac.isRadarEnabledRuntime()) {
+            return;
+        }
+        W_ModelCustom bodyModel = (W_ModelCustom)info.model;
+        String partName = "$radardisplay";
+        if (!bodyModel.containsPart(partName)) {
+            return;
+        }
+        GL11.glPushMatrix();
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_TEXTURE_BIT);
+        try {
+            GL11.glDisable(GL11.GL_LIGHTING);
+
+            EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+            ResourceLocation display = ac.jammingTick > 0
+                    ? MCH_TextureRenderUtil.getSharedJamTexture(ac.worldObj.getTotalWorldTime())
+                    : MCH_RadarDisplayTextureManager.getTexture(ac, player, tickTime);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glDepthMask(true);
+            if (display == null) {
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glColor4f(0.0F, 0.0F, 0.0F, 1.0F);
+            } else {
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                this.bindTexture(display);
+                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            }
+            renderCachedPart(bodyModel, partName);
+        } finally {
+            GL11.glPopAttrib();
+            this.bindAircraftTexture(ac);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glPopMatrix();
+        }
+    }
+
+    private void renderRWRDisplayPart(MCH_EntityAircraft ac, MCH_AircraftInfo info, float tickTime) {
+        if (ac == null || info == null || info.model == null || !(info.model instanceof W_ModelCustom)) {
+            return;
+        }
+        if (!info.hasRWR) {
+            return;
+        }
+        W_ModelCustom bodyModel = (W_ModelCustom) info.model;
+        String partName = "$rwrdisplay";
+        if (!bodyModel.containsPart(partName)) {
+            return;
+        }
+        GL11.glPushMatrix();
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_TEXTURE_BIT);
+        try {
+            EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+            ResourceLocation display = MCH_RWRDisplayTextureManager.getTexture(ac, player, tickTime);
+            if (display == null) return;
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glDepthMask(true);
+            this.bindTexture(display);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            renderCachedPart(bodyModel, partName);
+        } finally {
+            GL11.glPopAttrib();
+            this.bindAircraftTexture(ac);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glPopMatrix();
+        }
+    }
+
+    private void bindAircraftTexture(MCH_EntityAircraft ac) {
+        if (ac != null && ac.getAcInfo() != null) {
+            this.bindTexture(ac.getAcInfo().getTexturePath(ac.getTextureName()), ac);
+        }
     }
 
 }

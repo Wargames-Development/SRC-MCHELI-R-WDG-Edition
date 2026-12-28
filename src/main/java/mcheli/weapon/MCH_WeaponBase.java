@@ -3,8 +3,13 @@ package mcheli.weapon;
 import mcheli.MCH_Lib;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.wrapper.W_McClient;
+import mcheli.wrapper.W_MOD;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.server.S29PacketSoundEffect;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.MovingObjectPosition.MovingObjectType;
 import net.minecraft.util.Vec3;
@@ -19,6 +24,7 @@ public abstract class MCH_WeaponBase {
     protected static final Random rand = new Random();
     public final World worldObj;
     public final Vec3 position;
+    public Vec3 muzzleFlashPosition;
     public final float fixRotationYaw;
     public final float fixRotationPitch;
     public final String name;
@@ -46,6 +52,8 @@ public abstract class MCH_WeaponBase {
     public int airburstDist = 0;
     public List<MCH_EntityBaseBullet> shootBullets = new ArrayList<>();
     private int currentMode;
+    /** Server-only cadence per mounted barrel; failed shots do not consume a belt position. */
+    public int fmurShotsSinceTracer;
 
 
     public MCH_WeaponBase(World w, Vec3 v, float yaw, float pitch, String nm, MCH_WeaponInfo wi) {
@@ -60,9 +68,10 @@ public abstract class MCH_WeaponBase {
         this.acceleration = 0.0F;
         this.explosionPower = 0;
         this.explosionPowerInWater = 0;
-        this.explosionType = wi.explosionType;
-        this.nukeYield = wi.nukeYield;
-        this.chemYield = wi.chemYield;
+        // The GLTD can be created without its optional a10gau8 content definition.
+        this.explosionType = wi != null ? wi.explosionType : "";
+        this.nukeYield = wi != null ? wi.nukeYield : 0;
+        this.chemYield = wi != null ? wi.chemYield : 0;
         this.interval = 1;
         this.numMode = 0;
         this.lockTime = 0;
@@ -80,7 +89,7 @@ public abstract class MCH_WeaponBase {
     }
 
     public String getName() {
-        return this.displayName;
+        return this.displayName + (this.weaponInfo != null ? this.weaponInfo.getRangeDisplaySuffix() : "");
     }
 
     public abstract boolean shot(MCH_WeaponParam var1);
@@ -180,6 +189,10 @@ public abstract class MCH_WeaponBase {
         prm.posX += v.xCoord;
         prm.posY += v.yCoord;
         prm.posZ += v.zCoord;
+        Vec3 v1 = this.getMuzzleFlashPos(prm.entity);
+        prm.muzzleFlashPosX += v1.xCoord;
+        prm.muzzleFlashPosY += v1.yCoord;
+        prm.muzzleFlashPosZ += v1.zCoord;
 
         if (this.shot(prm)) {
             this.tick = 0;
@@ -196,6 +209,45 @@ public abstract class MCH_WeaponBase {
             Vec3 v = Vec3.createVectorHelper(this.position.xCoord, this.position.yCoord, this.position.zCoord);
             float roll = entity instanceof MCH_EntityAircraft ? ((MCH_EntityAircraft) entity).getRotRoll() : 0.0F;
             return MCH_Lib.RotVec3(v, -entity.rotationYaw, -entity.rotationPitch, -roll);
+        }
+    }
+
+    public Vec3 getMuzzleFlashPos(Entity entity) {
+        Vec3 muzzlePos = this.muzzleFlashPosition != null ? this.muzzleFlashPosition : this.position;
+        if (muzzlePos == null) {
+            return Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
+        }
+        if (entity instanceof MCH_EntityAircraft && this.onTurret) {
+            return ((MCH_EntityAircraft) entity).calcOnTurretPos(muzzlePos);
+        } else {
+            Vec3 v = Vec3.createVectorHelper(muzzlePos.xCoord, muzzlePos.yCoord, muzzlePos.zCoord);
+            float roll = entity instanceof MCH_EntityAircraft ? ((MCH_EntityAircraft) entity).getRotRoll() : 0.0F;
+            return MCH_Lib.RotVec3(v, -entity.rotationYaw, -entity.rotationPitch, -roll);
+        }
+    }
+
+    protected void playMachineGunSound(MCH_WeaponParam prm) {
+        if (!this.canPlaySound) return;
+        Entity source = prm.entity;
+        MCH_WeaponInfo info = this.getInfo();
+        if (!(source instanceof MCH_EntityAircraft) || !(prm.user instanceof EntityPlayer) || info.delay > 4
+            || (!source.worldObj.isRemote && !(prm.user instanceof EntityPlayerMP))) {
+            this.playSound(source);
+            return;
+        }
+
+        // The operator already predicts recoil and flash. Waiting for S29 batches the sound
+        // behind chunk traffic. Keep the vanilla broadcast origin and radius for everyone else.
+        String sound = W_MOD.DOMAIN + ":" + info.soundFileName;
+        float volume = info.soundVolume;
+        float pitch = info.soundPitch * (1.0F - info.soundPitchRandom) + rand.nextFloat() * info.soundPitchRandom;
+        if (source.worldObj.isRemote) {
+            source.worldObj.playSound(source.posX, source.posY, source.posZ, sound, volume, pitch, false);
+        } else {
+            EntityPlayerMP operator = (EntityPlayerMP)prm.user;
+            operator.mcServer.getConfigurationManager().sendToAllNearExcept(operator,
+                source.posX, source.posY, source.posZ, 16.0D * Math.max(1.0F, volume), source.dimension,
+                new S29PacketSoundEffect(sound, source.posX, source.posY, source.posZ, volume, pitch));
         }
     }
 
@@ -282,7 +334,100 @@ public abstract class MCH_WeaponBase {
         }
     }
 
+    public Vec3 getPredictedImpactPoint(MCH_WeaponParam prm) {
+        if (this.weaponInfo == null) {
+            return null;
+        }
+        Vec3 v = MCH_Lib.RotVec3(0.0D, 0.0D, 1.0D, -prm.rotYaw, -prm.rotPitch, -prm.rotRoll);
+        double s = Math.sqrt(v.xCoord * v.xCoord + v.yCoord * v.yCoord + v.zCoord * v.zCoord);
+        if (s <= 1.0E-7D) {
+            return null;
+        }
+        double acceleration = this.acceleration;
+        if (this.weaponInfo.speedDependsAircraft && prm.entity instanceof MCH_EntityAircraft) {
+            Entity ac = prm.entity;
+            acceleration += Math.sqrt(ac.motionX * ac.motionX + ac.motionY * ac.motionY + ac.motionZ * ac.motionZ);
+        }
+        double speed = acceleration < 4.0D ? acceleration : 4.0D;
+        boolean bomb = "bomb".equalsIgnoreCase(this.weaponInfo.type);
+        if (bomb ? prm.entity == null : speed <= 1.0E-7D) {
+            return null;
+        }
+        double accelerationFactor = 1.0D;
+        if (this.weaponInfo.type != null && this.weaponInfo.type.equalsIgnoreCase("rocket") && acceleration > 4.0D) {
+            accelerationFactor = acceleration / 4.0D;
+        }
+        // A released bomb inherits aircraft motion instead of launching along the sight.
+        double motionX = bomb ? prm.entity.motionX : v.xCoord * speed / s;
+        double motionY = bomb ? prm.entity.motionY : v.yCoord * speed / s;
+        double motionZ = bomb ? prm.entity.motionZ : v.zCoord * speed / s;
+        double posX = prm.posX;
+        double posY = prm.posY;
+        double posZ = prm.posZ;
+        Vec3 from = Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
+        Vec3 to = Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
+        for (int i = 0; i < 240; ++i) {
+            if (bomb && i > 0) {
+                motionX *= 0.999D;
+                motionZ *= 0.999D;
+            }
+            // Bomb physics updates velocity before the first movement. Preserve the existing rocket sampling order.
+            if (bomb || i > 0) {
+                int speedTick = bomb ? i + 1 : i - 1;
+                double currentSpeed = Math.sqrt(motionX * motionX + motionY * motionY + motionZ * motionZ);
+                if (currentSpeed > 1.0E-7D) {
+                    double dirX = motionX / currentSpeed;
+                    double dirY = motionY / currentSpeed;
+                    double dirZ = motionZ / currentSpeed;
+                    if (speedTick > this.weaponInfo.speedFactorStartTick && speedTick < this.weaponInfo.speedFactorEndTick) {
+                        motionX += dirX * this.weaponInfo.speedFactor;
+                        motionY += dirY * this.weaponInfo.speedFactor;
+                        motionZ += dirZ * this.weaponInfo.speedFactor;
+                    }
+                    motionX -= dirX * this.weaponInfo.dragInAir;
+                    motionZ -= dirZ * this.weaponInfo.dragInAir;
+                }
+                motionY += this.weaponInfo.gravity;
+            }
+            double nextX = posX + motionX * accelerationFactor;
+            double nextY = posY + motionY * accelerationFactor;
+            double nextZ = posZ + motionZ * accelerationFactor;
+            from.xCoord = posX;
+            from.yCoord = posY;
+            from.zCoord = posZ;
+            to.xCoord = nextX;
+            to.yCoord = nextY;
+            to.zCoord = nextZ;
+            MovingObjectPosition mop = this.worldObj.rayTraceBlocks(from, to);
+            if (mop != null && mop.typeOfHit == MovingObjectType.BLOCK) {
+                if (mop.hitVec != null) {
+                    return Vec3.createVectorHelper(mop.hitVec.xCoord, mop.hitVec.yCoord, mop.hitVec.zCoord);
+                }
+                return Vec3.createVectorHelper(mop.blockX + 0.5D, mop.blockY + 0.5D, mop.blockZ + 0.5D);
+            }
+            posX = nextX;
+            posY = nextY;
+            posZ = nextZ;
+            if (posY < -4.0D) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     public void setAirburstDist(int dist) {
         this.airburstDist = dist;
+    }
+
+    public static void spawnMuzzleFlash(World w, MCH_WeaponParam prm, MCH_WeaponInfo info, float yaw, float pitch, double posX, double posY, double posZ) {
+        if (prm.entity != null && w.isRemote) {
+            double dirX = -MathHelper.sin(yaw / 180.0F * (float) Math.PI) * MathHelper.cos(pitch / 180.0F * (float) Math.PI);
+            double dirY = -MathHelper.sin(pitch / 180.0F * (float) Math.PI);
+            double dirZ = MathHelper.cos(yaw / 180.0F * (float) Math.PI) * MathHelper.cos(pitch / 180.0F * (float) Math.PI);
+            Vec3 direction = Vec3.createVectorHelper(-dirX, -dirY, -dirZ);
+            if (prm.entity instanceof MCH_EntityAircraft) {
+                ((MCH_EntityAircraft)prm.entity).spawnParticleMuzzleFlash(w, info, posX, posY, posZ, direction);
+            }
+        }
     }
 }

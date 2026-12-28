@@ -9,6 +9,8 @@ import net.minecraft.entity.player.EntityPlayerMP;
 
 public class PacketGPSPositionReset extends PacketBase {
 
+    private static final String LAST_UPDATE_TICK_KEY = "MCHGpsLastUpdateTick";
+
     double targetPosX;
     double targetPosY;
     double targetPosZ;
@@ -46,9 +48,37 @@ public class PacketGPSPositionReset extends PacketBase {
 
     @Override
     public void handleServerSide(EntityPlayerMP playerEntity) {
+        if (playerEntity == null || playerEntity.worldObj == null) {
+            return;
+        }
+        if (ownerId != playerEntity.getEntityId()) {
+            return;
+        }
+
+        // Clearing an unsafe or missing mark must not be suppressed by the
+        // creation cooldown; otherwise the server can retain a stale target.
+        if (!isActive) {
+            MCH_GPSPosition.currentGPSPositions.remove(playerEntity.getEntityId());
+            return;
+        }
+
+        long now = playerEntity.worldObj.getTotalWorldTime();
+        if (playerEntity.getEntityData().hasKey(LAST_UPDATE_TICK_KEY)) {
+            long lastUpdate = playerEntity.getEntityData().getLong(LAST_UPDATE_TICK_KEY);
+            if (now >= lastUpdate
+                && now - lastUpdate < MCH_GPSPosition.CLIENT_WAYPOINT_COOLDOWN_TICKS) {
+                return;
+            }
+        }
+        playerEntity.getEntityData().setLong(LAST_UPDATE_TICK_KEY, now);
+
         MCH_GPSPosition gpsPosition = new MCH_GPSPosition(targetPosX, targetPosY, targetPosZ);
         gpsPosition.isActive = isActive;
         gpsPosition.owner = playerEntity;
+        if (!MCH_GPSPosition.isUsableTarget(gpsPosition)) {
+            MCH_GPSPosition.currentGPSPositions.remove(playerEntity.getEntityId());
+            return;
+        }
         MCH_GPSPosition.currentGPSPositions.put(playerEntity.getEntityId(), gpsPosition);
     }
 

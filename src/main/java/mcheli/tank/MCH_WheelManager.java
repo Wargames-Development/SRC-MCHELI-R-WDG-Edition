@@ -6,9 +6,7 @@ import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.particles.MCH_ParticlesUtil;
-import mcheli.wrapper.W_Block;
 import mcheli.wrapper.W_Lib;
-import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.MathHelper;
@@ -62,6 +60,14 @@ public class MCH_WheelManager {
         }
 
         this.avgZ = this.maxZ - this.minZ;
+    }
+
+    void resetWheelPositions() {
+        for (MCH_EntityWheel wheel : this.wheels) {
+            Vec3 pos = this.parent.getTransformedPosition(wheel.pos);
+            wheel.setLocationAndAngles(pos.xCoord, pos.yCoord + 1.0D, pos.zCoord, 0.0F, 0.0F);
+            wheel.onGround = false;
+        }
     }
 
     public void move(double x, double y, double z) {
@@ -246,7 +252,7 @@ public class MCH_WheelManager {
 
     public void updateBlock() {
         MCH_Config var10000 = MCH_MOD.config;
-        if (MCH_Config.Collision_DestroyBlock.prmBool) {
+        if (!this.parent.worldObj.isRemote && MCH_Config.Collision_DestroyBlock.prmBool) {
             MCH_EntityAircraft ac = this.parent;
             MCH_EntityWheel[] arr$ = this.wheels;
             int len$ = arr$.length;
@@ -257,14 +263,7 @@ public class MCH_WheelManager {
                 int x = (int) (v.xCoord + 0.5D);
                 int y = (int) (v.yCoord + 0.5D);
                 int z = (int) (v.zCoord + 0.5D);
-                Block block = ac.worldObj.getBlock(x, y, z);
-                if (block == W_Block.getSnowLayer()) {
-                    ac.worldObj.setBlockToAir(x, y, z);
-                }
-
-                if (block == Blocks.waterlily || block == Blocks.cake) {
-                    W_WorldFunc.destroyBlock(ac.worldObj, x, y, z, false);
-                }
+                ac.clearCollisionBlock(x, y, z);
             }
 
         }

@@ -1,0 +1,121 @@
+DisplayName = LEOPARD 2A4
+AddDisplayName = en_US,LEOPARD 2A4
+Category = 4.0
+MaxHp = 950
+
+ItemID = 30101
+ThirdPersonDist = 12
+Speed = 0.7
+MobilityRoll = 0
+ThrottleUpDown = 2
+MinRotationPitch = -17
+MaxRotationPitch = 8
+PivotTurnThrottle = 0.0
+throttledownfactor = 3
+StepHeight = 1.5
+MobilityYawOnGround = 3.5
+DefaultFreelook = true
+Sound = MBT_RUN
+enablerwr = true
+
+Gravity = -0.1
+GravityInWater = -0.1
+MotionFactor = 0.91
+MaxFuel = 1200
+FuelConsumption = 1.0
+TurretRotationSpeed = 50
+
+CameraPosition = -0.8691,  2.8, 2.4, true
+CameraZoom = 6
+EnableNightVision = false
+AddGunnerSeat = 0.00,  1.50,  0,    0.00,  2.50,  0.25,  false, -90, 90, true
+AddGunnerSeat = -1.159, 2.00, -3.00,  -1.159, 3.282, -2.849, false, -90, 90, true
+
+ArmorMinDamage = 15
+DamageFactor = 0
+engineShutdownThreshold = 15
+explosionsizebycrash = 5
+
+BoundingBox = 0.0, 0.707, -0.696,  5.316, 2.0, 6.021, 1.0, DEFAULT, HULL SIDE
+BoundingBox = 0.0, 0.707, -4.766,  5.316, 2.0, 2.092, 1.3, DEFAULT, ENGINE
+BoundingBox = 0.0, 1.223, 3.374,  5.316, 0.961, 2.092, 0.4, DEFAULT, UPPER FRONT
+BoundingBox = 0.0, 0.262, 3.374,  5.316, 0.961, 2.092, 0.8, DEFAULT, LOWER FRONT
+
+BoundingBox = 2.197, 2.199, -2.545,  0.055, 0.795, 3.864, 1.0, TURRET, TURRET SIDE
+BoundingBox = -2.208, 2.199, -2.545,  0.055, 0.795, 3.864, 1.0, TURRET, TURRET SIDE
+BoundingBox = 0.0, 2.199, -4.398,  4.376, 0.795, 0.132, 1.3, TURRET, TURRET REAR
+BoundingBox = 0.0, 2.199, -0.975,  4.376, 0.961, 6.33, 0.4, TURRET, TURRET FRONT
+BoundingBox = 0.0, 2.683, -0.975,  3.902, 0.031, 5.644, 1.0, TURRET, ROOF
+
+Entitywidth = 0
+Entityheight = 0
+SubmergedDamageHeight = 3
+
+FlareType = 10
+
+NameOnModernAARadar = 2A4
+NameOnEarlyAARadar = 2A4
+NameOnModernASRadar = 2A4
+NameOnEarlyASRadar = 2A4
+NameOnAdvancedAARadar = MBT
+RadarType = EARLY_AS
+
+hasMaintenance = true
+maintenanceUseTime = 20
+maintenanceWaitTime = 1200
+
+OnGroundPitchFactor = 5
+OnGroundRollFactor = 5
+
+; Parts
+SetWheelPos = 1.82,  -0.24,  2.86,  0.70, -0.76, -2.22, -4.14
+
+AddTrackRoller = -1.82,  0.7149,  3.612
+AddTrackRoller = -1.82,  0.1933,  2.464
+AddTrackRoller = -1.82,  0.1933,  1.49
+AddTrackRoller = -1.82,  0.1933,  0.5465
+AddTrackRoller = -1.82,  0.1933, -0.4036
+AddTrackRoller = -1.82,  0.1933, -1.373
+AddTrackRoller = -1.82,  0.1933, -2.353
+AddTrackRoller = -1.82,  0.1933, -3.361
+AddTrackRoller = -1.82,  0.7249, -4.226
+
+AddCrawlerTrack = true, 0.21, -2.0, -0.276/-0.525, -0.256/1.493, -0.256/2.46, -0.182/2.728, 0.332/3.879, 0.542/4.03, 0.713/4.071, 0.873/4.016, 1.139/3.791, 1.171/3.621, 1.103/-4.222, 0.993/-4.498, 0.788/-4.615, 0.558/-4.569, 0.455/-4.504, -0.171/-3.706, -0.276/-3.362
+
+; Weapons
+AddPartWeapon = c_l2a4_dm33/c_l2a4_dm12, false, true, false,  0.00, 2.074, 0.00, 0
+AddPartWeaponChild = false, true, 0.00, 2.171, 1.103, 0.0
+AddPartWeaponChild = false, true, 0.00, 2.171, 1.103, 0.5
+
+AddTurretWeapon = c_l2a4_dm33,  -0.8691,  2.8, 2.4,  0.0, 0.0,  true,1, 0,-360,360, -18, 7,  0.00, 2.171, 1.103
+AddTurretWeapon = c_l2a4_dm12,  0.00, 2.171, 1.103,  0.0, 0.0, true,1, 0,-360,360, -18, 7
+
+AddTurretWeapon = mg_762,  -0.43, 2.18, 1.92,  0.0, 0.0, true,1, 0,-360,360, -18, 7
+
+AddPartTurretWeapon = gunner_mg_127, true, true, false, -1.159, 2.768, -2.758
+AddPartWeaponChild = false, true, -1.159, 3.282, -2.849
+AddTurretWeapon = gunner_mg_127, -1.159, 3.282, -2.849, 0.0, 0.0, false, 2, 0, -360,360, -70,10
+
+
+weapongrouptype = 0
+
+HideEntity = true
+WeightType = Tank
+WeightedCenterZ = 0
+EnableBack = true
+RideRack = lcac, 1
+hudtype = 1
+
+; Wargames device thermal profile BEGIN
+ThermalEnabled = true
+ThermalMaxFPS = 40
+ThermalResolution = 320,240
+ThermalGrain = 0.035
+ThermalPalette = WHITE_HOT
+ThermalContrast = 1.00
+ThermalSensitivity = 0.92
+ThermalBloom = 1.15
+ThermalGamma = 0.90
+SeatThermalEnabled = 0,true
+SeatThermalEnabled = 1,false
+; Wargames device thermal profile END

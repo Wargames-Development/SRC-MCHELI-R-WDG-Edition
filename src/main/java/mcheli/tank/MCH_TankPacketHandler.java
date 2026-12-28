@@ -1,6 +1,8 @@
 package mcheli.tank;
 
 import com.google.common.io.ByteArrayDataInput;
+import mcheli.MCH_FreeLookDebug;
+import mcheli.MCH_ServerSettings;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.uav.MCH_EntityUavStation;
 import net.minecraft.entity.player.EntityPlayer;
@@ -11,6 +13,9 @@ public class MCH_TankPacketHandler {
         if (!player.worldObj.isRemote) {
             MCH_TankPacketPlayerControl pc = new MCH_TankPacketPlayerControl();
             pc.readData(data);
+            if (!pc.valid || player.isDead) {
+                return;
+            }
             boolean isPilot = true;
             MCH_EntityTank tank = null;
             if (player.ridingEntity instanceof MCH_EntityTank) {
@@ -58,30 +63,21 @@ public class MCH_TankPacketHandler {
                         tank.switchCameraMode(player, pc.switchCameraMode - 1);
                     }
 
-                    if (pc.switchWeapon >= 0) {
+                    if (tank.canSelectWeapon(player, pc.switchWeapon)) {
                         tank.switchWeapon(player, pc.switchWeapon);
                     }
 
                     if (tank.isPilot(player)) {
-                        tank.throttleUp = pc.throttleUp;
-                        tank.throttleDown = pc.throttleDown;
-                        double dx1 = tank.posX - tank.prevPosX;
-                        double dz = tank.posZ - tank.prevPosZ;
-                        double dist = dx1 * dx1 + dz * dz;
-                        if (pc.useBrake && tank.getCurrentThrottle() <= 0.03D && dist < 0.01D) {
-                            tank.moveLeft = false;
-                            tank.moveRight = false;
+                        tank.receiveGroundControl(player, pc);
+                    }
+
+                    if (tank.canOperateCountermeasures(player)) {
+                        if (pc.useFlareType > 0) {
+                            tank.useFlare(pc.useFlareType);
                         }
-
-                        tank.setBrake(pc.useBrake);
-                    }
-
-                    if (pc.useFlareType > 0) {
-                        tank.useFlare(pc.useFlareType);
-                    }
-
-                    if (pc.useChaff) {
-                        tank.useChaff();
+                        if (pc.useChaff) {
+                            tank.useChaff();
+                        }
                     }
 
                     if (pc.useMaintenance) {
@@ -105,6 +101,10 @@ public class MCH_TankPacketHandler {
                     }
 
                     if (pc.switchFreeLook > 0) {
+                        if (MCH_ServerSettings.enableDebugFreeLook) {
+                            MCH_FreeLookDebug.trace(tank.worldObj, player, "[Packet][Tank] player=%s acId=%d switchFreeLook=%d",
+                                player.getCommandSenderName(), tank.getEntityId(), pc.switchFreeLook);
+                        }
                         tank.switchFreeLookMode(pc.switchFreeLook == 1);
                     }
 

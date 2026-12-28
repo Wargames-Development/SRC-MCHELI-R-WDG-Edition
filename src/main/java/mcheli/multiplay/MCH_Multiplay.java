@@ -140,6 +140,15 @@ public class MCH_Multiplay {
         }
     }
 
+    // Handheld spotting checks the full sight line separately, after the angle and range checks.
+    public static MCH_TargetType rangeFinderType(Entity user, Entity target) {
+        MCH_TargetType type = canSpotEntity(user, user.posX, user.posY, user.posZ, target, false);
+        if (type == MCH_TargetType.NONE && (target instanceof EntityPlayer || target instanceof MCH_EntityAircraft)) {
+            return MCH_TargetType.NO_TEAM_PLAYER;
+        }
+        return type;
+    }
+
     public static boolean canAttackEntity(DamageSource ds, Entity target) {
         return canAttackEntity(ds.getEntity(), target);
     }
@@ -263,7 +272,7 @@ public class MCH_Multiplay {
 
             for (Object o : list) {
                 Entity i = (Entity) o;
-                if (canSpotEntityWithFilter(targetFilter, i)) {
+                if (!i.isDead && canSpotEntityWithFilter(targetFilter, i)) {
                     MCH_TargetType stopType = canSpotEntity(player, posX, posY, posZ, i, true);
                     if (stopType != MCH_TargetType.NONE && stopType != MCH_TargetType.SAME_TEAM_PLAYER) {
                         double dist = i.getDistanceSq(pos.xCoord, pos.yCoord, pos.zCoord);
@@ -316,15 +325,15 @@ public class MCH_Multiplay {
         ve = vs.addVector(ve.xCoord * 300.0D, ve.yCoord * 300.0D, ve.zCoord * 300.0D);
         MovingObjectPosition mop = player.worldObj.rayTraceBlocks(vs, ve, true);
         if (mop != null && mop.typeOfHit == MovingObjectType.BLOCK) {
-            sendMarkPointToSameTeam((EntityPlayer) player, mop.blockX, mop.blockY + 2, mop.blockZ);
+            sendMarkPointToSameTeam(player, mop.blockX, mop.blockY + 2, mop.blockZ);
             return true;
         } else {
-            sendMarkPointToSameTeam((EntityPlayer) player, 0, 1000, 0);
+            sendMarkPointToSameTeam(player, 0, 1000, 0);
             return false;
         }
     }
 
-    public static void sendMarkPointToSameTeam(EntityPlayer player, int x, int y, int z) {
+    public static void sendMarkPointToSameTeam(EntityLivingBase player, int x, int y, int z) {
         ServerConfigurationManager svCnf = MinecraftServer.getServer().getConfigurationManager();
         for (Object o : svCnf.playerEntityList) {
             EntityPlayerMP notifyPlayer = (EntityPlayerMP) o;

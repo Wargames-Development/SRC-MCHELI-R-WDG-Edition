@@ -4,6 +4,7 @@ import mcheli.MCH_Config;
 import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.aircraft.MCH_AircraftControlMath;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.aircraft.MCH_PacketStatusRequest;
 import mcheli.aircraft.MCH_Rotor;
@@ -29,6 +30,8 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
     public static final byte FOLD_STAT_UNFOLDING = 3;
     public double prevRotationRotor = 0.0D;
     public double rotationRotor = 0.0D;
+    /** Unwrapped cosmetic phase for distant sampling; never used by flight or weapon simulation. */
+    public double presentationRotorPhase;
     public MCH_Rotor[] rotors;
     public byte lastFoldBladeStat;
     public int foldBladesCooldown;
@@ -72,9 +75,12 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
         }
 
         if (this.heliInfo == null) {
-            MCH_Lib.Log((Entity) this, "##### MCH_EntityHeli changeHeliType() Heli info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
-            this.setDead(true);
+            if (this.shouldDiscardForMissingAircraftInfo(type)) {
+                MCH_Lib.Log((Entity) this, "##### MCH_EntityHeli changeHeliType() Heli info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
+                this.setDead(true);
+            }
         } else {
+            this.markAircraftInfoResolved();
             this.setAcInfo(this.heliInfo);
             this.newSeats(this.getAcInfo().getNumSeatAndRack());
             this.createRotors();
@@ -120,6 +126,7 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
 
         this.setCurrentThrottle(par1NBTTagCompound.getDouble("RotorSpeed"));
         this.rotationRotor = par1NBTTagCompound.getDouble("rotetionRotor");
+        this.presentationRotorPhase = this.rotationRotor;
         this.setFoldBladeStat((byte) (par1NBTTagCompound.getBoolean("FoldBlade") ? 0 : 2));
         if (this.heliInfo == null) {
             this.heliInfo = MCH_HeliInfoManager.get(this.getTypeName());
@@ -292,6 +299,16 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
         return false;
     }
 
+    void exitHoveringModeByPilot() {
+        if (!this.isHoveringMode()) return;
+
+        this.switchHoveringMode(false);
+        // Only a successful pilot handoff replaces the saved descent collective.
+        if (!this.isHoveringMode() && !this.isDestroyed() && this.canUseFuel(true)) {
+            this.setCurrentThrottle(0.75D);
+        }
+    }
+
     public void onUpdateAircraft() {
         if (this.heliInfo == null) {
             this.changeType(this.getTypeName());
@@ -387,13 +404,15 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
     }
 
     public float getControlRotRoll(float mouseX, float mouseY, float tick) {
-        return mouseX;
+        // Combine mouse and keyboard before the shared mobility clamp.
+        float key = super.moveLeft == super.moveRight || MCH_Lib.getBlockIdY(this, 3, -3) != 0
+                ? 0.0F : (super.moveLeft ? -20.0F : 20.0F);
+        return mouseX + key * this.getAcInfo().mobilityRoll;
     }
 
     public void onUpdateAngles(float partialTicks) {
         if (!this.isDestroyed()) {
-            float rotRoll = !this.isHovering() ? 0.04F : 0.07F;
-            rotRoll = 1.0F - rotRoll * partialTicks;
+            float rotRoll = MCH_AircraftControlMath.retention(!this.isHovering() ? 0.96F : 0.93F, partialTicks);
             if ((double) this.getRotRoll() > 0.1D && this.getRotRoll() < 65.0F) {
                 this.setRotRoll(this.getRotRoll() * rotRoll);
             }
@@ -403,25 +422,25 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
             }
 
             if (MCH_Lib.getBlockIdY(this, 3, -3) == 0) {
-                if (super.moveLeft && !super.moveRight) {
-                    this.setRotRoll(this.getRotRoll() - 1.2F * partialTicks);
-                }
-
-                if (super.moveRight && !super.moveLeft) {
-                    this.setRotRoll(this.getRotRoll() + 1.2F * partialTicks);
+                // Hover mode disables mouse roll but still permits keyboard strafing.
+                if (this.isHovering()) {
+                    float key = super.moveLeft == super.moveRight ? 0.0F : (super.moveLeft ? -20.0F : 20.0F);
+                    this.setRotRoll(this.getRotRoll() + MCH_AircraftControlMath.rotationStep(
+                            key * this.getAcInfo().mobilityRoll, this.getAddRotationRollLimit(), this.getRollFactor(), partialTicks));
                 }
             } else {
                 if (MathHelper.abs(this.getRotPitch()) < 40.0F) {
-                    this.applyOnGroundPitch(0.97F);
+                    this.applyOnGroundPitch(MCH_AircraftControlMath.retention(0.97F, partialTicks));
                 }
 
-                if (this.heliInfo.isEnableFoldBlade && this.rotors.length > 0 && this.getFoldBladeStat() == 0 && !this.isDestroyed()) {
+                if (this.heliInfo.isEnableFoldBlade && this.rotors.length > 0 && this.getFoldBladeStat() == 0
+                        && this.getAcInfo().canRotOnGround) {
                     if (super.moveLeft && !super.moveRight) {
-                        this.setRotYaw(this.getRotYaw() - 0.5F * partialTicks);
+                        this.setRotYaw(this.getRotYaw() - 0.5F * this.getAcInfo().mobilityYawOnGround * partialTicks);
                     }
 
                     if (super.moveRight && !super.moveLeft) {
-                        this.setRotYaw(this.getRotYaw() + 0.5F * partialTicks);
+                        this.setRotYaw(this.getRotYaw() + 0.5F * this.getAcInfo().mobilityYawOnGround * partialTicks);
                     }
                 }
             }
@@ -523,7 +542,9 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
 
         this.prevRotationRotor = this.rotationRotor;
         float rp1 = (float) (1.0D - this.getCurrentThrottle());
-        this.rotationRotor += (double) ((1.0F - rp1 * rp1 * rp1) * this.getAcInfo().rotorSpeed);
+        double rotorStep = (double) ((1.0F - rp1 * rp1 * rp1) * this.getAcInfo().rotorSpeed);
+        this.presentationRotorPhase += rotorStep;
+        this.rotationRotor += rotorStep;
         this.rotationRotor %= 360.0D;
     }
 
@@ -579,11 +600,7 @@ public class MCH_EntityHeli extends MCH_EntityAircraft {
     }
 
     protected void onUpdate_ControlHovering() {
-        if (this.getCurrentThrottle() < 1.0D) {
-            this.addCurrentThrottle(0.03333333333333333D);
-        } else {
-            this.setCurrentThrottle(1.0D);
-        }
+        this.setCurrentThrottle(Math.min(1.0D, this.getCurrentThrottle() + 1.0D / 30.0D));
 
         if (!super.worldObj.isRemote) {
             boolean move = false;

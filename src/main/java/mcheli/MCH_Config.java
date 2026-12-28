@@ -50,24 +50,50 @@ public class MCH_Config {
     public static MCH_ConfigPrm KeySwitchWeapon2;
     public static MCH_ConfigPrm KeySwWeaponMode;
     public static MCH_ConfigPrm KeyZoom;
+    public static MCH_ConfigPrm KeyVehicleZoom;
     public static MCH_ConfigPrm KeyCameraMode;
     public static MCH_ConfigPrm KeyUnmount;
     public static MCH_ConfigPrm KeyFlare;
     public static MCH_ConfigPrm KeyExtra;
-    public static MCH_ConfigPrm KeyCameraDistUp;
-    public static MCH_ConfigPrm KeyCameraDistDown;
+    public static MCH_ConfigPrm KeyVehicleHints;
+    public static MCH_ConfigPrm KeyVehicleDismount;
+    public static MCH_ConfigPrm KeyVehicleModifier;
+    public static MCH_ConfigPrm KeyAlternateAirburst;
+    public static MCH_ConfigPrm KeyModifiedPreviousSeat;
+    public static MCH_ConfigPrm KeyModifiedNextSeat;
+    public static MCH_ConfigPrm KeyGpsControl;
+    public static MCH_ConfigPrm KeyGpsShift;
+    public static MCH_ConfigPrm KeyVehicleDetails;
+    public static MCH_ConfigPrm KeyVehicleBrake;
+    public static MCH_ConfigPrm KeyAircraftThrottleUp;
+    public static MCH_ConfigPrm KeyAircraftThrottleDown;
+    public static MCH_ConfigPrm KeyVehicleAcm;
+    public static MCH_ConfigPrm KeyVehicleHatch;
+    public static MCH_ConfigPrm KeyC5mCargoHatch;
+    public static MCH_ConfigPrm KeyVehicleNextSeat;
+    public static MCH_ConfigPrm KeyVehiclePreviousSeat;
     public static MCH_ConfigPrm KeyFreeLook;
     public static MCH_ConfigPrm KeyGUI;
     public static MCH_ConfigPrm KeyGearUpDown;
+    public static MCH_ConfigPrm KeyLaserDesignation;
     public static MCH_ConfigPrm KeyPutToRack;
     public static MCH_ConfigPrm KeyDownFromRack;
     public static MCH_ConfigPrm KeyScoreboard;
     public static MCH_ConfigPrm KeyMultiplayManager;
     public static MCH_ConfigPrm KeyChaff;
+    public static MCH_ConfigPrm KeyCountermeasureProgram;
     public static MCH_ConfigPrm KeyMaintenance;
     public static MCH_ConfigPrm KeyAPS;
     public static MCH_ConfigPrm KeyECMJammer;
     public static MCH_ConfigPrm KeyAirburstDistReset;
+    public static MCH_ConfigPrm KeyOpenGPSPanel;
+    public static MCH_ConfigPrm KeyFireControlLock;
+    public static MCH_ConfigPrm KeyCycleRadarTarget;
+    public static MCH_ConfigPrm KeyRadarSwitch;
+    public static MCH_ConfigPrm KeyAircraftRadarSwitch;
+    public static MCH_ConfigPrm KeyMarkGunnerGPS;
+    public static MCH_ConfigPrm KeyHoldClearAllGps;
+    public static MCH_ConfigPrm KeyHoldDeleteAimedGps;
     public static List DamageVs;
     public static List IgnoreBulletHitList;
     public static MCH_ConfigPrm IgnoreBulletHitItem;
@@ -87,6 +113,9 @@ public class MCH_Config {
     public static List CommandPermissionList;
     public static MCH_ConfigPrm TestMode;
     public static MCH_ConfigPrm EnableCommand;
+    public static MCH_ConfigPrm EnableTechTreeGameplay;
+    public static MCH_ConfigPrm EnableWGCoreIntegration;
+    public static MCH_ConfigPrm EconomyKeepOnDeath;
     public static MCH_ConfigPrm PlaceableOnSpongeOnly;
     public static MCH_ConfigPrm HideKeybind;
     public static MCH_ConfigPrm ItemDamage;
@@ -95,6 +124,7 @@ public class MCH_Config {
     public static MCH_ConfigPrm Collision_DestroyBlock;
     public static MCH_ConfigPrm Explosion_DestroyBlock;
     public static MCH_ConfigPrm Explosion_FlamingBlock;
+    public static MCH_ConfigPrm NTMExplosionDamageMultiplier;
     public static MCH_ConfigPrm BulletBreakableBlock;
     public static MCH_ConfigPrm Collision_Car_BreakableBlock;
     public static MCH_ConfigPrm Collision_Car_NoBreakableBlock;
@@ -115,6 +145,12 @@ public class MCH_Config {
     public static MCH_ConfigPrm AutoThrottleDownTank;
     public static MCH_ConfigPrm DisableItemRender;
     public static MCH_ConfigPrm RenderDistanceWeight;
+    public static MCH_ConfigPrm VehicleLodRenderDistance;
+
+    public static double vehicleRenderDistance() {
+        return VehicleLodRenderDistance == null ? 750.0D
+            : Math.max(1, Math.min(4096, VehicleLodRenderDistance.prmInt));
+    }
     public static MCH_ConfigPrm MobRenderDistanceWeight;
     public static MCH_ConfigPrm CreativeTabIcon;
     public static MCH_ConfigPrm CreativeTabIconHeli;
@@ -130,6 +166,7 @@ public class MCH_Config {
     public static MCH_ConfigPrm EnableModEntityRender;
     public static MCH_ConfigPrm DisableRenderLivingSpecials;
     public static MCH_ConfigPrm PreventingBroken;
+    public static MCH_ConfigPrm EnableSurvivalVehiclePickup;
     public static MCH_ConfigPrm DropItemInCreativeMode;
     public static MCH_ConfigPrm BreakableOnlyPickaxe;
     public static MCH_ConfigPrm InvertMouse;
@@ -138,6 +175,7 @@ public class MCH_Config {
     public static MCH_ConfigPrm MouseControlStickModePlane;
     public static MCH_ConfigPrm MouseControlFlightSimMode;
     public static MCH_ConfigPrm SwitchWeaponWithMouseWheel;
+    public static MCH_ConfigPrm CycleRadarWithMouseWheel;
     public static MCH_ConfigPrm AllPlaneSpeed;
     public static MCH_ConfigPrm AllHeliSpeed;
     public static MCH_ConfigPrm AllTankSpeed;
@@ -167,6 +205,17 @@ public class MCH_Config {
     public static MCH_ConfigPrm RangeOfGunner_VsMonster_Horizontal;
     public static MCH_ConfigPrm RangeOfGunner_VsPlayer_Vertical;
     public static MCH_ConfigPrm RangeOfGunner_VsPlayer_Horizontal;
+    public static MCH_ConfigPrm GunnerPlaneSearchRadiusAir;
+    public static MCH_ConfigPrm GunnerPlaneSearchRadiusGround;
+    public static MCH_ConfigPrm GunnerPlaneSearchAltitudeWindow;
+    public static MCH_ConfigPrm GunnerPlaneStateSearchMin;
+    public static MCH_ConfigPrm GunnerPlaneStateSearchMax;
+    public static MCH_ConfigPrm GunnerPlaneStateFocusMin;
+    public static MCH_ConfigPrm GunnerPlaneStateFocusMax;
+    public static MCH_ConfigPrm GunnerPlaneStateAttackMin;
+    public static MCH_ConfigPrm GunnerPlaneStateAttackMax;
+    public static MCH_ConfigPrm GunnerPlaneStateDisengageMin;
+    public static MCH_ConfigPrm GunnerPlaneStateDisengageMax;
     public static MCH_ConfigPrm FixVehicleAtPlacedPoint;
     public static MCH_ConfigPrm KillPassengersWhenDestroyed;
     public static MCH_ConfigPrm ItemID_Fuel;
@@ -223,35 +272,61 @@ public class MCH_Config {
         KeyDown = new MCH_ConfigPrm("KeyDown", 31);
         KeyRight = new MCH_ConfigPrm("KeyRight", 32);
         KeyLeft = new MCH_ConfigPrm("KeyLeft", 30);
-        KeySwitchMode = new MCH_ConfigPrm("KeySwitchGunner", 35);
-        KeySwitchHovering = new MCH_ConfigPrm("KeySwitchHovering", 57);
+        KeySwitchMode = new MCH_ConfigPrm("KeySwitchGunner", 34);
+        KeySwitchHovering = new MCH_ConfigPrm("KeySwitchHovering", 35);
         KeyEjectHeli = new MCH_ConfigPrm("KeyEjectHeli", 54);
         KeyAttack = new MCH_ConfigPrm("KeyAttack", -100);
         KeyUseWeapon = new MCH_ConfigPrm("KeyUseWeapon", -100);
-        KeyCurrentWeaponLock = new MCH_ConfigPrm("KeyCurrentWeaponLock", -99);
-        KeySwitchWeapon1 = new MCH_ConfigPrm("KeySwitchWeapon1", -98);
-        KeySwitchWeapon2 = new MCH_ConfigPrm("KeySwitchWeapon2", 34);
-        KeySwWeaponMode = new MCH_ConfigPrm("KeySwitchWeaponMode", 45);
-        KeyZoom = new MCH_ConfigPrm("KeyZoom", 44);
-        KeyCameraMode = new MCH_ConfigPrm("KeyCameraMode", 46);
-        KeyUnmount = new MCH_ConfigPrm("KeyUnmountMob", 21);
-        KeyFlare = new MCH_ConfigPrm("KeyFlare", 47);
-        KeyChaff = new MCH_ConfigPrm("KeyChaff", 47);
-        KeyMaintenance = new MCH_ConfigPrm("KeyMaintenance", 47);
-        KeyAPS = new MCH_ConfigPrm("KeyAPS", 47);
-        KeyECMJammer = new MCH_ConfigPrm("KeyECMJammer", 47);
-        KeyAirburstDistReset = new MCH_ConfigPrm("KeyAirburstDistReset", -99);
-        KeyExtra = new MCH_ConfigPrm("KeyExtra", 33);
-        KeyCameraDistUp = new MCH_ConfigPrm("KeyCameraDistanceUp", 201);
-        KeyCameraDistDown = new MCH_ConfigPrm("KeyCameraDistanceDown", 209);
-        KeyFreeLook = new MCH_ConfigPrm("KeyFreeLook", 29);
+        KeyCurrentWeaponLock = new MCH_ConfigPrm("KeyVehicleWeaponLock", 40);
+        KeySwitchWeapon1 = new MCH_ConfigPrm("KeyVehiclePreviousWeapon", 0);
+        KeySwitchWeapon2 = new MCH_ConfigPrm("KeyVehicleNextWeapon", 0);
+        KeySwWeaponMode = new MCH_ConfigPrm("KeySwitchWeaponMode", 21);
+        KeyZoom = new MCH_ConfigPrm("KeyZoom", -99);
+        KeyVehicleZoom = new MCH_ConfigPrm("KeyVehicleZoom", -99);
+        KeyCameraMode = new MCH_ConfigPrm("KeyCameraMode", 47);
+        KeyUnmount = new MCH_ConfigPrm("KeyUnmountMob", 39);
+        KeyFlare = new MCH_ConfigPrm("KeyFlare", 45);
+        KeyChaff = new MCH_ConfigPrm("KeyChaff", 46);
+        KeyCountermeasureProgram = new MCH_ConfigPrm("KeyCountermeasureProgram", 31);
+        KeyMaintenance = new MCH_ConfigPrm("KeyMaintenance", 48);
+        KeyAPS = new MCH_ConfigPrm("KeyAPS", 46);
+        KeyECMJammer = new MCH_ConfigPrm("KeyVehicleECM", 17);
+        KeyAirburstDistReset = new MCH_ConfigPrm("KeyVehicleAirburst", 0);
+        KeyOpenGPSPanel = new MCH_ConfigPrm("KeyOpenGPSPanel", 37);
+        KeyFireControlLock = new MCH_ConfigPrm("KeyVehicleHardLock", 33);
+        KeyCycleRadarTarget = new MCH_ConfigPrm("KeyCycleRadarTarget", 0);
+        KeyRadarSwitch = new MCH_ConfigPrm("KeyRadarSwitch", 18);
+        KeyAircraftRadarSwitch = new MCH_ConfigPrm("KeyAircraftRadarSwitch", 18);
+        KeyMarkGunnerGPS = new MCH_ConfigPrm("KeyVehicleDesignateGps", -98);
+        KeyHoldClearAllGps = new MCH_ConfigPrm("KeyHoldClearAllGps", -98);
+        KeyHoldDeleteAimedGps = new MCH_ConfigPrm("KeyHoldDeleteAimedGps", 0);
+        KeyExtra = new MCH_ConfigPrm("KeyVehicleUtility", 25);
+        KeyVehicleHints = new MCH_ConfigPrm("KeyVehicleHints", 15);
+        KeyVehicleDismount = new MCH_ConfigPrm("KeyVehicleDismount", 57);
+        KeyAlternateAirburst = new MCH_ConfigPrm("KeyAlternateAirburst", -98);
+        KeyModifiedPreviousSeat = new MCH_ConfigPrm("KeyModifiedPreviousSeat", 11);
+        KeyModifiedNextSeat = new MCH_ConfigPrm("KeyModifiedNextSeat", 10);
+        KeyGpsControl = new MCH_ConfigPrm("KeyGpsControl", 29);
+        KeyGpsShift = new MCH_ConfigPrm("KeyGpsShift", 42);
+        KeyVehicleDetails = new MCH_ConfigPrm("KeyVehicleDetails", 42);
+        KeyVehicleModifier = new MCH_ConfigPrm("KeyVehicleModifier", 56);
+        KeyVehicleBrake = new MCH_ConfigPrm("KeyVehicleBrake", org.lwjgl.input.Keyboard.KEY_LSHIFT);
+        KeyAircraftThrottleUp = new MCH_ConfigPrm("KeyAircraftThrottleUp", 42);
+        KeyAircraftThrottleDown = new MCH_ConfigPrm("KeyAircraftThrottleDown", 29);
+        KeyVehicleAcm = new MCH_ConfigPrm("KeyAircraftAcmToggle", 16);
+        KeyVehicleHatch = new MCH_ConfigPrm("KeyVehicleHatch", 0);
+        KeyC5mCargoHatch = new MCH_ConfigPrm("KeyC5mCargoHatch", -96);
+        KeyVehicleNextSeat = new MCH_ConfigPrm("KeyVehicleNextSeat", 10);
+        KeyVehiclePreviousSeat = new MCH_ConfigPrm("KeyVehiclePreviousSeat", 11);
+        KeyFreeLook = new MCH_ConfigPrm("KeyVehicleFreelookToggle", -98);
         KeyGUI = new MCH_ConfigPrm("KeyGUI", 19);
-        KeyGearUpDown = new MCH_ConfigPrm("KeyGearUpDown", 48);
+        KeyGearUpDown = new MCH_ConfigPrm("KeyGearUpDown", 38);
+        KeyLaserDesignation = new MCH_ConfigPrm("KeyLaserDesignation", -99);
         KeyPutToRack = new MCH_ConfigPrm("KeyPutToRack", 36);
         KeyDownFromRack = new MCH_ConfigPrm("KeyDownFromRack", 22);
-        KeyScoreboard = new MCH_ConfigPrm("KeyScoreboard", 38);
-        KeyMultiplayManager = new MCH_ConfigPrm("KeyMultiplayManager", 50);
-        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyCameraDistUp, KeyCameraDistDown, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset};
+        KeyScoreboard = new MCH_ConfigPrm("KeyScoreboard", 184);
+        KeyMultiplayManager = new MCH_ConfigPrm("KeyMultiplayManager", 0);
+        KeyConfig = new MCH_ConfigPrm[]{KeyUp, KeyDown, KeyRight, KeyLeft, KeySwitchMode, KeySwitchHovering, KeySwitchWeapon1, KeySwitchWeapon2, KeySwWeaponMode, KeyZoom, KeyCameraMode, KeyUnmount, KeyFlare, KeyExtra, KeyVehicleHints, KeyVehicleDismount, KeyAircraftThrottleUp, KeyAircraftThrottleDown, KeyVehicleAcm, KeyVehicleHatch, KeyC5mCargoHatch, KeyVehicleNextSeat, KeyVehiclePreviousSeat, KeyCurrentWeaponLock, KeyUseWeapon, KeyFreeLook, KeyGUI, KeyGearUpDown, KeyLaserDesignation, KeyPutToRack, KeyDownFromRack, KeyScoreboard, KeyMultiplayManager, KeyChaff, KeyCountermeasureProgram, KeyMaintenance, KeyAPS, KeyECMJammer, KeyAirburstDistReset, KeyOpenGPSPanel, KeyFireControlLock, KeyCycleRadarTarget, KeyRadarSwitch, KeyAircraftRadarSwitch, KeyMarkGunnerGPS, KeyVehicleModifier, KeyVehicleBrake, KeyEjectHeli, KeyAlternateAirburst, KeyModifiedPreviousSeat, KeyModifiedNextSeat, KeyGpsControl, KeyGpsShift, KeyVehicleDetails, KeyHoldClearAllGps, KeyHoldDeleteAimedGps, KeyVehicleZoom};
         DamageVs = new ArrayList();
         CommandPermission = new ArrayList();
         CommandPermissionList = new ArrayList();
@@ -259,6 +334,12 @@ public class MCH_Config {
         IgnoreBulletHitItem = new MCH_ConfigPrm("IgnoreBulletHit", "");
         TestMode = new MCH_ConfigPrm("TestMode", false);
         EnableCommand = new MCH_ConfigPrm("EnableCommand", true);
+        EnableTechTreeGameplay = new MCH_ConfigPrm("EnableTechTreeGameplay", false);
+        EnableTechTreeGameplay.desc = ";EnableTechTreeGameplay = false: disable tech tree GUI/actions and economy rewards from kills";
+        EnableWGCoreIntegration = new MCH_ConfigPrm("EnableWGCoreIntegration", true);
+        EnableWGCoreIntegration.desc = ";EnableWGCoreIntegration = true: use WGCore protections when WGCore is installed; otherwise use native MCHeli behavior";
+        EconomyKeepOnDeath = new MCH_ConfigPrm("EconomyKeepOnDeath", true);
+        EconomyKeepOnDeath.desc = ";EconomyKeepOnDeath = true: keep SL/GE/RP on death; false: reset by death clone";
         PlaceableOnSpongeOnly = new MCH_ConfigPrm("PlaceableOnSpongeOnly", false);
         MultiThreadedModelLoading = new MCH_ConfigPrm("MultiThreadedModelLoading", true);
         HideKeybind = new MCH_ConfigPrm("HideKeybind", false);
@@ -267,7 +348,10 @@ public class MCH_Config {
         AutoRepairHP = new MCH_ConfigPrm("AutoRepairHP", 1D);
         Collision_DestroyBlock = new MCH_ConfigPrm("Collision_DestroyBlock", true);
         Explosion_DestroyBlock = new MCH_ConfigPrm("Explosion_DestroyBlock", true);
+        Explosion_DestroyBlock.desc = ";Explosion_DestroyBlock = false: keep explosion damage/effects but disable all MCHeli/HBM terrain destruction";
         Explosion_FlamingBlock = new MCH_ConfigPrm("Explosion_FlamingBlock", true);
+        NTMExplosionDamageMultiplier = new MCH_ConfigPrm("NTMExplosionDamageMultiplier", 2.5D);
+        NTMExplosionDamageMultiplier.desc = ";Multiplier applied to NTM explosion damage received by MCHeli aircraft and vehicles";
         Collision_Car_BreakableBlock = new MCH_ConfigPrm("Collision_Car_BreakableBlock", "double_plant, glass_pane,stained_glass_pane");
         Collision_Car_NoBreakableBlock = new MCH_ConfigPrm("Collision_Car_NoBreakBlock", "torch");
         Collision_Car_BreakableMaterial = new MCH_ConfigPrm("Collision_Car_BreakableMaterial", "cactus, cake, gourd, leaves, vine, plants");
@@ -289,6 +373,8 @@ public class MCH_Config {
         DisableItemRender = new MCH_ConfigPrm("DisableItemRender", 1);
         DisableItemRender.desc = ";DisableItemRender = 0 ~ 3 (1 = Recommended)";
         RenderDistanceWeight = new MCH_ConfigPrm("RenderDistanceWeight", 1000.0D);
+        VehicleLodRenderDistance = new MCH_ConfigPrm("VehicleLodRenderDistance", 750);
+        VehicleLodRenderDistance.desc = ";Client vehicle model/LOD visibility in blocks (1-4096). Does not change tracking, radar, locks or missiles.";
         MobRenderDistanceWeight = new MCH_ConfigPrm("MobRenderDistanceWeight", 10.0D);
         CreativeTabIcon = new MCH_ConfigPrm("CreativeTabIconItem", "fuel");
         CreativeTabIconHeli = new MCH_ConfigPrm("CreativeTabIconHeli", "ah-64");
@@ -307,6 +393,8 @@ public class MCH_Config {
         EnableModEntityRender = new MCH_ConfigPrm("EnableModEntityRender", true);
         DisableRenderLivingSpecials = new MCH_ConfigPrm("DisableRenderLivingSpecials", true);
         PreventingBroken = new MCH_ConfigPrm("PreventingBroken", false);
+        EnableSurvivalVehiclePickup = new MCH_ConfigPrm("EnableSurvivalVehiclePickup", false);
+        EnableSurvivalVehiclePickup.desc = ";Allow survival vehicle pickup by default. Vehicle definitions may override with SurvivalPickup = true/false. PreventingBroken still disables all survival pickup.";
         DropItemInCreativeMode = new MCH_ConfigPrm("DropItemInCreativeMode", false);
         BreakableOnlyPickaxe = new MCH_ConfigPrm("BreakableOnlyPickaxe", false);
         InvertMouse = new MCH_ConfigPrm("InvertMouse", false);
@@ -316,6 +404,7 @@ public class MCH_Config {
         MouseControlFlightSimMode = new MCH_ConfigPrm("MouseControlFlightSimMode", false);
         MouseControlFlightSimMode.desc = ";MouseControlFlightSimMode = true ( Yaw:key, Roll=mouse )";
         SwitchWeaponWithMouseWheel = new MCH_ConfigPrm("SwitchWeaponWithMouseWheel", true);
+        CycleRadarWithMouseWheel = new MCH_ConfigPrm("CycleRadarWithMouseWheel", true);
         AllHeliSpeed = new MCH_ConfigPrm("AllHeliSpeed", 1.0D);
         AllPlaneSpeed = new MCH_ConfigPrm("AllPlaneSpeed", 1.0D);
         AllTankSpeed = new MCH_ConfigPrm("AllTankSpeed", 1.0D);
@@ -334,7 +423,7 @@ public class MCH_Config {
         wrenchdropitem = new MCH_ConfigPrm("wrenchdropitem", false);
         StingerLockRange.validVer = "1.0.0";
         DefaultExplosionParticle = new MCH_ConfigPrm("DefaultExplosionParticle", false);
-        RangeFinderSpotDist = new MCH_ConfigPrm("RangeFinderSpotDist", 400);
+        RangeFinderSpotDist = new MCH_ConfigPrm("RangeFinderSpotDist", 1500);
         RangeFinderSpotTime = new MCH_ConfigPrm("RangeFinderSpotTime", 15);
         RangeFinderConsume = new MCH_ConfigPrm("RangeFinderConsume", true);
         EnablePutRackInFlying = new MCH_ConfigPrm("EnablePutRackInFlying", true);
@@ -349,11 +438,22 @@ public class MCH_Config {
         RangeOfGunner_VsMonster_Vertical = new MCH_ConfigPrm("RangeOfGunner_VsMonster_Vertical", 160);
         RangeOfGunner_VsPlayer_Horizontal = new MCH_ConfigPrm("RangeOfGunner_VsPlayer_Horizontal", 200);
         RangeOfGunner_VsPlayer_Vertical = new MCH_ConfigPrm("RangeOfGunner_VsPlayer_Vertical", 300);
+        GunnerPlaneSearchRadiusAir = new MCH_ConfigPrm("GunnerPlaneSearchRadiusAir", 500);
+        GunnerPlaneSearchRadiusGround = new MCH_ConfigPrm("GunnerPlaneSearchRadiusGround", 320);
+        GunnerPlaneSearchAltitudeWindow = new MCH_ConfigPrm("GunnerPlaneSearchAltitudeWindow", 260);
+        GunnerPlaneStateSearchMin = new MCH_ConfigPrm("GunnerPlaneStateSearchMin", 40);
+        GunnerPlaneStateSearchMax = new MCH_ConfigPrm("GunnerPlaneStateSearchMax", 120);
+        GunnerPlaneStateFocusMin = new MCH_ConfigPrm("GunnerPlaneStateFocusMin", 20);
+        GunnerPlaneStateFocusMax = new MCH_ConfigPrm("GunnerPlaneStateFocusMax", 50);
+        GunnerPlaneStateAttackMin = new MCH_ConfigPrm("GunnerPlaneStateAttackMin", 80);
+        GunnerPlaneStateAttackMax = new MCH_ConfigPrm("GunnerPlaneStateAttackMax", 180);
+        GunnerPlaneStateDisengageMin = new MCH_ConfigPrm("GunnerPlaneStateDisengageMin", 100);
+        GunnerPlaneStateDisengageMax = new MCH_ConfigPrm("GunnerPlaneStateDisengageMax", 220);
         FixVehicleAtPlacedPoint = new MCH_ConfigPrm("FixVehicleAtPlacedPoint", true);
         KillPassengersWhenDestroyed = new MCH_ConfigPrm("KillPassengersWhenDestroyed", true);
         hitMarkColorAlpha = 1.0F;
         hitMarkColorRGB = 16711680;
-        ItemRecipe_Fuel = new MCH_ConfigPrm("ItemRecipe_Fuel", "\"ICI\", \"III\", I, iron_ingot, C, coal");
+        ItemRecipe_Fuel = new MCH_ConfigPrm("ItemRecipe_Fuel", "");
         ItemRecipe_GLTD = new MCH_ConfigPrm("ItemRecipe_GLTD", "\" B \", \"IDI\", \"IRI\", B, iron_block, I, iron_ingot, D, diamond, R, redstone");
         ItemRecipe_Chain = new MCH_ConfigPrm("ItemRecipe_Chain", "\"I I\", \"III\", \"I I\", I, iron_ingot");
         ItemRecipe_Parachute = new MCH_ConfigPrm("ItemRecipe_Parachute", "\"WWW\", \"S S\", \" W \", W, wool, S, string");
@@ -382,7 +482,7 @@ public class MCH_Config {
         ItemID_StingerMissile = new MCH_ConfigPrm("ItemID_StingerMissile", 28901);
         BlockID_DraftingTableOFF = new MCH_ConfigPrm("BlockID_DraftingTable", 3450);
         BlockID_DraftingTableON = new MCH_ConfigPrm("BlockID_DraftingTableON", 3451);
-        General = new MCH_ConfigPrm[]{TestMode, EnableCommand, null, PlaceableOnSpongeOnly, ItemDamage, ItemFuel, AutoRepairHP, Explosion_DestroyBlock, Explosion_FlamingBlock, BulletBreakableBlock, Collision_DestroyBlock, Collision_Car_BreakableBlock, Collision_Car_BreakableMaterial, Collision_Tank_BreakableBlock, Collision_Tank_BreakableMaterial, Collision_EntityDamage, Collision_EntityTankDamage, InfinityAmmo, InfinityFuel, DismountAll, MountMinecartHeli, MountMinecartPlane, MountMinecartVehicle, MountMinecartTank, PreventingBroken, DropItemInCreativeMode, BreakableOnlyPickaxe, AllHeliSpeed, AllPlaneSpeed, AllTankSpeed, HurtResistantTime, StingerLockRange, delayrangeloader, bombletloader, wrenchdropitem, RangeFinderSpotDist, RangeFinderSpotTime, RangeFinderConsume, EnablePutRackInFlying, EnableDebugBoundingBox, null, InvertMouse, MouseSensitivity, MouseControlStickModeHeli, MouseControlStickModePlane, MouseControlFlightSimMode, AutoThrottleDownHeli, AutoThrottleDownPlane, AutoThrottleDownTank, SwitchWeaponWithMouseWheel, LWeaponAutoFire, DisableItemRender, HideKeybind, RenderDistanceWeight, MobRenderDistanceWeight, CreativeTabIcon, CreativeTabIconHeli, CreativeTabIconPlane, CreativeTabIconTank, CreativeTabIconVehicle, DisableShader, DefaultExplosionParticle, AliveTimeOfCartridge, HitMarkColor, HitBoxDelayTick, SmoothShading, EnableModEntityRender, DisableRenderLivingSpecials, DisplayHUDThirdPerson, DisableCameraDistChange, EnableReplaceTextureManager, DisplayEntityMarker, EntityMarkerSize, BlockMarkerSize, ReplaceRenderViewEntity, null, ItemRecipe_Fuel, ItemRecipe_GLTD, ItemRecipe_Chain, ItemRecipe_Parachute, ItemRecipe_Container, ItemRecipe_UavStation[0], ItemRecipe_UavStation[1], ItemRecipe_DraftingTable, ItemRecipe_Wrench, ItemRecipe_RangeFinder, ItemRecipe_Stinger, ItemRecipe_StingerMissile, ItemRecipe_Javelin, ItemRecipe_JavelinMissile, ItemRecipe_Rpg, ItemRecipe_RpgMissile};
+        General = new MCH_ConfigPrm[]{TestMode, EnableCommand, EnableTechTreeGameplay, EnableWGCoreIntegration, EconomyKeepOnDeath, null, PlaceableOnSpongeOnly, ItemDamage, ItemFuel, AutoRepairHP, Explosion_DestroyBlock, Explosion_FlamingBlock, NTMExplosionDamageMultiplier, BulletBreakableBlock, Collision_DestroyBlock, Collision_Car_BreakableBlock, Collision_Car_BreakableMaterial, Collision_Tank_BreakableBlock, Collision_Tank_BreakableMaterial, Collision_EntityDamage, Collision_EntityTankDamage, InfinityAmmo, InfinityFuel, DismountAll, MountMinecartHeli, MountMinecartPlane, MountMinecartVehicle, MountMinecartTank, PreventingBroken, EnableSurvivalVehiclePickup, DropItemInCreativeMode, BreakableOnlyPickaxe, AllHeliSpeed, AllPlaneSpeed, AllTankSpeed, HurtResistantTime, StingerLockRange, delayrangeloader, bombletloader, wrenchdropitem, RangeFinderSpotDist, RangeFinderSpotTime, RangeFinderConsume, EnablePutRackInFlying, EnableDebugBoundingBox, null, InvertMouse, MouseSensitivity, MouseControlStickModeHeli, MouseControlStickModePlane, MouseControlFlightSimMode, AutoThrottleDownHeli, AutoThrottleDownPlane, AutoThrottleDownTank, SwitchWeaponWithMouseWheel, CycleRadarWithMouseWheel, LWeaponAutoFire, DisableItemRender, HideKeybind, RenderDistanceWeight, VehicleLodRenderDistance, MobRenderDistanceWeight, CreativeTabIcon, CreativeTabIconHeli, CreativeTabIconPlane, CreativeTabIconTank, CreativeTabIconVehicle, DisableShader, DefaultExplosionParticle, AliveTimeOfCartridge, HitMarkColor, HitBoxDelayTick, GunnerPlaneSearchRadiusAir, GunnerPlaneSearchRadiusGround, GunnerPlaneSearchAltitudeWindow, GunnerPlaneStateSearchMin, GunnerPlaneStateSearchMax, GunnerPlaneStateFocusMin, GunnerPlaneStateFocusMax, GunnerPlaneStateAttackMin, GunnerPlaneStateAttackMax, GunnerPlaneStateDisengageMin, GunnerPlaneStateDisengageMax, SmoothShading, EnableModEntityRender, DisableRenderLivingSpecials, DisplayHUDThirdPerson, DisableCameraDistChange, EnableReplaceTextureManager, DisplayEntityMarker, EntityMarkerSize, BlockMarkerSize, ReplaceRenderViewEntity, null, ItemRecipe_Fuel, ItemRecipe_GLTD, ItemRecipe_Chain, ItemRecipe_Parachute, ItemRecipe_Container, ItemRecipe_UavStation[0], ItemRecipe_UavStation[1], ItemRecipe_DraftingTable, ItemRecipe_Wrench, ItemRecipe_RangeFinder, ItemRecipe_Stinger, ItemRecipe_StingerMissile, ItemRecipe_Javelin, ItemRecipe_JavelinMissile, ItemRecipe_Rpg, ItemRecipe_RpgMissile};
         DamageVsEntity = new MCH_Config.DamageFactor("DamageVsEntity");
         DamageVsLiving = new MCH_Config.DamageFactor("DamageVsLiving");
         DamageVsPlayer = new MCH_Config.DamageFactor("DamageVsPlayer");
@@ -539,6 +639,8 @@ public class MCH_Config {
             HurtResistantTime.prmDouble = 10000.0D;
         }
 
+        NTMExplosionDamageMultiplier.prmDouble = MCH_Lib.RNG(NTMExplosionDamageMultiplier.prmDouble, 0.0D, 100.0D);
+
         if (MobRenderDistanceWeight.prmDouble < 0.1D) {
             MobRenderDistanceWeight.prmDouble = 0.1D;
         } else if (MobRenderDistanceWeight.prmDouble > 100.0D) {
@@ -610,6 +712,17 @@ public class MCH_Config {
         PitchLimitMax.prmInt = (PitchLimitMax.prmInt > 80) ? 80 : (Math.max(PitchLimitMax.prmInt, 0));
         PitchLimitMin.prmInt = (PitchLimitMin.prmInt < -80) ? -80 : (Math.min(PitchLimitMin.prmInt, 0));
         RollLimit.prmInt = (RollLimit.prmInt > 80) ? 80 : (Math.max(RollLimit.prmInt, 0));
+        GunnerPlaneSearchRadiusAir.prmInt = Math.max(1, GunnerPlaneSearchRadiusAir.prmInt);
+        GunnerPlaneSearchRadiusGround.prmInt = Math.max(1, GunnerPlaneSearchRadiusGround.prmInt);
+        GunnerPlaneSearchAltitudeWindow.prmInt = Math.max(0, GunnerPlaneSearchAltitudeWindow.prmInt);
+        GunnerPlaneStateSearchMin.prmInt = Math.max(1, GunnerPlaneStateSearchMin.prmInt);
+        GunnerPlaneStateSearchMax.prmInt = Math.max(GunnerPlaneStateSearchMin.prmInt, GunnerPlaneStateSearchMax.prmInt);
+        GunnerPlaneStateFocusMin.prmInt = Math.max(1, GunnerPlaneStateFocusMin.prmInt);
+        GunnerPlaneStateFocusMax.prmInt = Math.max(GunnerPlaneStateFocusMin.prmInt, GunnerPlaneStateFocusMax.prmInt);
+        GunnerPlaneStateAttackMin.prmInt = Math.max(1, GunnerPlaneStateAttackMin.prmInt);
+        GunnerPlaneStateAttackMax.prmInt = Math.max(GunnerPlaneStateAttackMin.prmInt, GunnerPlaneStateAttackMax.prmInt);
+        GunnerPlaneStateDisengageMin.prmInt = Math.max(1, GunnerPlaneStateDisengageMin.prmInt);
+        GunnerPlaneStateDisengageMax.prmInt = Math.max(GunnerPlaneStateDisengageMin.prmInt, GunnerPlaneStateDisengageMax.prmInt);
         if (var10) {
             DamageVs.add(new MCH_ConfigPrm("DamageVsEntity", "3.0, flansmod"));
             DamageVs.add(new MCH_ConfigPrm("DamageMCHeliAircraftByExternal", "0.5, flansmod"));
@@ -630,8 +743,14 @@ public class MCH_Config {
 
     public void load() {
         MCH_InputFile file = new MCH_InputFile();
+        boolean hasLaserBinding = false;
         if (file.open(configFilePath)) {
             for (String str = file.readLine(); str != null; str = file.readLine()) {
+                int delimiter = str.indexOf('=');
+                if (delimiter >= 0) {
+                    String key = str.substring(0, delimiter).trim();
+                    if (key.equalsIgnoreCase(KeyLaserDesignation.name)) hasLaserBinding = true;
+                }
                 if (str.trim().equalsIgnoreCase("McHeliOutputDebugLog")) {
                     DebugLog = true;
                 } else {
@@ -645,7 +764,24 @@ public class MCH_Config {
             MCH_Lib.Log("" + (new File(configFilePath)).getAbsolutePath() + " not found.", new Object[0]);
         }
 
+        if (!hasLaserBinding && KeyGearUpDown.prmInt == 34 && KeyCurrentWeaponLock.prmInt == 38) {
+            KeyGearUpDown.prmInt = 38;
+            KeyCurrentWeaponLock.prmInt = 40;
+        }
+        // Retire the stock full-can recipe in existing configs without removing pack overrides.
+        if ("\"ICI\",\"III\",I,iron_ingot,C,coal".equalsIgnoreCase(ItemRecipe_Fuel.prmString.replaceAll("\\s+", ""))) {
+            ItemRecipe_Fuel.setPrm("");
+        }
+        // Upgrade the old stock spotting distance once. Later configs may explicitly choose 400.
+        if (legacyRangeFinderDefault(configVer, RangeFinderSpotDist.prmInt)) {
+            RangeFinderSpotDist.setPrm(RangeFinderSpotDist.prmIntDefault);
+        }
         this.correctionParameter();
+    }
+
+    static boolean legacyRangeFinderDefault(String version, int distance) {
+        return distance == 400 && version.matches("2\\.0\\.0_X[0-9]{1,3}")
+                && Integer.parseInt(version.substring("2.0.0_X".length())) <= 439;
     }
 
     private void readConfigData(String str) {

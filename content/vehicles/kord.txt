@@ -1,0 +1,47 @@
+DisplayName = Kord
+AddDisplayName = ru_RU, КОРД
+ItemID = 30033
+MaxHp = 50
+ThrottleUpDown = 0
+Speed = 0
+MobilityYawOnGround = 1.0
+Sound = none
+MinRotationPitch = -89.9
+MaxRotationPitch = 80
+MobilityRoll     = 5
+Gravity        = -0.17
+GravityInWater = -0.1
+DamageFactor   = 0.85
+EnableNightVision = false
+ThermalEnabled = false
+CameraPosition = 0.0, 1.225, 0.0
+CameraZoom = 2
+CameraRotationSpeed = 40
+MaxFuel           = 0
+FuelConsumption   = 0
+DefaultFreelook = true
+ThirdPersonDist = 4
+
+UnmountPosition = 0.0, 1.3, -1.7
+
+OnGroundPitchFactor = 0
+OnGroundRollFactor  = 0
+
+EnableBack = false
+
+Category = M.A
+
+CanMove = false
+CanRotation = false
+
+HudProfile = STANDARD
+
+AddGunnerSeat =  0.0, -0.2617, -1.9,   0.0, 1.225, 0.0,  true, -90, 90, false
+
+PivotTurnThrottle = 0.0
+
+AddPartWeapon = kord127, false, true, true, 0.0064, 0.6161, 0.5782, 0
+
+AddWeapon = kord127, 0, 0.7669, 1.6115, 0.0, -1.0, true, 1, 0, -25, 25, -37, 28
+
+AddRecipe = "IIF",  "DDD",  "XXX",  X, Iron_Block, I, Iron_Ingot, D, Dispenser, F, Flint_and_Steel

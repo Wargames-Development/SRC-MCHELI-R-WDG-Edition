@@ -21,6 +21,7 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
     public float vtolPitch = 0.2F;
     public boolean isEnableAutoPilot = false;
     public boolean isVariableSweepWing = false;
+    public boolean isEnableManualWingControl = false;
     public float sweepWingSpeed;
 
     public static Map<String, Integer> exhaustFlameTextureMap = new HashMap<>();
@@ -29,6 +30,7 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
         super(name);
         this.sweepWingSpeed = super.speed;
         this.motionFactor = 0.975F;
+        this.stepHeight = MCP_EntityPlane.MAX_TAXI_STEP;
     }
 
     public Item getItem() {
@@ -37,10 +39,6 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
 
     public float getDefaultRotorSpeed() {
         return 47.94F;
-    }
-
-    private float getDefaultStepHeight() {
-        return 0.6F;
     }
 
     public boolean haveNozzle() {
@@ -61,10 +59,6 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
 
     public int getDefaultMaxZoom() {
         return 8;
-    }
-
-    public String getDefaultHudName(int seatId) {
-        return seatId <= 0 ? "plane" : (seatId == 1 ? "plane" : "gunner");
     }
 
     public boolean isValidData() throws Exception {
@@ -129,6 +123,8 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
                 }
             } else if (item.compareTo("variablesweepwing") == 0) {
                 this.isVariableSweepWing = this.toBool(data);
+            } else if (item.compareTo("enablemanualwingcontrol") == 0) {
+                this.isEnableManualWingControl = this.toBool(data);
             } else if (item.compareTo("sweepwingspeed") == 0) {
                 this.sweepWingSpeed = this.toFloat(data, 0.0F, 5.0F);
             } else if (item.compareTo("enablevtol") == 0) {

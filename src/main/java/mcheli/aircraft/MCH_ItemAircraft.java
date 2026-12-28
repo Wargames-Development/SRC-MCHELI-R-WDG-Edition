@@ -3,6 +3,7 @@ package mcheli.aircraft;
 import mcheli.MCH_Achievement;
 import mcheli.MCH_Config;
 import mcheli.MCH_I18n;
+import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponInfoManager;
@@ -13,9 +14,6 @@ import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockDispenser;
 import net.minecraft.block.BlockSponge;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.settings.GameSettings;
-import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityMinecartEmpty;
 import net.minecraft.entity.player.EntityPlayer;
@@ -27,7 +25,9 @@ import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public abstract class MCH_ItemAircraft extends W_Item {
 
@@ -58,73 +58,91 @@ public abstract class MCH_ItemAircraft extends W_Item {
         MCH_AircraftInfo info = getAircraftInfo();
         if (info == null) return;
 
-        KeyBinding shift = Minecraft.getMinecraft().gameSettings.keyBindSneak;
+        if (info.category != null && !info.category.isEmpty() && !"zzz".equalsIgnoreCase(info.category)) {
+            lines.add("\u00a7b\u00a7oTier: " + info.category.replace("_", " "));
+        }
 
-        lines.add("\u00a7b\u00a7o" + info.displayName);
-
-        if (!GameSettings.isKeyDown(shift)) {
-            lines.add(MCH_I18n.format("aircraft.info.hold_shift", GameSettings.getKeyDisplayString(shift.getKeyCode())));
+        if (!showVehicleDetails()) {
+            lines.add(MCH_I18n.format("aircraft.info.hold_shift", MCH_MOD.proxy == null ? "Shift" : MCH_MOD.proxy.vehicleDetailsKeyName()));
         } else {
             lines.add("");
+            lines.add("\u00a79Vehicle\u00a77: " + info.maxHp + " HP | Speed "
+                + roundFloat(info.speed, 2) + " | Fuel " + info.maxFuel);
 
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.max_hp") + "\u00a77: " + info.maxHp);
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.engine_shutdown_threshold") + "\u00a77: " + info.engineShutdownThreshold + "%");
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.armor_min_damage") + "\u00a77: " + roundFloat(info.armorMinDamage, 2));
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.armor_max_damage") + "\u00a77: " + roundFloat(info.armorMaxDamage, 2));
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.armor_damage_factor") + "\u00a77: " + roundFloat(info.armorDamageFactor, 2));
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.throttle_up_down") + "\u00a77: " + roundFloat(info.throttleUpDown, 2));
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.camera_zoom") + "\u00a77: " + info.cameraZoom);
-            if (info.stealth != 0) {
-                lines.add("\u00a79" + MCH_I18n.format("aircraft.info.stealth") + "\u00a77: " + roundFloat(info.stealth, 2));
-            }
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.speed") + "\u00a77: " + roundFloat(info.speed, 2));
-            if (info.hasRWR) {
-                lines.add("\u00a79" + MCH_I18n.format("aircraft.info.radar_type") + "\u00a77: " + info.radarType);
-                lines.add("\u00a79" + MCH_I18n.format("aircraft.info.rwr_type") + "\u00a77: " + info.rwrType);
-            }
-            lines.add("\u00a79" + MCH_I18n.format("aircraft.info.armor_explosion_damage_multiplier") + "\u00a77: " + roundFloat(info.armorExplosionDamageMultiplier, 2));
-
-            lines.add("");
-            if (info.haveFlare()) {
-                lines.add("\u00a7e" + MCH_I18n.format("aircraft.info.flare"));
-            }
-            if (info.haveChaff()) {
-                lines.add("\u00a7e" + MCH_I18n.format("aircraft.info.chaff"));
-            }
-            if (info.haveAPS()) {
-                lines.add("\u00a7e" + MCH_I18n.format("aircraft.info.aps"));
-            }
-            if (info.haveMaintenance()) {
-                lines.add("\u00a7e" + MCH_I18n.format("aircraft.info.maintenance"));
-            }
-            if (info.hasPhotoelectricJammer) {
-                lines.add("\u00a7e" + MCH_I18n.format("aircraft.info.photoelectric_jammer"));
-            }
-            if (info.hasDIRCM) {
-                lines.add("\u00a7e" + MCH_I18n.format("aircraft.info.dircm"));
-            }
-            if (info.hasRWR) {
-                lines.add("\u00a7e" + MCH_I18n.format("aircraft.info.rwr"));
+            float radarRange = getGeneralRadarRange(info);
+            if (radarRange > 0.0F) {
+                lines.add("\u00a79Radar\u00a77: " + formatRange(radarRange));
             }
 
-            int num = info.getWeaponNum();
-            if (num > 0) {
-                lines.add("");
-                lines.add("\u00a79" + MCH_I18n.format("aircraft.info.weapon_list") + ": ");
-                for (int i = 0; i < num; i++) {
-                    String s = info.getWeaponSetNameById(i);
-                    if (s != null) {
-                        MCH_WeaponInfo wi = MCH_WeaponInfoManager.get(s);
-                        if (wi != null) {
-                            lines.add("\u00a77" + wi.displayName);
-                        }
-                    }
-                }
-            } else {
+            String systems = getSystemSummary(info);
+            if (!systems.isEmpty()) {
+                lines.add("\u00a79Systems\u00a77: " + systems);
+            }
+
+            Set<String> weaponNames = getWeaponNames(info);
+            lines.add("\u00a79Weapons\u00a77:");
+            if (weaponNames.isEmpty()) {
                 lines.add("\u00a77" + MCH_I18n.format("aircraft.info.no_weapon"));
+            } else {
+                for (String weaponName : weaponNames) {
+                    lines.add("\u00a77" + weaponName);
+                }
             }
-
         }
+    }
+
+    private static boolean showVehicleDetails() {
+        // Creative inventory tooltips do not update the player's sneaking state.
+        return MCH_MOD.proxy != null && MCH_MOD.proxy.isShiftKeyDown();
+    }
+
+    private static float getGeneralRadarRange(MCH_AircraftInfo info) {
+        float range = Math.max(info.airRadarRange, info.groundRadarRange);
+        if (info.enableRadar || info.enableBVR) {
+            range = Math.max(range, info.radarMaxTargetRange);
+        }
+        if (info.hasMortarRadar && info.mortarRadarMaxDist > 0.0D) {
+            range = Math.max(range, (float)info.mortarRadarMaxDist);
+        }
+        return range;
+    }
+
+    private static String formatRange(float range) {
+        int wholeRange = (int)range;
+        return (range == wholeRange ? Integer.toString(wholeRange) : Float.toString(roundFloat(range, 1))) + " m";
+    }
+
+    private static String getSystemSummary(MCH_AircraftInfo info) {
+        StringBuilder systems = new StringBuilder();
+        appendSummaryValue(systems, info.haveFlare(), "Flare");
+        appendSummaryValue(systems, info.haveChaff(), "Chaff");
+        appendSummaryValue(systems, info.haveECMJammer(), "ECM");
+        appendSummaryValue(systems, info.hasPhotoelectricJammer, "EO Jammer");
+        appendSummaryValue(systems, info.hasDIRCM, "DIRCM");
+        appendSummaryValue(systems, info.haveAPS(), "APS");
+        appendSummaryValue(systems, info.hasRWR, "RWR");
+        appendSummaryValue(systems, info.haveMaintenance(), "Repair");
+        return systems.toString();
+    }
+
+    private static void appendSummaryValue(StringBuilder summary, boolean enabled, String value) {
+        if (!enabled) return;
+        if (summary.length() > 0) summary.append(", ");
+        summary.append(value);
+    }
+
+    private static Set<String> getWeaponNames(MCH_AircraftInfo info) {
+        Set<String> weaponNames = new LinkedHashSet<String>();
+        for (int i = 0; i < info.getWeaponNum(); i++) {
+            String weaponName = info.getWeaponSetNameById(i);
+            if (weaponName == null) continue;
+
+            MCH_WeaponInfo weaponInfo = MCH_WeaponInfoManager.get(weaponName);
+            if (weaponInfo != null && weaponInfo.displayName != null && !weaponInfo.displayName.isEmpty()) {
+                weaponNames.add(weaponInfo.displayName + weaponInfo.getRangeDisplaySuffix());
+            }
+        }
+        return weaponNames;
     }
 
     public abstract MCH_AircraftInfo getAircraftInfo();
@@ -217,16 +235,42 @@ public abstract class MCH_ItemAircraft extends W_Item {
                 ac = null;
             } else {
                 if (!world.isRemote) {
-                    ac.getAcDataFromItem(itemStack);
-                    world.spawnEntityInWorld(ac);
+                    if (!spawnAircraftEntity(itemStack, world, ac)) {
+                        return null;
+                    }
                     MCH_Achievement.addStat(player, MCH_Achievement.welcome, 1);
-                }
-                if (!player.capabilities.isCreativeMode) {
-                    --itemStack.stackSize;
+                    if (!player.capabilities.isCreativeMode) {
+                        --itemStack.stackSize;
+                    }
                 }
             }
         }
         return ac;
+    }
+
+    public static boolean spawnAircraftEntity(ItemStack itemStack, World world, MCH_EntityAircraft ac) {
+        if (world == null) {
+            return false;
+        }
+        if (world.isRemote || ac == null || itemStack == null || ac.worldObj != world
+            || ac.isDead || ac.getAcInfo() == null || ac.getTypeName().isEmpty()) {
+            MCH_Lib.Log(world, "[Placement] Rejected invalid aircraft spawn: aircraft=%s, type=%s",
+                ac != null ? ac.getClass().getName() : "null", ac != null ? ac.getTypeName() : "null");
+            return false;
+        }
+
+        ac.getAcDataFromItem(itemStack);
+        if (!world.spawnEntityInWorld(ac)) {
+            MCH_Lib.Log(world, "[Placement] World rejected aircraft spawn: type=%s", ac.getTypeName());
+            return false;
+        }
+        if (!ac.finishSeatCreationAfterSpawn()) {
+            MCH_Lib.Log(world, "[Placement] Rolling back aircraft with incomplete seats: id=%d, type=%s",
+                Integer.valueOf(ac.getEntityId()), ac.getTypeName());
+            ac.setDead();
+            return false;
+        }
+        return true;
     }
 
     public void rideEntity(ItemStack item, Entity target, EntityPlayer player) {

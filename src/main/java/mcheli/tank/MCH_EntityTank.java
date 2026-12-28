@@ -2,16 +2,20 @@ package mcheli.tank;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import mcheli.wgc.Integrations;
 import mcheli.MCH_Config;
 import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
 import mcheli.MCH_Math;
 import mcheli.aircraft.*;
 import mcheli.chain.MCH_EntityChain;
+import mcheli.hud.VehicleHudProfile;
+import mcheli.parachute.MCH_EntityParachute;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.throwable.MCH_EntityThrowable;
 import mcheli.weapon.MCH_EntityBaseBullet;
+import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.W_Block;
 import mcheli.wrapper.W_Entity;
@@ -36,12 +40,15 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import org.lwjgl.opengl.GL11;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class MCH_EntityTank extends MCH_EntityAircraft {
 
@@ -55,9 +62,35 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
     public float partialTicks;
     private MCH_TankInfo tankInfo = null;
     private float storedTurretYawOffset = 0.0F;
+    private float wheeledSteering;
+    private int wheeledPositionAge = -1;
+    private boolean wasTransportedAsCargo;
+    private Entity groundControlPilot;
+    private int groundControlTick;
+    private final AtomicReference<GroundInput> pendingGroundInput = new AtomicReference<GroundInput>();
+
+    private static final class GroundInput {
+        final Entity pilot;
+        final int flags;
+        final int tick;
+
+        GroundInput(Entity pilot, MCH_TankPacketPlayerControl intent, int tick) {
+            this.pilot = pilot;
+            this.tick = tick;
+            this.flags = (intent.throttleUp ? 1 : 0) | (intent.throttleDown ? 2 : 0)
+                    | (intent.moveLeft ? 4 : 0) | (intent.moveRight ? 8 : 0) | (intent.useBrake ? 16 : 0);
+        }
+    }
     private int currentGear = 1;  // Starting gear
     private double[] gearSpeedLimits = {5.0D, 10.0D, 20.0D, 30.0D, 40.0D};  // Speed limits for each gear
     private double[] gearAccelerationMultipliers = {1.0D, 0.8D, 0.6D, 0.4D, 0.2D};  // Acceleration dampening for higher gears
+    private static final double TANK_CAMERA_SAFETY_OFFSET = 0.18D;
+    private static final double TANK_CAMERA_PUSH_OUT_MAX = 0.65D;
+    private static final double TANK_CAMERA_SMOOTHING = 0.28D;
+    private boolean tankCameraSafeInitialized = false;
+    private double tankCameraSafeX = 0.0D;
+    private double tankCameraSafeY = 0.0D;
+    private double tankCameraSafeZ = 0.0D;
 
 
     public MCH_EntityTank(World world) {
@@ -89,15 +122,29 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         return this.tankInfo;
     }
 
+    public boolean isWheeledHandling() {
+        return this.tankInfo != null && this.tankInfo.isWheeledHandling();
+    }
+
+    public void receiveGroundControl(Entity pilot, MCH_TankPacketPlayerControl intent) {
+        if (!this.worldObj.isRemote && intent.valid && this.isPilot(pilot)) {
+            // Forge 1.7.10 delivers this on Netty: publish intent, apply it on the simulation tick.
+            this.pendingGroundInput.set(new GroundInput(pilot, intent, this.ticksExisted));
+        }
+    }
+
     public void changeType(String type) {
         if (!type.isEmpty()) {
             this.tankInfo = MCH_TankInfoManager.get(type);
         }
 
         if (this.tankInfo == null) {
-            MCH_Lib.Log(this, "##### MCH_EntityTank changeTankType() Tank info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
-            this.setDead();
+            if (this.shouldDiscardForMissingAircraftInfo(type)) {
+                MCH_Lib.Log(this, "##### MCH_EntityTank changeTankType() Tank info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
+                this.setDead();
+            }
         } else {
+            this.markAircraftInfoResolved();
             this.setAcInfo(this.tankInfo);
             this.newSeats(this.getAcInfo().getNumSeatAndRack());
             this.switchFreeLookModeClient(this.getAcInfo().defaultFreelook);
@@ -119,6 +166,63 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
     protected void entityInit() {
         super.entityInit();
+        // Tank-only slots; base aircraft uses 19-29 and 31. Full precision avoids vanilla yaw quantization.
+        this.getDataWatcher().addObject(17, 0.0F);
+        this.getDataWatcher().addObject(18, 0.0F);
+    }
+
+    @Override
+    public void setPositionAndRotation2(double x, double y, double z, float yaw, float pitch, int ticks) {
+        super.setPositionAndRotation2(x, y, z, yaw, pitch, ticks);
+        this.wheeledPositionAge = 0;
+    }
+
+    private void updateWheeledClientPosition() {
+        this.setPosition(
+                MCH_WheeledControlMath.clientPosition(this.posX, this.aircraftX, this.motionX, this.wheeledPositionAge),
+                MCH_WheeledControlMath.clientPosition(this.posY, this.aircraftY, this.motionY, this.wheeledPositionAge),
+                MCH_WheeledControlMath.clientPosition(this.posZ, this.aircraftZ, this.motionZ, this.wheeledPositionAge));
+        if (this.wheeledPositionAge >= 0 && this.wheeledPositionAge < 3) {
+            ++this.wheeledPositionAge;
+        }
+    }
+
+    @Override
+    public void applyServerPositionAndRotation() {
+        if (!this.isWheeledHandling()) {
+            float yaw = this.getDataWatcher().getWatchableObjectFloat(17);
+            float heading = this.getRotYaw() + MathHelper.wrapAngleTo180_float(yaw - this.getRotYaw())
+                    / (float) Math.max(1, this.aircraftPosRotInc);
+            super.applyServerPositionAndRotation();
+            this.setRotYaw(heading);
+            return;
+        }
+        double steps = Math.max(1, this.aircraftPosRotInc);
+        float yaw = this.getDataWatcher().getWatchableObjectFloat(17);
+        this.setRotYaw(this.getRotYaw() + MathHelper.wrapAngleTo180_float(yaw - this.getRotYaw()) / (float) steps);
+        this.setRotPitch(this.getRotPitch() + (float) (this.aircraftPitch - this.getRotPitch()) / (float) steps);
+        this.setRotRoll(this.getRotRoll() + MathHelper.wrapAngleTo180_float(this.getServerRoll() - this.getRotRoll()) / (float) steps);
+        this.updateWheeledClientPosition();
+        --this.aircraftPosRotInc;
+    }
+
+    @Override
+    public void updatePartWheel() {
+        if (!this.isWheeledHandling()) {
+            super.updatePartWheel();
+        } else if (this.worldObj.isRemote) {
+            this.prevRotYawWheel = this.rotYawWheel;
+            this.rotYawWheel = -this.getDataWatcher().getWatchableObjectFloat(18);
+            this.prevRotWheel = this.rotWheel;
+            double yaw = Math.toRadians(this.getRotYaw());
+            double speed = -Math.sin(yaw) * this.motionX + Math.cos(yaw) * this.motionZ;
+            this.rotWheel += (float) (speed * this.getAcInfo().partWheelRot);
+            if (this.rotWheel >= 360.0F || this.rotWheel < 0.0F) {
+                float wrap = (float) (Math.floor(this.rotWheel / 360.0F) * 360.0D);
+                this.rotWheel -= wrap;
+                this.prevRotWheel -= wrap;
+            }
+        }
     }
 
     public float getGiveDamageRot() {
@@ -183,6 +287,10 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             this.updateWeapons();
             this.onUpdate_Seats();
             this.onUpdate_Control(partialTicks);
+            boolean transported = this.isTransportedAsCargo();
+            if (!transported && !this.worldObj.isRemote && !this.isWheeledHandling()) {
+                this.updateTrackedSteering(1.0F);
+            }
             this.prevRotationRotor = this.rotationRotor;
             this.rotationRotor = (float) ((double) this.rotationRotor + this.getCurrentThrottle() * (double) this.getAcInfo().rotorSpeed);
             if (this.rotationRotor > 360.0F) {
@@ -198,7 +306,7 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             super.prevPosX = super.posX;
             super.prevPosY = super.posY;
             super.prevPosZ = super.posZ;
-            if (this.isDestroyed() && this.getCurrentThrottle() > 0.0D) {
+            if (!transported && this.isDestroyed() && this.getCurrentThrottle() > 0.0D) {
                 if (MCH_Lib.getBlockIdY(this, 3, -2) > 0) {
                     this.setCurrentThrottle(this.getCurrentThrottle() * 0.8D);
                 }
@@ -209,13 +317,38 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             }
 
             this.updateCameraViewers();
-            if (super.worldObj.isRemote) {
-                this.onUpdate_Client();
+            if (transported) {
+                // The rack or cargo parachute already positions this tank. Running tank
+                // physics here sweeps its wheels through terrain as the carrier moves.
+                this.wasTransportedAsCargo = true;
+                this.onGround = this.isCollided = this.isCollidedHorizontally = this.isCollidedVertically = false;
+                if (this.worldObj.isRemote) {
+                    this.aircraftPosRotInc = 0;
+                    this.wheeledPositionAge = -1;
+                    this.setVelocity(0.0D, 0.0D, 0.0D);
+                    this.updateClientPresentation(false);
+                } else {
+                    this.getDataWatcher().updateObject(17, this.getRotYaw());
+                }
             } else {
-                this.onUpdate_Server();
+                if (this.worldObj.isRemote) {
+                    this.onUpdate_Client();
+                } else {
+                    this.onUpdate_Server();
+                }
             }
 
+            if (!this.worldObj.isRemote && this.getRiddenByEntity() != null && this.getRiddenByEntity().isDead) {
+                this.unmountEntity();
+                super.riddenByEntity = null;
+            }
         }
+    }
+
+    private boolean isTransportedAsCargo() {
+        Entity mount = this.ridingEntity;
+        return mount != null && !mount.isDead && (mount instanceof MCH_EntitySeat
+                || mount instanceof MCH_EntityParachute && ((MCH_EntityParachute) mount).getType() == 3);
     }
 
     @SideOnly(Side.CLIENT)
@@ -234,7 +367,8 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         Entity rider = this.getRiddenByEntity();
         float turretYawOffset = storedTurretYawOffset;
         if (rider != null) {
-            turretYawOffset = rider.rotationYaw - this.getRotYaw();
+            float aimYaw = hasGroundTurret() ? this.getLastRiderYaw() : rider.rotationYaw;
+            turretYawOffset = aimYaw - this.getRotYaw();
             while (turretYawOffset > 180.0F) turretYawOffset -= 360.0F;
             while (turretYawOffset < -180.0F) turretYawOffset += 360.0F;
             storedTurretYawOffset = turretYawOffset;
@@ -335,7 +469,9 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         double minX;
         double var38;
         double var39;
-        if (super.stepHeight > 0.0F && flag1 && super.ySize < 0.05F && (mx != parX || mz != parZ)) {
+        // A shallow ditch can briefly remove ground contact before the hull reaches its far lip.
+        boolean fallingStep = this.isWheeledHandling() && my < 0.0D && my >= -super.stepHeight;
+        if (super.stepHeight > 0.0F && (flag1 || fallingStep) && super.ySize < 0.05F && (mx != parX || mz != parZ)) {
             var38 = parX;
             var39 = parY;
             minX = parZ;
@@ -343,10 +479,15 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             AxisAlignedBB minZ = super.boundingBox.copy();
             super.boundingBox.setBB(backUpAxisalignedBB);
             list = getCollidingBoundingBoxes(this, super.boundingBox.addCoord(mx, parY, mz));
-            this.calculateYOffset(list, super.boundingBox, parY);
+            double lift = this.calculateYOffset(list, super.boundingBox, parY);
             parX = this.calculateXOffset(list, super.boundingBox, mx);
             parZ = this.calculateZOffset(list, super.boundingBox, mz);
-            parY = this.calculateYOffset(list, super.boundingBox, -super.stepHeight);
+            if (this.isWheeledHandling()) {
+                // A low ceiling can clip the lift. Settling by the full step height can then sink the hull into the floor.
+                parY = lift + this.calculateYOffset(list, super.boundingBox, -lift);
+            } else {
+                parY = this.calculateYOffset(list, super.boundingBox, -super.stepHeight);
+            }
 
             // 让台阶候选位移也受部位限制（收紧到安全）
 //         double sY = limitByExtrasY(parY, parX, parZ);
@@ -356,7 +497,8 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 //         double sZ = limitByExtrasZ(parZ, parX, parY);
 //         if (sZ != parZ) { super.boundingBox.offset(0.0D, 0.0D, sZ - parZ); parZ = sZ; }
 
-            if (var38 * var38 + minX * minX >= parX * parX + parZ * parZ) {
+            // An airborne step must land on a reachable surface, rather than lift the hull through empty air.
+            if ((!flag1 && parY <= 0.0D) || var38 * var38 + minX * minX >= parX * parX + parZ * parZ) {
                 parX = var38;
                 parY = var39;
                 parZ = minX;
@@ -415,22 +557,31 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
     }
 
     public void onUpdateAngles(float partialTicks) {
-        if (!this.isDestroyed()) {
-            if (super.isGunnerMode) {
-                this.setRotPitch(this.getRotPitch() * 0.95F);
-                this.setRotYaw(this.getRotYaw() + this.getAcInfo().autoPilotRot * 0.2F);
-                if (MathHelper.abs(this.getRotRoll()) > 20.0F) {
-                    this.setRotRoll(this.getRotRoll() * 0.95F);
-                }
-            }
-
+        if (this.isTransportedAsCargo()) {
+            this.updateRecoil(partialTicks);
+            return;
+        }
+        if (this.worldObj.isRemote || this.isWheeledHandling()) {
+            // Render frames may follow terrain/recoil, but must not integrate driving a second time.
             this.updateRecoil(partialTicks);
             this.setRotPitch(this.getRotPitch() + (this.WheelMng.targetPitch - this.getRotPitch()) * partialTicks);
             this.setRotRoll(this.getRotRoll() + (this.WheelMng.targetRoll - this.getRotRoll()) * partialTicks);
-            boolean isFly = MCH_Lib.getBlockIdY(this, 3, -3) == 0;
-            //System.out.println("isfly" + isFly);
+            return;
+        }
+        this.updateTrackedSteering(partialTicks);
+    }
 
-            //logic for like rotation
+    private void updateTrackedSteering(float partialTicks) {
+        if (!this.isDestroyed() && this.canUseFuel()) {
+            if (super.isGunnerMode) {
+                this.setRotPitch(this.getRotPitch() * (float) Math.pow(0.95F, partialTicks));
+                this.setRotYaw(this.getRotYaw() + this.getAcInfo().autoPilotRot * 0.2F * partialTicks);
+                if (MathHelper.abs(this.getRotRoll()) > 20.0F) {
+                    this.setRotRoll(this.getRotRoll() * (float) Math.pow(0.95F, partialTicks));
+                }
+            }
+
+            boolean isFly = MCH_Lib.getBlockIdY(this, 3, -3) == 0;
             if (!isFly || this.getAcInfo().isFloat && this.getWaterDepth() > 0.0D) {
                 float rotonground = 1.0F;
                 if (!isFly) {
@@ -470,17 +621,71 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         }
     }
 
+    private boolean applyGroundControl() {
+        Entity pilot = this.getRiddenByEntity();
+        boolean active = pilot != null && !pilot.isDead && this.isCanopyClose()
+                && !this.isDestroyed() && !this.isGunnerMode;
+        GroundInput input = this.pendingGroundInput.getAndSet(null);
+        if (input != null && input.pilot == pilot && this.isPilot(input.pilot)
+                && this.ticksExisted - input.tick <= 20) {
+            this.groundControlPilot = pilot;
+            this.groundControlTick = this.ticksExisted;
+            this.throttleUp = (input.flags & 1) != 0;
+            this.throttleDown = (input.flags & 2) != 0;
+            this.moveLeft = (input.flags & 4) != 0;
+            this.moveRight = (input.flags & 8) != 0;
+            this.setBrake((input.flags & 16) != 0);
+        }
+        active &= pilot == this.groundControlPilot && this.ticksExisted - this.groundControlTick <= 20;
+        if (!active) {
+            this.throttleUp = this.throttleDown = this.moveLeft = this.moveRight = false;
+            this.setBrake(false);
+            this.groundControlPilot = null;
+        }
+        double dx = this.posX - this.prevPosX;
+        double dz = this.posZ - this.prevPosZ;
+        if (!this.isWheeledHandling() && this.getBrake() && this.getCurrentThrottle() <= 0.03D
+                && dx * dx + dz * dz < 0.01D) {
+            this.moveLeft = this.moveRight = false;
+        }
+        return active;
+    }
+
     protected void onUpdate_Control(float partialTicks) {
+        boolean active = this.worldObj.isRemote || this.applyGroundControl();
+        boolean hasFuel = this.canUseFuel();
+        if (this.isWheeledHandling()) {
+            if (!this.worldObj.isRemote) {
+                if (!hasFuel || this.getHP() * 100.0D / this.getMaxHP() < this.getAcInfo().engineShutdownThreshold) {
+                    this.throttleUp = this.throttleDown = false;
+                }
+                this.setCurrentThrottle(hasFuel ? MCH_WheeledControlMath.throttle(this.getCurrentThrottle(),
+                        active && (this.throttleUp ^ this.throttleDown) && !this.getBrake()) : 0.0D);
+                this.throttleBack = 0.0F;
+                this.setThrottle(this.getCurrentThrottle());
+            } else {
+                this.setCurrentThrottle(this.getThrottle());
+            }
+            return;
+        }
+
+        if (!hasFuel) {
+            if (super.isGunnerMode) {
+                this.switchGunnerMode(false);
+            }
+            this.setCurrentThrottle(0.0D);
+            super.throttleBack = 0.0F;
+            if (!super.worldObj.isRemote) {
+                this.setThrottle(0.0D);
+            }
+            return;
+        }
 
         if (getHP() * 100 / getMaxHP() < getAcInfo().engineShutdownThreshold) {
             setCurrentThrottle(0);
             throttleUp = false;
             throttleBack = 0;
             return;
-        }
-
-        if (super.isGunnerMode && !this.canUseFuel()) {
-            this.switchGunnerMode(false);
         }
 
         super.throttleBack = (float) ((double) super.throttleBack * 0.8D);
@@ -493,9 +698,9 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             }
         }
 
-        if (this.getRiddenByEntity() != null && !this.getRiddenByEntity().isDead && this.isCanopyClose() && this.canUseFuel() && !this.isDestroyed()) {
+        if (this.getRiddenByEntity() != null && !this.getRiddenByEntity().isDead && this.isCanopyClose() && !this.isDestroyed()) {
             this.onUpdate_ControlSub(partialTicks);
-        } else if (this.isTargetDrone() && this.canUseFuel() && !this.isDestroyed()) {
+        } else if (this.isTargetDrone() && !this.isDestroyed()) {
             super.throttleUp = true;
             this.onUpdate_ControlSub(partialTicks);
         } else if (this.getCurrentThrottle() > 0.0D) {
@@ -564,37 +769,6 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 //                  if(super.throttleBack > 0.6F) { //todo: add a new variable here for reversespeed
 //                     super.throttleBack = 0.6F;
 //                  }
-                        float pivotTurnThrottle1 = this.getAcInfo().pivotTurnThrottle;
-                        if (pivotTurnThrottle1 > 0) {
-                            if (super.throttleBack > 0) {
-                                double dx = super.posX - super.prevPosX;
-                                double dz = super.posZ - super.prevPosZ;
-                                double dist = dx * dx + dz * dz;
-                                float sf = (float) Math.sqrt(Math.min(dist, 1.0D));
-
-                                float rotonground = 1.0F;
-                                boolean isFly = MCH_Lib.getBlockIdY(this, 3, -3) == 0;
-
-                                if (!isFly) {
-                                    rotonground = this.getAcInfo().mobilityYawOnGround;
-                                    if (!this.getAcInfo().canRotOnGround) {
-                                        Block pivotTurnThrottle = MCH_Lib.getBlockY(this, 3, -2, false);
-                                        if (!W_Block.isEqual(pivotTurnThrottle, W_Block.getWater()) && !W_Block.isEqual(pivotTurnThrottle, Blocks.air)) {
-                                            rotonground = 0.0F;
-                                        }
-                                    }
-                                }
-
-                                float flag = !super.throttleUp && super.throttleDown && this.getCurrentThrottle() < (double) pivotTurnThrottle1 + 0.05D ? -1.0F : 1.0F;
-                                if (super.moveLeft && !super.moveRight) {
-                                    this.setRotYaw(this.getRotYaw() + 0.6F * rotonground * partialTicks * flag * sf);
-                                }
-
-                                if (super.moveRight && !super.moveLeft) {
-                                    this.setRotYaw(this.getRotYaw() - 0.6F * rotonground * partialTicks * flag * sf);
-                                }
-                            }
-                        }
                     }
                 }
             } else if (super.cs_tankAutoThrottleDown && this.getCurrentThrottle() > 0.0D) {
@@ -870,6 +1044,8 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
         if (super.aircraftPosRotInc > 0) {
             this.applyServerPositionAndRotation();
+        } else if (this.isWheeledHandling()) {
+            this.updateWheeledClientPosition();
         } else {
             this.setPosition(super.posX + super.motionX, super.posY + super.motionY, super.posZ + super.motionZ);
             if (!this.isDestroyed() && (super.onGround || MCH_Lib.getBlockIdY(this, 1, -2) > 0)) {
@@ -885,9 +1061,13 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         }
 
         this.updateWheels();
+        this.updateClientPresentation(true);
+    }
+
+    private void updateClientPresentation(boolean groundEffects) {
         this.onUpdate_Particle2();
         this.updateSound();
-        if (super.worldObj.isRemote) {
+        if (groundEffects && this.worldObj.isRemote) {
             this.onUpdate_ParticleLandingGear();
             this.onUpdate_ParticleSplash();
             this.onUpdate_ParticleSandCloud(true);
@@ -897,6 +1077,141 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
     }
 
     public void applyOnGroundPitch(float factor) {
+    }
+
+    @Override
+    public void updateCamera(double x, double y, double z) {
+        super.updateCamera(x, y, z);
+        if (!super.worldObj.isRemote || this.camera == null) {
+            return;
+        }
+        EntityPlayer player = (EntityPlayer) MCH_MOD.proxy.getClientPlayer();
+        if (player == null || !isTankPilotBodyCameraActive(player)) {
+            this.tankCameraSafeInitialized = false;
+            return;
+        }
+        Vec3 desired = Vec3.createVectorHelper(this.camera.posX, this.camera.posY, this.camera.posZ);
+        Vec3 safe = applyTankCameraAntiClip(desired);
+        double sx = safe.xCoord;
+        double sy = safe.yCoord;
+        double sz = safe.zCoord;
+        if (!this.tankCameraSafeInitialized) {
+            this.tankCameraSafeX = sx;
+            this.tankCameraSafeY = sy;
+            this.tankCameraSafeZ = sz;
+            this.tankCameraSafeInitialized = true;
+        } else {
+            double dx = sx - this.tankCameraSafeX;
+            double dy = sy - this.tankCameraSafeY;
+            double dz = sz - this.tankCameraSafeZ;
+            double err = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            double alpha = err > TANK_CAMERA_PUSH_OUT_MAX ? 0.62D : TANK_CAMERA_SMOOTHING;
+            this.tankCameraSafeX += dx * alpha;
+            this.tankCameraSafeY += dy * alpha;
+            this.tankCameraSafeZ += dz * alpha;
+        }
+        this.camera.setPosition(this.tankCameraSafeX, this.tankCameraSafeY, this.tankCameraSafeZ);
+    }
+
+    private boolean isTankPilotBodyCameraActive(EntityPlayer player) {
+        if (this.getIsGunnerMode(player)) {
+            return false;
+        }
+        if (player.ridingEntity == this) {
+            return true;
+        }
+        if (player.ridingEntity instanceof MCH_EntitySeat) {
+            MCH_EntitySeat seat = (MCH_EntitySeat)player.ridingEntity;
+            return seat.getParent() == this && (seat.seatID == 0 || this.getSeatIdByEntity(player) == 0);
+        }
+        return false;
+    }
+
+    private Vec3 applyTankCameraAntiClip(Vec3 desired) {
+        Vec3 origin = this.WheelMng != null ? this.getTransformedPosition(this.WheelMng.weightedCenter) : Vec3.createVectorHelper(super.posX, super.posY + (double)super.yOffset, super.posZ);
+        Vec3 safe = Vec3.createVectorHelper(desired.xCoord, desired.yCoord, desired.zCoord);
+        List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
+        boxes.add(super.boundingBox);
+        for (int i = 0; i < this.extraBoundingBox.length; i++) {
+            MCH_BoundingBox bb = this.extraBoundingBox[i];
+            if (bb != null && bb.boundingBox != null) {
+                boxes.add(bb.boundingBox);
+            }
+        }
+        for (int i = 0; i < boxes.size(); i++) {
+            AxisAlignedBB bb = boxes.get(i);
+            if (bb == null) {
+                continue;
+            }
+            MovingObjectPosition mop = bb.calculateIntercept(origin, safe);
+            if (mop != null && mop.hitVec != null) {
+                double vx = safe.xCoord - origin.xCoord;
+                double vy = safe.yCoord - origin.yCoord;
+                double vz = safe.zCoord - origin.zCoord;
+                double len = Math.sqrt(vx * vx + vy * vy + vz * vz);
+                if (len > 1.0E-4D) {
+                    double nx = vx / len;
+                    double ny = vy / len;
+                    double nz = vz / len;
+                    double hitDist = origin.distanceTo(mop.hitVec);
+                    double safeDist = Math.max(0.0D, hitDist - TANK_CAMERA_SAFETY_OFFSET);
+                    safe = Vec3.createVectorHelper(origin.xCoord + nx * safeDist, origin.yCoord + ny * safeDist, origin.zCoord + nz * safeDist);
+                }
+            }
+            if (bb.isVecInside(safe)) {
+                safe = pushOutFromAabb(safe, bb, TANK_CAMERA_SAFETY_OFFSET, TANK_CAMERA_PUSH_OUT_MAX);
+            }
+        }
+        return safe;
+    }
+
+    private Vec3 pushOutFromAabb(Vec3 p, AxisAlignedBB bb, double safety, double maxPush) {
+        double distMinX = p.xCoord - bb.minX;
+        double distMaxX = bb.maxX - p.xCoord;
+        double distMinY = p.yCoord - bb.minY;
+        double distMaxY = bb.maxY - p.yCoord;
+        double distMinZ = p.zCoord - bb.minZ;
+        double distMaxZ = bb.maxZ - p.zCoord;
+        double minDist = distMinX;
+        int axis = 0;
+        int dir = -1;
+        if (distMaxX < minDist) {
+            minDist = distMaxX;
+            axis = 0;
+            dir = 1;
+        }
+        if (distMinY < minDist) {
+            minDist = distMinY;
+            axis = 1;
+            dir = -1;
+        }
+        if (distMaxY < minDist) {
+            minDist = distMaxY;
+            axis = 1;
+            dir = 1;
+        }
+        if (distMinZ < minDist) {
+            minDist = distMinZ;
+            axis = 2;
+            dir = -1;
+        }
+        if (distMaxZ < minDist) {
+            minDist = distMaxZ;
+            axis = 2;
+            dir = 1;
+        }
+        double push = Math.min(maxPush, Math.max(safety, safety + (0.001D - minDist)));
+        double x = p.xCoord;
+        double y = p.yCoord;
+        double z = p.zCoord;
+        if (axis == 0) {
+            x += push * (double)dir;
+        } else if (axis == 1) {
+            y += push * (double)dir;
+        } else {
+            z += push * (double)dir;
+        }
+        return Vec3.createVectorHelper(x, y, z);
     }
 
     private void onUpdate_Server() {
@@ -911,7 +1226,10 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
         boolean levelOff = super.isGunnerMode;
         if (dp == 0.0D) {
-            if (!levelOff) {
+            if (this.isWheeledHandling()) {
+                // Full throttle must not cancel gravity and lose the contact needed for tire forces.
+                super.motionY += this.isInWater() ? this.getAcInfo().gravityInWater : this.getAcInfo().gravity;
+            } else if (!levelOff) {
                 super.motionY += 0.04D + (double) (!this.isInWater() ? this.getAcInfo().gravity : this.getAcInfo().gravityInWater);
                 super.motionY += -0.047D * (1.0D - this.getCurrentThrottle());
             } else {
@@ -937,7 +1255,7 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         float throttle = (float) (this.getCurrentThrottle() / 10.0D);
 
         Vec3 v = MCH_Lib.Rot2Vec3(this.getRotYaw(), this.getRotPitch() - 10.0F);
-        if (!levelOff) {
+        if (!levelOff && !this.isWheeledHandling()) {
             super.motionY += v.yCoord * (double) throttle / 8.0D;
         }
 
@@ -949,7 +1267,10 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             }
         }
 
-        if (canMove) {
+        boolean wheeled = this.isWheeledHandling();
+        if (wheeled) {
+            this.updateWheeledMotion(canMove, super.onGround, dp > 0.0D);
+        } else if (canMove) {
             if (this.getAcInfo().enableBack && super.throttleBack > 0.0F) {
                 super.motionX -= v.xCoord * (double) super.throttleBack;
                 super.motionZ -= v.zCoord * (double) super.throttleBack;
@@ -980,25 +1301,33 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         }
 
         if (super.onGround || MCH_Lib.getBlockIdY(this, 1, -2) > 0) {
-            super.motionX *= (double) this.getAcInfo().motionFactor;
-            super.motionZ *= (double) this.getAcInfo().motionFactor;
+            if (!wheeled) {
+                super.motionX *= (double) this.getAcInfo().motionFactor;
+                super.motionZ *= (double) this.getAcInfo().motionFactor;
+            }
             if (MathHelper.abs(this.getRotPitch()) < 40.0F) {
                 this.applyOnGroundPitch(0.8F);
             }
         }
 
-        this.updateWheels();
+        if (!wheeled) {
+            this.updateWheels();
+        }
         this.moveEntity(super.motionX, super.motionY, super.motionZ);
+        if (wheeled) {
+            this.updateWheels();
+        }
         super.motionY *= 0.95D;
-        super.motionX *= (double) this.getAcInfo().motionFactor;
-        super.motionZ *= (double) this.getAcInfo().motionFactor;
+        if (!wheeled) {
+            super.motionX *= (double) this.getAcInfo().motionFactor;
+            super.motionZ *= (double) this.getAcInfo().motionFactor;
+        } else {
+            this.getDataWatcher().updateObject(18, this.wheeledSteering);
+        }
+        this.getDataWatcher().updateObject(17, this.getRotYaw());
         this.setRotation(this.getRotYaw(), this.getRotPitch());
         this.onUpdate_updateBlock();
         this.updateCollisionBox();
-        if (this.getRiddenByEntity() != null && this.getRiddenByEntity().isDead) {
-            this.unmountEntity();
-            super.riddenByEntity = null;
-        }
 
         //if(this.) todo gear check
 
@@ -1015,17 +1344,17 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
                 // Get the aircraft entity the tank is riding on, if applicable
                 final MCH_EntityAircraft rideAc = super.ridingEntity instanceof MCH_EntityAircraft
-                    ? (MCH_EntityAircraft) super.ridingEntity
-                    : (super.ridingEntity instanceof MCH_EntitySeat
-                    ? ((MCH_EntitySeat) super.ridingEntity).getParent()
-                    : null);
+                        ? (MCH_EntityAircraft) super.ridingEntity
+                        : (super.ridingEntity instanceof MCH_EntitySeat
+                        ? ((MCH_EntitySeat) super.ridingEntity).getParent()
+                        : null);
 
                 // Get a list of entities within the bounding box
                 List<Entity> list = super.worldObj.getEntitiesWithinAABBExcludingEntity(this, bb.expand(0.3D, 0.3D, 0.3D), e -> {
                     // Exclude certain entity types from being affected by collision
                     if (e != rideAc && !(e instanceof EntityItem) && !(e instanceof EntityXPOrb)
-                        && !(e instanceof MCH_EntityBaseBullet) && !(e instanceof MCH_EntityChain)
-                        && !(e instanceof MCH_EntitySeat)) {
+                            && !(e instanceof MCH_EntityBaseBullet) && !(e instanceof MCH_EntityChain)
+                            && !(e instanceof MCH_EntitySeat)) {
 
                         // Special handling for tanks
                         if (e instanceof MCH_EntityTank) {
@@ -1058,15 +1387,19 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
                         // Determine the damage source
                         DamageSource ds = (rider instanceof EntityLivingBase)
-                            ? DamageSource.causeMobDamage((EntityLivingBase) rider)
-                            : DamageSource.generic;
+                                ? DamageSource.causeMobDamage((EntityLivingBase) rider)
+                                : DamageSource.generic;
+
+                        boolean allowDamage = !(e instanceof EntityPlayer) || Integrations.canHarmPlayerWGC(rider, e, super.worldObj);
 
                         // Apply damage and collision effects
                         MCH_Lib.applyEntityHurtResistantTimeConfig(e);
 
-                        if (!(e instanceof MCH_EntityTank && this.getTankInfo().weightType <= ((MCH_EntityTank) e).getTankInfo().weightType)) {
-                            if (rand.nextInt(3) == 0) {
-                                e.attackEntityFrom(ds, damage);
+                        if (allowDamage) {
+                            if (!(e instanceof MCH_EntityTank && this.getTankInfo().weightType <= ((MCH_EntityTank) e).getTankInfo().weightType)) {
+                                if (rand.nextInt(3) == 0) {
+                                    e.attackEntityFrom(ds, damage);
+                                }
                             }
                         }
 
@@ -1086,10 +1419,10 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
                         }
 
                         // Damage self based on collision with large entities
-                        if (this.getTankInfo().weightType != 2 && (e.width >= 1.0F || e.height >= 1.5D)) {
+                        if (allowDamage && this.getTankInfo().weightType != 2 && (e.width >= 1.0F || e.height >= 1.5D)) {
                             ds = (e instanceof EntityLivingBase)
-                                ? DamageSource.causeMobDamage((EntityLivingBase) e)
-                                : DamageSource.generic;
+                                    ? DamageSource.causeMobDamage((EntityLivingBase) e)
+                                    : DamageSource.generic;
                             if (rand.nextInt(3) == 0) {
                                 this.attackEntityFrom(ds, damage / 3.0F);
                             }
@@ -1180,6 +1513,77 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
         }
     }
 
+    private Entity getWGCoreVehicleActingEntity() {
+        return this.getRiddenByEntity();
+    }
+
+    private boolean canVehicleDamageBlockAt(int x, int y, int z) {
+        return Integrations.canVehicleDamageBlockWGC(
+                super.worldObj,
+                getWGCoreVehicleActingEntity(),
+                x,
+                y,
+                z,
+                "mcheli:vehicle_collision"
+        );
+    }
+
+    private static boolean isTankSoftFoliageMaterial(Material mat) {
+        return mat == Material.leaves || mat == Material.vine || mat == Material.plants;
+    }
+
+    public static List getCollidingBoundingBoxes(Entity par1Entity, AxisAlignedBB par2AxisAlignedBB) {
+        ArrayList collidingBoundingBoxes = new ArrayList();
+        collidingBoundingBoxes.clear();
+        int i = MathHelper.floor_double(par2AxisAlignedBB.minX);
+        int j = MathHelper.floor_double(par2AxisAlignedBB.maxX + 1.0D);
+        int k = MathHelper.floor_double(par2AxisAlignedBB.minY);
+        int l = MathHelper.floor_double(par2AxisAlignedBB.maxY + 1.0D);
+        int i1 = MathHelper.floor_double(par2AxisAlignedBB.minZ);
+        int j1 = MathHelper.floor_double(par2AxisAlignedBB.maxZ + 1.0D);
+
+        MCH_EntityTank tank = par1Entity instanceof MCH_EntityTank ? (MCH_EntityTank) par1Entity : null;
+
+        for (int d0 = i; d0 < j; ++d0) {
+            for (int l1 = i1; l1 < j1; ++l1) {
+                if (par1Entity.worldObj.blockExists(d0, 64, l1)) {
+                    for (int list = k - 1; list < l; ++list) {
+                        Block j2 = W_WorldFunc.getBlock(par1Entity.worldObj, d0, list, l1);
+                        if (j2 != null) {
+                            Material mat = j2.getMaterial();
+
+                            if (tank != null && isTankSoftFoliageMaterial(mat) && !tank.canVehicleDamageBlockAt(d0, list, l1)) {
+                                continue;
+                            }
+
+                            j2.addCollisionBoxesToList(par1Entity.worldObj, d0, list, l1, par2AxisAlignedBB, collidingBoundingBoxes, par1Entity);
+                        }
+                    }
+                }
+            }
+        }
+
+        double var15 = 0.25D;
+        List var16 = par1Entity.worldObj.getEntitiesWithinAABBExcludingEntity(par1Entity, par2AxisAlignedBB.expand(var15, var15, var15));
+
+        for (int var17 = 0; var17 < var16.size(); ++var17) {
+            Entity entity = (Entity) var16.get(var17);
+            if (!W_Lib.isEntityLivingBase(entity) && !(entity instanceof MCH_EntitySeat) && !(entity instanceof MCH_EntityHitBox)) {
+                AxisAlignedBB axisalignedbb1 = entity.getBoundingBox();
+                if (axisalignedbb1 != null && axisalignedbb1.intersectsWith(par2AxisAlignedBB)) {
+                    collidingBoundingBoxes.add(axisalignedbb1);
+                }
+
+                axisalignedbb1 = par1Entity.getCollisionBox(entity);
+                if (axisalignedbb1 != null && axisalignedbb1.intersectsWith(par2AxisAlignedBB)) {
+                    collidingBoundingBoxes.add(axisalignedbb1);
+                }
+            }
+        }
+
+        return collidingBoundingBoxes;
+    }
+
     public void updateCollisionBox() {
         if (this.getAcInfo() != null) {
             this.WheelMng.updateBlock();
@@ -1233,6 +1637,10 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
                                 Block block = by >= 0 && by < 256 ? super.worldObj.getBlock(bx, by, bz) : Blocks.air;
                                 Material mat = block.getMaterial();
                                 if (!Block.isEqualTo(block, Blocks.air)) {
+                                    if (!this.canVehicleDamageBlockAt(bx, by, bz)) {
+                                        break label102;
+                                    }
+
                                     Iterator i$ = noDestroyBlocks.iterator();
 
                                     Block m;
@@ -1289,16 +1697,46 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
     }
 
     public void destroyBlock(int bx, int by, int bz) {
-        if (super.rand.nextInt(8) == 0) {
-            W_WorldFunc.destroyBlock(super.worldObj, bx, by, bz, true);
-        } else {
-            super.worldObj.setBlockToAir(bx, by, bz);
-        }
+        super.worldObj.setBlockToAir(bx, by, bz);
+    }
 
+    private void updateWheeledMotion(boolean canMove, boolean grounded, boolean floating) {
+        double yaw = Math.toRadians(this.getRotYaw());
+        double forward = -Math.sin(yaw) * this.motionX + Math.cos(yaw) * this.motionZ;
+        double rollingForward = forward;
+        double lateral = Math.cos(yaw) * this.motionX + Math.sin(yaw) * this.motionZ;
+        double wheelbase = this.tankInfo.getSteeringWheelbase();
+        this.wheeledSteering = MCH_WheeledControlMath.effectiveSteering(rollingForward,
+                MCH_WheeledControlMath.steering(this.wheeledSteering, this.moveLeft, this.moveRight), wheelbase);
+        if (grounded || floating) {
+            forward = MCH_WheeledControlMath.forwardSpeed(forward, this.getMaxSpeed(),
+                    canMove && this.throttleUp, canMove && this.throttleDown, this.getBrake(), this.getAcInfo().enableBack,
+                    this.tankInfo.getWheeledAcceleration(forward));
+            if (!this.isDestroyed() && this.getAcInfo().canRotOnGround) {
+                // Use actual incoming motion so pushing into a wall cannot produce a stationary pivot.
+                this.setRotYaw(MathHelper.wrapAngleTo180_float(this.getRotYaw() + MCH_WheeledControlMath.yawStep(rollingForward,
+                        this.wheeledSteering, wheelbase)));
+            }
+            lateral *= grounded ? 0.25D : 0.95D;
+        }
+        yaw = Math.toRadians(this.getRotYaw());
+        this.motionX = -Math.sin(yaw) * forward + Math.cos(yaw) * lateral;
+        this.motionZ = Math.cos(yaw) * forward + Math.sin(yaw) * lateral;
     }
 
     private void updateWheels() {
-        this.WheelMng.move(super.motionX, super.motionY, super.motionZ);
+        if (this.wasTransportedAsCargo) {
+            // The wheel probes still have coordinates from before transport.
+            this.WheelMng.resetWheelPositions();
+            this.wasTransportedAsCargo = false;
+        }
+        if (this.isWheeledHandling()) {
+            // Both sides already moved the chassis. Sample wheels around that same
+            // collision-resolved position; advancing only the wheels tips the hull.
+            this.WheelMng.move(0.0D, 0.0D, 0.0D);
+        } else {
+            this.WheelMng.move(super.motionX, super.motionY, super.motionZ);
+        }
     }
 
     public float getMaxSpeed() {
@@ -1307,16 +1745,12 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
     //set angles is le turret (1.12.2)
     public void setAngles(Entity player, boolean fixRot, float fixYaw, float fixPitch, float deltaX, float deltaY, float x, float y, float partialTicks) {
-        if (partialTicks < 0.03F) {
-            partialTicks = 0.4F;
-        }
+        this.setAngles(player, fixRot, fixYaw, fixPitch, deltaX, deltaY, x, y, partialTicks, partialTicks);
+    }
 
-        if (partialTicks > 0.9F) {
-            partialTicks = 0.6F;
-        }
-
-        super.lowPassPartialTicks.put(partialTicks);
-        partialTicks = super.lowPassPartialTicks.getAvg();
+    public void setAngles(Entity player, boolean fixRot, float fixYaw, float fixPitch, float deltaX, float deltaY, float x, float y, float partialTicks, float renderPartialTicks) {
+        // Hull heading comes from the server; turret limits and terrain presentation run per frame.
+        partialTicks = this.normalizeControlTickDelta(partialTicks);
         float ac_pitch = this.getRotPitch();
         float ac_yaw = this.getRotYaw();
         float ac_roll = this.getRotRoll();
@@ -1346,7 +1780,8 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             v.z += 360.0F;
         }
 
-        this.setRotYaw(v.y);
+        // Preserve the server's heading and its tick snapshots for render interpolation.
+        this.setRotYaw(ac_yaw);
         this.setRotPitch(v.x);
         this.setRotRoll(v.z);
         this.onUpdateAngles(partialTicks);
@@ -1373,13 +1808,11 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
 
         super.prevRotationRoll = this.getRotRoll();
         super.prevRotationPitch = this.getRotPitch();
-        if (this.getRidingEntity() == null) {
-            super.prevRotationYaw = this.getRotYaw();
-        }
 
         float deltaLimit = this.getAcInfo().cameraRotationSpeed * partialTicks;
         MCH_WeaponSet ws = this.getCurrentWeapon(player);
-        deltaLimit *= ws != null && ws.getInfo() != null ? ws.getInfo().cameraRotationSpeedPitch : 1.0F;
+        MCH_WeaponInfo weaponInfo = ws == null ? null : ws.getInfo();
+        deltaLimit *= weaponInfo == null ? 1.0F : weaponInfo.cameraRotationSpeedPitch;
         if (deltaX > deltaLimit) {
             deltaX = deltaLimit;
         }
@@ -1396,22 +1829,23 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             deltaY = -deltaLimit;
         }
 
+        float viewYaw = this.calcRotYaw(renderPartialTicks);
         if (!this.isOverridePlayerYaw() && !fixRot) {
             player.setAngles(deltaX, 0.0F);
         } else {
             if (this.getRidingEntity() == null) {
-                player.prevRotationYaw = this.getRotYaw() + fixYaw;
+                player.prevRotationYaw = viewYaw + fixYaw;
             } else {
-                if (this.getRotYaw() - player.rotationYaw > 180.0F) {
+                if (viewYaw - player.rotationYaw > 180.0F) {
                     player.prevRotationYaw += 360.0F;
                 }
 
-                if (this.getRotYaw() - player.rotationYaw < -180.0F) {
+                if (viewYaw - player.rotationYaw < -180.0F) {
                     player.prevRotationYaw -= 360.0F;
                 }
             }
 
-            player.rotationYaw = this.getRotYaw() + fixYaw;
+            player.rotationYaw = viewYaw + fixYaw;
         }
 
         if (!this.isOverridePlayerPitch() && !fixRot) {
@@ -1421,17 +1855,21 @@ public class MCH_EntityTank extends MCH_EntityAircraft {
             player.rotationPitch = this.getRotPitch() + fixPitch;
         }
 
-        float playerYaw = MathHelper.wrapAngleTo180_float(this.getRotYaw() - player.rotationYaw);
+        float playerYaw = MathHelper.wrapAngleTo180_float(viewYaw - player.rotationYaw);
         float playerPitch = this.getRotPitch() * MathHelper.cos((float) ((double) playerYaw * 3.141592653589793D / 180.0D)) + -this.getRotRoll() * MathHelper.sin((float) ((double) playerYaw * 3.141592653589793D / 180.0D));
         if (MCH_MOD.proxy.isFirstPerson()) {
-            player.rotationPitch = MCH_Lib.RNG(player.rotationPitch, playerPitch + this.getAcInfo().minRotationPitch, playerPitch + this.getAcInfo().maxRotationPitch);
+            // These cabs have zero pitch travel when looking straight ahead. In freelook the horn
+            // driver can move the camera independently of those limits.
+            boolean hornCabFreelook = this.isFreeLookMode() && this.isPilot(player)
+                && VehicleHudProfile.isLightUtilityTruck(this.getAcInfo().name)
+                && (this.getCurrentWeaponID(player) < 0 || weaponInfo != null && "horn".equalsIgnoreCase(weaponInfo.name));
+            if (!hornCabFreelook) {
+                player.rotationPitch = MCH_Lib.RNG(player.rotationPitch, playerPitch + this.getAcInfo().minRotationPitch, playerPitch + this.getAcInfo().maxRotationPitch);
+            }
             player.rotationPitch = MCH_Lib.RNG(player.rotationPitch, -90.0F, 90.0F);
         }
 
         player.prevRotationPitch = player.rotationPitch;
-        if (this.getRidingEntity() == null && ac_yaw != this.getRotYaw() || ac_pitch != this.getRotPitch() || ac_roll != this.getRotRoll()) {
-            super.aircraftRotChanged = true;
-        }
     }
 
 

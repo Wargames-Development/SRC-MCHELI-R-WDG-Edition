@@ -14,6 +14,7 @@ import mcheli.wrapper.W_Entity;
 import mcheli.wrapper.W_Lib;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.MathHelper;
@@ -60,9 +61,12 @@ public class MCH_EntityVehicle extends MCH_EntityAircraft {
         }
 
         if (this.vehicleInfo == null) {
-            MCH_Lib.Log((Entity) this, "##### MCH_EntityVehicle changeVehicleType() Vehicle info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
-            this.setDead();
+            if (this.shouldDiscardForMissingAircraftInfo(type)) {
+                MCH_Lib.Log((Entity) this, "##### MCH_EntityVehicle changeVehicleType() Vehicle info null %d, %s, %s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), type, this.getEntityName()});
+                this.setDead();
+            }
         } else {
+            this.markAircraftInfoResolved();
             this.setAcInfo(this.vehicleInfo);
             this.newSeats(this.getAcInfo().getNumSeatAndRack());
             super.weapons = this.createWeapon(1 + this.getSeatNum());
@@ -152,7 +156,8 @@ public class MCH_EntityVehicle extends MCH_EntityAircraft {
             MCH_WeaponSet breforeUseWeaponPitch = this.getCurrentWeapon(prm.user);
             if (breforeUseWeaponPitch != null) {
                 MCH_AircraftInfo.Weapon breforeUseWeaponYaw = this.getAcInfo().getWeaponByName(breforeUseWeaponPitch.getInfo().name);
-                if (breforeUseWeaponYaw != null && breforeUseWeaponYaw.maxYaw != 0.0F && breforeUseWeaponYaw.minYaw != 0.0F) {
+                if (breforeUseWeaponYaw != null && (breforeUseWeaponYaw.turret && prm.user instanceof EntityPlayer
+                    || breforeUseWeaponYaw.maxYaw != 0.0F && breforeUseWeaponYaw.minYaw != 0.0F)) {
                     return super.useCurrentWeapon(prm);
                 }
             }
@@ -241,7 +246,7 @@ public class MCH_EntityVehicle extends MCH_EntityAircraft {
     }
 
     protected void onUpdate_ControlOnGround() {
-        if (!super.worldObj.isRemote) {
+        if (!super.worldObj.isRemote && this.canUseFuel()) {
             boolean move = false;
             float yaw = super.rotationYaw;
             double x = 0.0D;
@@ -279,6 +284,13 @@ public class MCH_EntityVehicle extends MCH_EntityAircraft {
             }
         }
 
+    }
+
+    @Override
+    protected double getFuelThrottle() {
+        // This vehicle type applies a fixed drive force directly from the movement keys.
+        return this.getVehicleInfo() != null && this.getVehicleInfo().isEnableMove && super.riddenByEntity != null
+                && !super.riddenByEntity.isDead && (super.throttleUp || super.throttleDown) ? 1.0D : 0.0D;
     }
 
     protected void onUpdate_Particle() {

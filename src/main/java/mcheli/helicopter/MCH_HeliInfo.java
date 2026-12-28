@@ -3,6 +3,7 @@ package mcheli.helicopter;
 import mcheli.MCH_Config;
 import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.hud.VehicleHudProfile;
 import net.minecraft.item.Item;
 
 import java.util.ArrayList;
@@ -43,12 +44,13 @@ public class MCH_HeliInfo extends MCH_AircraftInfo {
         return 8;
     }
 
-    public Item getItem() {
-        return this.item;
+    @Override
+    protected VehicleHudProfile getDefaultHudProfile() {
+        return VehicleHudProfile.HELICOPTER;
     }
 
-    public String getDefaultHudName(int seatId) {
-        return seatId <= 0 ? "heli" : (seatId == 1 ? "heli_gnr" : "gunner");
+    public Item getItem() {
+        return this.item;
     }
 
     public void loadItemData(String item, String data) {

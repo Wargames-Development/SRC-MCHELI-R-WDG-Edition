@@ -4,6 +4,7 @@ import mcheli.MCH_Lib;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.wrapper.W_McClient;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MathHelper;
@@ -20,6 +21,7 @@ public class MCH_Flare {
     public final Random rand;
     public int numFlare;
     public int tick;
+    private int useTick;
     private int flareType;
 
 
@@ -43,7 +45,6 @@ public class MCH_Flare {
             FLARE_DATA[6] = new MCH_Flare.FlareParam(3, 5, 30 + delay, 2000, 6);
             FLARE_DATA[7] = FLARE_DATA[1];
             FLARE_DATA[8] = FLARE_DATA[1];
-            FLARE_DATA[9] = new MCH_Flare.FlareParam(0, 1, 400 + delay, 100, 0);
         }
 
     }
@@ -53,8 +54,7 @@ public class MCH_Flare {
     }
 
     public boolean isUsing() {
-        int type = this.getFlareType();
-        return this.tick != 0 && type < FLARE_DATA.length && this.tick > FLARE_DATA[type].tickWait - FLARE_DATA[type].tickEnable;
+        return this.useTick > 0;
     }
 
     public int getFlareType() {
@@ -83,21 +83,24 @@ public class MCH_Flare {
     public boolean use(int type) {
         boolean result = false;
         MCH_Lib.DbgLog(this.aircraft.worldObj, "MCH_Flare.use type = %d", type);
-        this.flareType = type;
-        if (type <= 0 && type >= FLARE_DATA.length) {
+        if (type <= 0 || type >= FLARE_DATA.length || FLARE_DATA[type] == null || this.tick != 0) {
             return false;
         } else {
+            this.flareType = type;
+            int cooldown = type == 10 ? FLARE_DATA[type].tickWait
+                : this.aircraft.getAcInfo().flareReleaseCooldown * this.aircraft.getCountermeasureCooldownMultiplier();
+            this.tick = cooldown;
+            this.useTick = type == 10 ? FLARE_DATA[type].tickEnable : Math.min(10, cooldown);
+            this.numFlare = 0;
             if (this.worldObj.isRemote) {
-                if (this.tick == 0) {
-                    this.tick = FLARE_DATA[this.getFlareType()].tickWait;
-                    result = true;
-                    this.numFlare = 0;
-                    W_McClient.DEF_playSoundFX("mcheli:flare_deploy", 10.0F, 1.0F);
-                }
+                result = true;
+                W_McClient.DEF_playSoundFX("mcheli:flare_deploy", 10.0F, 1.0F);
             } else {
                 result = true;
-                this.numFlare = 0;
-                this.tick = FLARE_DATA[this.getFlareType()].tickWait;
+                Vec3 v = this.aircraft.getAcInfo().flare.pos;
+                v = this.aircraft.getTransformedPosition(v.xCoord, v.yCoord, v.zCoord,
+                    this.aircraft.posX, this.aircraft.posY, this.aircraft.posZ);
+                this.spawnFlare(v);
                 this.aircraft.getEntityData().setBoolean("FlareUsing", true);
             }
 
@@ -111,11 +114,8 @@ public class MCH_Flare {
             if (this.tick > 0) {
                 --this.tick;
             }
-
-            if (!this.worldObj.isRemote && this.tick > 0 && this.tick % FLARE_DATA[type].interval == 0 && this.numFlare < FLARE_DATA[type].numFlareMax) {
-                Vec3 v = this.aircraft.getAcInfo().flare.pos;
-                v = this.aircraft.getTransformedPosition(v.xCoord, v.yCoord, v.zCoord, this.aircraft.prevPosX, this.aircraft.prevPosY, this.aircraft.prevPosZ);
-                this.spawnFlare(v);
+            if (this.useTick > 0) {
+                --this.useTick;
             }
 
             if (!this.isUsing() && this.aircraft.getEntityData().getBoolean("FlareUsing")) {
@@ -128,21 +128,29 @@ public class MCH_Flare {
     private void spawnFlare(Vec3 v) {
         ++this.numFlare;
         int type = this.getFlareType();
-        int num = FLARE_DATA[type].num;
-        double x = v.xCoord - this.aircraft.motionX * 2.0D;
-        double y = v.yCoord - this.aircraft.motionY * 2.0D - 1.0D;
-        double z = v.zCoord - this.aircraft.motionZ * 2.0D;
+        int num = type == 10 ? 8 : 2;
+        boolean planeFlare = this.aircraft instanceof MCP_EntityPlane && type != 10;
+        long releaseId = (this.worldObj.getTotalWorldTime() << 20) ^ (long)this.aircraft.getEntityId();
+        // Launch from the current dispenser, toward the plane's underside even while banked.
+        Vec3 spawnPos = planeFlare
+            ? this.aircraft.getTransformedPosition(0.0D, -1.0D, 0.0D, v.xCoord, v.yCoord, v.zCoord)
+            : Vec3.createVectorHelper(v.xCoord - this.aircraft.motionX * 2.0D,
+                v.yCoord - this.aircraft.motionY * 2.0D - 1.0D,
+                v.zCoord - this.aircraft.motionZ * 2.0D);
+        double x = spawnPos.xCoord;
+        double y = spawnPos.yCoord;
+        double z = spawnPos.zCoord;
         this.worldObj.playAuxSFXAtEntity((EntityPlayer) null, 1004, (int) x, (int) y, (int) z, 0);
 
         for (int i = 0; i < num; ++i) {
-            x = v.xCoord - this.aircraft.motionX * 2.0D;
-            y = v.yCoord - this.aircraft.motionY * 2.0D - 1.0D;
-            z = v.zCoord - this.aircraft.motionZ * 2.0D;
+            x = spawnPos.xCoord;
+            y = spawnPos.yCoord;
+            z = spawnPos.zCoord;
             double tx = 0.0D;
             double ty = this.aircraft.motionY;
             double tz = 0.0D;
             byte fuseCount = 0;
-            double r = (double) this.aircraft.rotationYaw;
+            double r = planeFlare ? 0.0D : (double) this.aircraft.rotationYaw;
             if (type == 1) {
                 tx = (double) MathHelper.sin(this.rand.nextFloat() * 360.0F);
                 tz = (double) MathHelper.cos(this.rand.nextFloat() * 360.0F);
@@ -176,6 +184,8 @@ public class MCH_Flare {
                 tz = Math.cos(r) + ((double) this.rand.nextFloat() - 0.5D) * 0.6D;
             }
 
+            Vec3 planeEjection = planeFlare ? getPlaneFlareEjection(tx, tz,
+                this.aircraft.getRotYaw(), this.aircraft.getRotPitch(), this.aircraft.getRotRoll()) : null;
             tx += this.aircraft.motionX;
             ty += this.aircraft.motionY / 2.0D;
             tz += this.aircraft.motionZ;
@@ -190,6 +200,18 @@ public class MCH_Flare {
             }
 
             MCH_EntityFlare e = new MCH_EntityFlare(this.worldObj, x, y, z, tx * 0.5D, ty * 0.5D, tz * 0.5D, 6.0F, fuseCount);
+            if (planeFlare) {
+                e.motionX = this.aircraft.motionX + planeEjection.xCoord;
+                e.motionY = this.aircraft.motionY + planeEjection.yCoord;
+                e.motionZ = this.aircraft.motionZ + planeEjection.zCoord;
+            }
+            if (type != 10) {
+                Vec3 velocity = limitHorizontalSpeed(e.motionX, e.motionY, e.motionZ,
+                    this.aircraft.motionX, this.aircraft.motionZ);
+                e.motionX = velocity.xCoord;
+                e.motionZ = velocity.zCoord;
+            }
+            e.getEntityData().setLong("CountermeasureReleaseId", releaseId);
             e.rotationPitch = this.rand.nextFloat() * 360.0F;
             e.rotationYaw = this.rand.nextFloat() * 360.0F;
             e.prevRotationPitch = this.rand.nextFloat() * 360.0F;
@@ -202,6 +224,21 @@ public class MCH_Flare {
             this.worldObj.spawnEntityInWorld(e);
         }
 
+    }
+
+    static Vec3 getPlaneFlareEjection(double spreadX, double spreadZ, float yaw, float pitch, float roll) {
+        return MCH_Lib.RotVec3(spreadX * 0.75D, -0.75D, spreadZ * 0.75D, -yaw, -pitch, -roll);
+    }
+
+    static Vec3 limitHorizontalSpeed(double x, double y, double z, double aircraftX, double aircraftZ) {
+        double speed = Math.sqrt(x * x + z * z);
+        double aircraftSpeed = Math.sqrt(aircraftX * aircraftX + aircraftZ * aircraftZ);
+        if (speed > aircraftSpeed) {
+            double scale = aircraftSpeed / speed;
+            x *= scale;
+            z *= scale;
+        }
+        return Vec3.createVectorHelper(x, y, z);
     }
 
 

@@ -3,6 +3,7 @@ package mcheli.helicopter;
 import mcheli.MCH_Config;
 import mcheli.MCH_Key;
 import mcheli.MCH_Lib;
+import mcheli.MCH_VehicleControls;
 import mcheli.MCH_ViewEntityDummy;
 import mcheli.aircraft.MCH_AircraftClientTickHandler;
 import mcheli.aircraft.MCH_EntitySeat;
@@ -21,7 +22,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
 
     public MCH_Key KeySwitchMode;
     public MCH_Key KeySwitchHovering;
-    public MCH_Key KeyZoom;
+    public MCH_Key KeyHatch;
     public MCH_Key[] Keys;
     public MCH_Key KeyEjectSeat;
 
@@ -36,8 +37,8 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeySwitchMode.prmInt);
         this.KeyEjectSeat = new MCH_Key(MCH_Config.KeyEjectHeli.prmInt);
         this.KeySwitchHovering = new MCH_Key(MCH_Config.KeySwitchHovering.prmInt);
-        this.KeyZoom = new MCH_Key(MCH_Config.KeyZoom.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyZoom, super.KeyCameraMode, super.KeyUnmount, super.KeyUnmountForce, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
+        this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, this.KeyEjectSeat, this.KeySwitchHovering, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyPutToRack, super.KeyDownFromRack};
     }
 
     protected void update(EntityPlayer player, MCH_EntityHeli heli, boolean isPilot) {
@@ -114,9 +115,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
         }
 
         if (!this.isBeforeRiding && this.isRiding) {
-            W_Reflection.setThirdPersonDistance(var8.thirdPersonDist);
         } else if (this.isBeforeRiding && !this.isRiding) {
-            W_Reflection.restoreDefaultThirdPersonDistance();
             W_Reflection.setCameraRoll(0.0F);
             MCH_Lib.enableFirstPersonItemRender();
             MCH_Lib.setRenderViewEntity(var7);
@@ -132,6 +131,9 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
         MCH_HeliPacketPlayerControl pc = new MCH_HeliPacketPlayerControl();
         boolean send = false;
         send = this.commonPlayerControl(player, heli, isPilot, pc);
+        boolean modifierHeld = MCH_VehicleControls.isVehicleModifierHeld();
+        boolean gunnerPressed = this.KeySwitchMode.isKeyDown()
+            && (!modifierHeld || this.KeySwitchMode.key != this.KeySwitchHovering.key);
         if (isPilot) {
             if (super.KeyExtra.isKeyDown()) {
                 if (heli.getTowChainEntity() != null) {
@@ -154,15 +156,20 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
                 }
             }
 
-            if (this.KeySwitchHovering.isKeyDown()) {
+            if ((modifierHeld || this.KeySwitchMode.key != this.KeySwitchHovering.key) && this.KeySwitchHovering.isKeyDown()) {
                 if (heli.canSwitchHoveringMode()) {
-                    pc.switchMode = (byte) (heli.isHoveringMode() ? 2 : 3);
-                    heli.switchHoveringMode(!heli.isHoveringMode());
+                    if (heli.isHoveringMode()) {
+                        pc.switchMode = 2;
+                        heli.exitHoveringModeByPilot();
+                    } else {
+                        pc.switchMode = 3;
+                        heli.switchHoveringMode(true);
+                    }
                     send = true;
                 } else {
                     playSoundNG();
                 }
-            } else if (this.KeySwitchMode.isKeyDown()) {
+            } else if (gunnerPressed) {
                 if (heli.canSwitchGunnerMode()) {
                     pc.switchMode = (byte) (heli.getIsGunnerMode(player) ? 0 : 1);
                     heli.switchGunnerMode(!heli.getIsGunnerMode(player));
@@ -171,7 +178,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
                     playSoundNG();
                 }
             }
-        } else if (this.KeySwitchMode.isKeyDown()) {
+        } else if (gunnerPressed) {
             if (heli.canSwitchGunnerModeOtherSeat(player)) {
                 heli.switchGunnerModeOtherSeat(player);
                 send = true;
@@ -180,7 +187,7 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
             }
         }
 
-        if (this.KeyZoom.isKeyDown()) {
+        if (this.KeyHatch.isKeyDown()) {
             boolean isUav = heli.isUAV() && !heli.getAcInfo().haveHatch();
             if (!heli.getIsGunnerMode(player) && !isUav) {
                 if (isPilot && heli.getAcInfo().haveHatch()) {
@@ -192,23 +199,6 @@ public class MCH_ClientHeliTickHandler extends MCH_AircraftClientTickHandler {
                         send = true;
                     } else {
                         playSoundNG();
-                    }
-                }
-            } else {
-                heli.zoomCamera();
-                playSound("zoom", 0.5F, 1.0F);
-            }
-        }
-        if (!heli.isDestroyed() && this.KeyAirburstDistReset.isKeyDown()) {
-            if (heli.getSeatIdByEntity(player) <= 1) {
-                if (heli.getCurrentWeapon(player) != null) {
-                    MCH_WeaponSet ws = heli.getCurrentWeapon(player);
-                    if (ws.getCurrentWeapon() != null) {
-                        MCH_WeaponBase wb = ws.getCurrentWeapon();
-                        if (wb.getInfo() != null && wb.getInfo().canAirburst) {
-                            heli.resetAirburstDistance(player, wb);
-                            playSoundOK();
-                        }
                     }
                 }
             }

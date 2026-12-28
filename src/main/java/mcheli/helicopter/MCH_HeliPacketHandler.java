@@ -2,7 +2,9 @@ package mcheli.helicopter;
 
 import com.google.common.io.ByteArrayDataInput;
 import mcheli.MCH_Achievement;
+import mcheli.MCH_FreeLookDebug;
 import mcheli.MCH_Lib;
+import mcheli.MCH_ServerSettings;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.chain.MCH_EntityChain;
 import mcheli.container.MCH_EntityContainer;
@@ -55,14 +57,6 @@ public class MCH_HeliPacketHandler {
                         heli.switchGunnerMode(true);
                     }
 
-                    if (pc.switchMode == 2) {
-                        heli.switchHoveringMode(false);
-                    }
-
-                    if (pc.switchMode == 3) {
-                        heli.switchHoveringMode(true);
-                    }
-
                     //possibly add a switch mode for the eject thing here
                     //TODO: gitblame
 
@@ -74,23 +68,29 @@ public class MCH_HeliPacketHandler {
                         heli.switchCameraMode(player, pc.switchCameraMode - 1);
                     }
 
-                    if (pc.switchWeapon >= 0) {
+                    if (heli.canSelectWeapon(player, pc.switchWeapon)) {
                         heli.switchWeapon(player, pc.switchWeapon);
                     }
 
                     if (heli.isPilot(player)) {
+                        if (pc.switchMode == 2) {
+                            heli.exitHoveringModeByPilot();
+                        } else if (pc.switchMode == 3) {
+                            heli.switchHoveringMode(true);
+                        }
                         heli.throttleUp = pc.throttleUp;
                         heli.throttleDown = pc.throttleDown;
                         heli.moveLeft = pc.moveLeft;
                         heli.moveRight = pc.moveRight;
                     }
 
-                    if (pc.useFlareType > 0) {
-                        heli.useFlare(pc.useFlareType);
-                    }
-
-                    if (pc.useChaff) {
-                        heli.useChaff();
+                    if (heli.canOperateCountermeasures(player)) {
+                        if (pc.useFlareType > 0) {
+                            heli.useFlare(pc.useFlareType);
+                        }
+                        if (pc.useChaff) {
+                            heli.useChaff();
+                        }
                     }
 
                     if (pc.useMaintenance) {
@@ -125,6 +125,10 @@ public class MCH_HeliPacketHandler {
                     }
 
                     if (pc.switchFreeLook > 0) {
+                        if (MCH_ServerSettings.enableDebugFreeLook) {
+                            MCH_FreeLookDebug.trace(heli.worldObj, player, "[Packet][Heli] player=%s acId=%d switchFreeLook=%d",
+                                player.getCommandSenderName(), heli.getEntityId(), pc.switchFreeLook);
+                        }
                         heli.switchFreeLookMode(pc.switchFreeLook == 1);
                     }
 

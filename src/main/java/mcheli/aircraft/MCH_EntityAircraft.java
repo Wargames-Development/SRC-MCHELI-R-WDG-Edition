@@ -7,22 +7,33 @@ import io.netty.buffer.ByteBuf;
 import mcheli.*;
 import mcheli.chain.MCH_EntityChain;
 import mcheli.command.MCH_Command;
+import mcheli.command.MCH_PacketTitle;
 import mcheli.event.AircraftDamageEvent;
 import mcheli.event.AircraftDestoryEvent;
 import mcheli.flare.*;
+import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.multiplay.MCH_Multiplay;
+import mcheli.mob.MCH_EntityGunner;
+import mcheli.tank.MCH_EntityTank;
+import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.network.packets.PacketAirburstDistReset;
 import mcheli.network.packets.PacketBoundingBoxHit;
+import mcheli.network.packets.PacketCountermeasureState;
 import mcheli.network.packets.PacketDamageIndicator;
+import mcheli.network.packets.PacketUseWeapon;
+import mcheli.integration.wgmap.WGMapGpsServerBridge;
+import cpw.mods.fml.common.Loader;
 import mcheli.parachute.MCH_EntityParachute;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.weapon.*;
+import mcheli.hud.VehicleHudProfile;
+import mcheli.hud.WeaponHudProfile;
+import mcheli.wgc.Integrations;
 import mcheli.wrapper.*;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.crash.CrashReport;
 import net.minecraft.crash.CrashReportCategory;
@@ -33,6 +44,7 @@ import net.minecraft.entity.item.EntityMinecartEmpty;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemPickaxe;
 import net.minecraft.item.ItemStack;
@@ -44,11 +56,13 @@ import net.minecraft.util.*;
 import net.minecraft.world.Explosion;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.MinecraftForge;
 
 import java.util.*;
 
 public abstract class MCH_EntityAircraft extends W_EntityContainer implements MCH_IEntityLockChecker, MCH_IEntityCanRideAircraft, IEntityAdditionalSpawnData {
+    private static final int SPAWN_IDENTITY_MAGIC = 0x41494431; // "AID1"
 
     public static final byte LIMIT_GROUND_PITCH = 40;
     public static final byte LIMIT_GROUND_ROLL = 40;
@@ -68,6 +82,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private static final int DATAWT_ID_FUEL = 25;
     private static final int DATAWT_ID_ROT_ROLL = 26;
     private static final int DATAWT_ID_COMMAND = 27;
+    private static final int DATAWT_ID_ERA_STATE = 28;
     private static final int DATAWT_ID_THROTTLE = 29;
     private static final int DATAWT_ID_FOLD_STAT = 30;
     private static final int DATAWT_ID_PART_STAT = 31;
@@ -83,6 +98,13 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private static final int CMN_ID_CNTRL_UP = 9;
     private static final int CMN_ID_CNTRL_DOWN = 10;
     private static final int CMN_ID_CNTRL_BRAKE = 11;
+    private static final int CMN_ID_GUNNER_STATUS = 12;
+    private static final int CMN_ID_RADAR_ENABLED = 13;
+    private static final int CMN_ID_MORTAR_RADAR_ENABLED = 14;
+    private static final int CMN_ID_MOVING = 15;
+    private static final int CLIENT_TYPE_RESYNC_RETRY = 100;
+    // Keep reading damage from items picked up by older versions, even with ItemDamage disabled.
+    private static final String NBT_PICKUP_DAMAGED = "MCH_PickupDamaged";
 
     private static final MCH_EntitySeat[] seatsDummy = new MCH_EntitySeat[0];
     public final MCH_MissileDetector missileDetector;
@@ -93,6 +115,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     public boolean keepOnRideRotation;
     public boolean aircraftRollRev;
     public boolean aircraftRotChanged;
+    private int borderYawDeadline;
+
     public float rotationRoll;
     public float prevRotationRoll;
     public double currentSpeed;
@@ -134,9 +158,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     public MCH_BoundingBox[] extraBoundingBox;
     public float lastBBDamageFactor;
     public String lastBBName;
+    public int lastBBIndex;
+    public Vec3 lastBBHitNormal;
+    public Vec3 lastBBHitPos;
     public MCH_EntityAircraft.WeaponBay[] weaponBays;
+    public MCH_EntityAircraft.WeaponBay[] turretWeaponBays;
     public float[] rotPartRotation;
     public float[] prevRotPartRotation;
+    public float[] turretRotPartRotation;
+    public float[] prevTurretRotPartRotation;
     public float[] rotCrawlerTrack = new float[2];
     public float[] prevRotCrawlerTrack = new float[2];
     public float[] throttleCrawlerTrack = new float[2];
@@ -182,6 +212,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     protected int[] currentWeaponID;
     protected MCH_WeaponSet dummyWeapon;
     protected int useWeaponStat;
+    protected String eraStateForSync;
     protected int hitStatus;
     protected Entity lastRidingEntity;
     protected boolean isGunnerMode = false;
@@ -202,6 +233,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private MCH_Radar entityRadar;
     private int radarRotate;
     private MCH_Flare flareDv;
+    private int remainingFlarePairs = -1;
+    private int remainingChaffPairs = -1;
     private int currentFlareIndex;
     private int countOnUpdate;
     private MCH_EntityChain towChainEntity;
@@ -209,13 +242,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private int cameraId;
     private boolean isHoveringMode = false;
     private MCH_EntityTvMissile TVmissile;
+    private MCH_EntityInfo tvCameraSnapshot;
     private int despawnCount;
     private MCH_EntityUavStation uavStation;
     private int modeSwitchCooldown;
     private double fuelConsumption;
     private int fuelSuppliedCount;
-    private int supplyAmmoWait;
     private boolean beforeSupplyAmmo;
+    private EntityPlayer pendingWeaponReloadPlayer;
+    private int pendingWeaponReloadId;
     private boolean isParachuting;
     private MCH_Queue prevPosition;
     private int tickRepelling;
@@ -223,13 +258,23 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     private boolean dismountedUserCtrl;
     private double lastCalcLandInDistanceCount;
     private double lastLandInDistance;
+    private double lastCalcPredictedImpactPointCount;
+    private Vec3 lastPredictedImpactPoint;
+    private MCH_WeaponBase lastImpactWeapon;
     private boolean switchSeat = false;
     public int jammingTick = 0;
+    private long gunnerPilotMountTick = -1L;
+    private int clientTypeResolutionFailures;
+    private String clientUnresolvedType = "";
+    private String pendingSeatCreationId = "";
+    private Entity clientLastDirectRider;
+    private long lastPhysicsWorldTick = Long.MIN_VALUE;
 
     public MCH_EntityAircraft(World world) {
         super(world);
         this.setAcInfo(null);
-        this.commonStatus = 0;
+        // Entity's constructor already ran entityInit(), including the server gunner/ammo flags.
+        this.commonStatus |= 1 << CMN_ID_RADAR_ENABLED;
         super.dropContentsWhenDead = false;
         super.ignoreFrustumCheck = true;
         this.flareDv = new MCH_Flare(world, this);
@@ -241,6 +286,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.entityRadar = new MCH_Radar(world);
         this.radarRotate = 0;
         this.currentWeaponID = new int[0];
+        this.eraStateForSync = "";
         //this.aircraftPosRotInc = 0;
         this.aircraftX = 0.0D;
         this.aircraftY = 0.0D;
@@ -283,8 +329,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.partCanopy = null;
         this.partLandingGear = null;
         this.weaponBays = new MCH_EntityAircraft.WeaponBay[0];
+        this.turretWeaponBays = new MCH_EntityAircraft.WeaponBay[0];
         this.rotPartRotation = new float[0];
         this.prevRotPartRotation = new float[0];
+        this.turretRotPartRotation = new float[0];
+        this.prevTurretRotPartRotation = new float[0];
         this.lastRiderYaw = 0.0F;
         this.prevLastRiderYaw = 0.0F;
         this.lastRiderPitch = 0.0F;
@@ -296,6 +345,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         W_Reflection.setBoundingBox(this, new MCH_AircraftBoundingBox(this));
         this.lastBBDamageFactor = 1.0F;
         this.lastBBName = null;
+        this.lastBBIndex = -1;
+        this.lastBBHitNormal = null;
+        this.lastBBHitPos = null;
         this.inventory = new MCH_AircraftInventory(this);
         this.fuelConsumption = 0.0D;
         this.fuelSuppliedCount = 0;
@@ -303,6 +355,19 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.isParachuting = false;
         this.prevPosition = new MCH_Queue(10, Vec3.createVectorHelper(0.0D, 0.0D, 0.0D));
         this.lastSearchLightYaw = this.lastSearchLightPitch = 0.0F;
+        if (world != null && world.isRemote) {
+            MCH_Lib.DbgTrace(world,
+                "event=aircraft_client_construct id=%d object=%d type=%s currentThrottle=%.3f watchedThrottle=%.3f",
+                Integer.valueOf(this.getEntityId()), Integer.valueOf(System.identityHashCode(this)),
+                this.getTypeName(), Double.valueOf(this.getCurrentThrottle()), Double.valueOf(this.getThrottle()));
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    @Override
+    public boolean isInRangeToRenderDist(double distance) {
+        // Loaded aircraft render normally; contacts absent from WorldClient use the far proxy.
+        return true;
     }
 
     public static MCH_EntityAircraft getAircraft_RiddenOrControl(Entity rider) {
@@ -387,12 +452,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.getDataWatcher().addObject(22, 0);
         this.getDataWatcher().addObject(26, 0.0F);
         this.getDataWatcher().addObject(27, "");
+        this.getDataWatcher().addObject(28, "");
         this.getDataWatcher().addObject(29, 0);
         this.getDataWatcher().addObject(31, 0);
         if (!super.worldObj.isRemote) {
             this.setCommonStatus(3, MCH_Config.InfinityAmmo.prmBool);
             this.setCommonStatus(4, MCH_Config.InfinityFuel.prmBool);
             setGunnerStatus(true);
+            this.setRadarEnabledRuntime(true);
         }
 
         this.getEntityData().setString("EntityType", this.getEntityType());
@@ -471,10 +538,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isInfinityAmmo(Entity player) {
-        return this.isCreative(player) || this.getCommonStatus(3);
+        // Survival ammunition stays finite even on servers with legacy InfinityAmmo enabled.
+        return this.isCreative(player);
     }
 
     public boolean isInfinityFuel(Entity player, boolean checkOtherSeet) {
+        // A survival pilot still needs fuel on servers with the legacy override enabled.
+        if (player instanceof EntityPlayer) {
+            return this.isCreative(player);
+        }
         if (!this.isCreative(player) && !this.getCommonStatus(4)) {
             if (checkOtherSeet) {
                 MCH_EntitySeat[] arr$ = this.getSeats();
@@ -536,6 +608,43 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public abstract void changeType(String var1);
 
+    /**
+     * A client can receive an aircraft spawn before its type is usable. Removing the
+     * entity here leaves the server tracker believing the spawn succeeded, so retain
+     * it and request one clean tracker resend after a short grace period.
+     */
+    protected boolean shouldDiscardForMissingAircraftInfo(String type) {
+        if (!super.worldObj.isRemote) {
+            return true;
+        }
+
+        String unresolvedType = type != null ? type : "";
+        if (!unresolvedType.equals(this.clientUnresolvedType)) {
+            this.clientUnresolvedType = unresolvedType;
+            this.clientTypeResolutionFailures = 0;
+        }
+
+        ++this.clientTypeResolutionFailures;
+        if (this.clientTypeResolutionFailures == 1) {
+            MCH_Lib.Log(this, "[EntitySync] Deferring client removal for unresolved aircraft type: id=%d, type=%s",
+                Integer.valueOf(W_Entity.getEntityId(this)), unresolvedType);
+        } else if (this.clientTypeResolutionFailures == CLIENT_TYPE_RESYNC_RETRY) {
+            MCH_Lib.Log(this, "[EntitySync] Requesting aircraft tracker resend after %d unresolved type retries: id=%d, type=%s",
+                Integer.valueOf(CLIENT_TYPE_RESYNC_RETRY), Integer.valueOf(W_Entity.getEntityId(this)), unresolvedType);
+            MCH_PacketStatusRequest.requestTrackerResync(W_Entity.getEntityId(this));
+        }
+        return false;
+    }
+
+    protected void markAircraftInfoResolved() {
+        if (this.clientTypeResolutionFailures > 0) {
+            MCH_Lib.Log(this, "[EntitySync] Aircraft type recovered after %d retries: id=%d, type=%s",
+                Integer.valueOf(this.clientTypeResolutionFailures), Integer.valueOf(W_Entity.getEntityId(this)), this.getTypeName());
+        }
+        this.clientTypeResolutionFailures = 0;
+        this.clientUnresolvedType = "";
+    }
+
     public boolean isTargetDrone() {
         return this.getAcInfo() != null && this.getAcInfo().isTargetDrone;
     }
@@ -584,11 +693,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isCreative(Entity entity) {
-        return entity instanceof EntityPlayer && ((EntityPlayer) entity).capabilities.isCreativeMode;
+        if (entity instanceof EntityPlayer) {
+            return ((EntityPlayer) entity).capabilities.isCreativeMode;
+        }
+        return entity instanceof MCH_EntityGunner && ((MCH_EntityGunner) entity).isCreative;
     }
 
     public Entity getRiddenByEntity() {
         return this.isUAV() && this.uavStation != null ? this.uavStation.riddenByEntity : super.riddenByEntity;
+    }
+
+    public Entity getDirectRiddenByEntity() {
+        return super.riddenByEntity;
     }
 
     public boolean getCommonStatus(int bit) {
@@ -729,6 +845,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.getAcInfo() != null ? this.getAcInfo().isEnableEntityRadar : false;
     }
 
+    public boolean hasAARadar() {
+        return this.getAcInfo() != null ? this.getAcInfo().hasAARadar : false;
+    }
+
     public boolean canFloatWater() {
         return this.getAcInfo() != null && this.getAcInfo().isFloat && !this.isDestroyed();
     }
@@ -775,13 +895,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public MCH_AircraftInfo.CameraPosition getCameraPosInfo() {
-        if (this.getAcInfo() == null) {
-            return null;
-        } else {
-            Entity player = MCH_Lib.getClientPlayer();
-            int sid = this.getSeatIdByEntity(player);
-            return sid == 0 && this.canSwitchCameraPos() && this.getCameraId() > 0 && this.getCameraId() < this.getAcInfo().cameraPosition.size() ? (MCH_AircraftInfo.CameraPosition) this.getAcInfo().cameraPosition.get(this.getCameraId()) : (sid > 0 && sid < this.getSeatsInfo().length && this.getSeatsInfo()[sid].invCamPos ? this.getSeatsInfo()[sid].getCamPos() : (MCH_AircraftInfo.CameraPosition) this.getAcInfo().cameraPosition.get(0));
-        }
+        return getCameraPosInfo(this.getSeatIdByEntity(MCH_Lib.getClientPlayer()));
+    }
+
+    /** Seat-based resolution is also used by server-side camera capability checks. */
+    public MCH_AircraftInfo.CameraPosition getCameraPosInfo(int sid) {
+        MCH_AircraftInfo info = this.getAcInfo();
+        if (info == null || info.cameraPosition.isEmpty()) return null;
+        if (sid == 0 && this.getCameraId() > 0 && this.getCameraId() < info.cameraPosition.size())
+            return (MCH_AircraftInfo.CameraPosition)info.cameraPosition.get(this.getCameraId());
+        MCH_SeatInfo seat = this.getSeatInfo(sid);
+        return sid > 0 && seat != null && seat.invCamPos ? seat.getCamPos()
+                : (MCH_AircraftInfo.CameraPosition)info.cameraPosition.get(0);
     }
 
     public int getCameraId() {
@@ -821,7 +946,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             buffer.writeFloat(4.0F);
             buffer.writeShort(0);
         }
-
+        // Forge 1.7.10's mod-entity spawn message does not synchronize Entity's UUID.
+        // Append it so client render poses can match the precise server snapshots.
+        UUID identity = this.getUniqueID();
+        buffer.writeInt(SPAWN_IDENTITY_MAGIC);
+        buffer.writeLong(identity.getMostSignificantBits());
+        buffer.writeLong(identity.getLeastSignificantBits());
     }
 
     public void readSpawnData(ByteBuf additionalData) {
@@ -836,6 +966,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 additionalData.readBytes(dst);
                 changeType(new String(dst));
             }
+            // Older servers have no trailer; older clients ignore the appended bytes.
+            if (additionalData.readableBytes() >= 20
+                    && additionalData.getInt(additionalData.readerIndex()) == SPAWN_IDENTITY_MAGIC) {
+                additionalData.readInt();
+                this.entityUniqueID = new UUID(additionalData.readLong(), additionalData.readLong());
+            }
+            this.currentThrottle = this.getThrottle();
+            this.prevCurrentThrottle = this.currentThrottle;
+            MCH_Lib.DbgTrace(super.worldObj,
+                "event=aircraft_client_spawn id=%d object=%d type=%s currentThrottle=%.3f watchedThrottle=%.3f",
+                Integer.valueOf(this.getEntityId()), Integer.valueOf(System.identityHashCode(this)),
+                this.getTypeName(), Double.valueOf(this.getCurrentThrottle()), Double.valueOf(this.getThrottle()));
         } catch (Exception var4) {
             MCH_Lib.Log((Entity) this, "readSpawnData error!", new Object[0]);
             var4.printStackTrace();
@@ -857,13 +999,40 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.getGuiInventory().readEntityFromNBT(nbt);
         this.setCommandForce(nbt.getString("AcCommand"));
         this.setFuel(nbt.getInteger("AcFuel"));
-        setGunnerStatus(nbt.getBoolean("AcGunnerStatus"));
-        int[] wa_list = nbt.getIntArray("AcWeaponsAmmo");
-
-        for (int i = 0; i < wa_list.length; ++i) {
-            this.getWeapon(i).setRestAllAmmoNum(wa_list[i]);
-            this.getWeapon(i).reloadMag();
+        setGunnerStatus(!nbt.hasKey("AcGunnerStatus") || nbt.getBoolean("AcGunnerStatus"));
+        int weaponNum = this.getWeaponNum();
+        int[] ammoInMag = nbt.getIntArray("AcWeaponsAmmoInMag");
+        int[] restAmmo = nbt.getIntArray("AcWeaponsRestAmmo");
+        int[] reloadWait = nbt.getIntArray("AcWeaponsReloadWait");
+        if (ammoInMag.length > 0 && restAmmo.length > 0) {
+            for (int i = 0; i < weaponNum; ++i) {
+                MCH_WeaponSet ws = this.getWeapon(i);
+                ws.restoreAmmoState(i < ammoInMag.length ? ammoInMag[i] : 0,
+                    i < restAmmo.length ? restAmmo[i] : 0, i < reloadWait.length ? reloadWait[i] : 0);
+            }
+        } else {
+            // Legacy AcWeaponsAmmo stores total ammo, not reserve ammo.
+            int[] wa_list = nbt.getIntArray("AcWeaponsAmmo");
+            for (int i = 0; i < wa_list.length && i < weaponNum; ++i) {
+                MCH_WeaponSet ws = this.getWeapon(i);
+                int total = MathHelper.clamp_int(wa_list[i], 0, ws.getAllAmmoNum());
+                int inMag = Math.min(total, ws.getAmmoNumMax());
+                ws.setAmmoNum(inMag);
+                ws.setRestAllAmmoNum(total - inMag);
+            }
         }
+
+        this.remainingFlarePairs = nbt.hasKey("AcFlarePairs")
+            ? MathHelper.clamp_int(nbt.getInteger("AcFlarePairs"), 0, this.getFlareCapacity())
+            : this.getFlareCapacity();
+        this.remainingChaffPairs = nbt.hasKey("AcChaffPairs")
+            ? MathHelper.clamp_int(nbt.getInteger("AcChaffPairs"), 0, this.getChaffCapacity())
+            : this.getChaffCapacity();
+        this.aps.remainingShots = nbt.hasKey("AcAPSShots")
+            ? MathHelper.clamp_int(nbt.getInteger("AcAPSShots"), 0, this.getAPSShotCapacity())
+            : this.getAPSShotCapacity();
+        this.aps.enabled = nbt.getBoolean("AcAPSEnabled") && this.aps.remainingShots > 0;
+        this.aps.operatorTeam = nbt.getString("AcAPSTeam");
 
         if (this.getDespawnCount() > 0) {
             this.setDamageTaken(this.getMaxHP());
@@ -875,6 +1044,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             this.setSearchLight(nbt.getBoolean("SearchLight"));
         }
 
+        if (nbt.hasKey("AcERAState")) {
+            this.applyERAStateString(nbt.getString("AcERAState"));
+        }
+        if (!super.worldObj.isRemote) {
+            this.syncERAStateWatcher(true);
+        }
         this.dismountedUserCtrl = nbt.getBoolean("AcDismounted");
     }
 
@@ -890,20 +1065,50 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         nbt.setFloat("AcLastRYaw", this.getLastRiderYaw());
         nbt.setFloat("AcLastRPitch", this.getLastRiderPitch());
         nbt.setString("AcCommand", this.getCommand());
-        if (!nbt.hasKey("AcGunnerStatus"))
-            setGunnerStatus(true);
         nbt.setBoolean("AcGunnerStatus", getGunnerStatus());
         super.writeEntityToNBT(nbt);
         this.getGuiInventory().writeEntityToNBT(nbt);
-        int[] wa_list = new int[this.getWeaponNum()];
-
-        for (int i = 0; i < wa_list.length; ++i) {
-            wa_list[i] = this.getWeapon(i).getRestAllAmmoNum() + this.getWeapon(i).getAmmoNum();
+        int weaponNum = this.getWeaponNum();
+        int[] wa_list = new int[weaponNum];
+        int[] ammoInMag = new int[weaponNum];
+        int[] restAmmo = new int[weaponNum];
+        int[] reloadWait = new int[weaponNum];
+        for (int i = 0; i < weaponNum; ++i) {
+            MCH_WeaponSet ws = this.getWeapon(i);
+            ammoInMag[i] = ws.getAmmoNum();
+            restAmmo[i] = ws.getRestAllAmmoNum();
+            reloadWait[i] = ws.countReloadWait;
+            // Keep legacy key for compatibility with old builds/tools.
+            wa_list[i] = restAmmo[i] + ammoInMag[i];
         }
-
         nbt.setTag("AcWeaponsAmmo", W_NBTTag.newTagIntArray("AcWeaponsAmmo", wa_list));
+        nbt.setTag("AcWeaponsAmmoInMag", W_NBTTag.newTagIntArray("AcWeaponsAmmoInMag", ammoInMag));
+        nbt.setTag("AcWeaponsRestAmmo", W_NBTTag.newTagIntArray("AcWeaponsRestAmmo", restAmmo));
+        nbt.setTag("AcWeaponsReloadWait", W_NBTTag.newTagIntArray("AcWeaponsReloadWait", reloadWait));
+        nbt.setInteger("AcFlarePairs", this.getRemainingFlarePairs());
+        nbt.setInteger("AcChaffPairs", this.getRemainingChaffPairs());
+        nbt.setInteger("AcAPSShots", this.aps.remainingShots < 0 ? this.getAPSShotCapacity() : this.aps.remainingShots);
+        nbt.setBoolean("AcAPSEnabled", this.aps.enabled);
+        nbt.setString("AcAPSTeam", this.aps.operatorTeam);
         nbt.setInteger("AcDamage", this.getDamageTaken());
+        nbt.setString("AcERAState", this.buildERAStateString());
         nbt.setBoolean("AcDismounted", this.dismountedUserCtrl);
+    }
+
+    private static boolean isDirectPlayerStrike(DamageSource source) {
+        Entity attacker = source.getEntity();
+        return attacker instanceof EntityPlayer && source.getSourceOfDamage() == attacker
+            && !source.isProjectile() && !source.isExplosion() && !source.isMagicDamage() && !source.isFireDamage()
+            && !source.getDamageType().startsWith("explosion") && !MCH_FMURUtil.isFMURExplosion(source);
+    }
+
+    private boolean canPickUpByAttack(EntityPlayer player) {
+        if (player.capabilities.isCreativeMode) return true;
+        MCH_AircraftInfo info = getAcInfo();
+        if (info == null || MCH_Config.PreventingBroken.prmBool || !info.isSurvivalPickupAllowed()) return false;
+        if (!info.requiresPickaxeForSurvivalPickup()) return !isRidePlayer();
+        ItemStack held = player.getCurrentEquippedItem();
+        return held != null && held.getItem() instanceof ItemPickaxe;
     }
 
     public boolean attackEntityFrom(DamageSource damageSource, float org_damage) {
@@ -914,6 +1119,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         lastBBDamageFactor = 1.0F;
         String bbName = this.lastBBName;
         lastBBName = null;
+        int bbIndex = this.lastBBIndex;
+        this.lastBBIndex = -1;
         boolean damageExplosion = false;
         if (this.isEntityInvulnerable()) {
             return false;
@@ -930,42 +1137,61 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             } else if (super.worldObj.isRemote) {
                 return true;
             } else {
+                // A melee click may request pickup, but a rejected pickup must never become combat damage.
+                boolean pickup = isDirectPlayerStrike(damageSource);
+                if (pickup && (!dmt.equalsIgnoreCase("player") || !canPickUpByAttack((EntityPlayer) damageSource.getEntity()))) {
+                    return false;
+                }
                 float damage = MCH_Config.applyDamageByExternal(this, damageSource, org_damage);
                 if (!MCH_Multiplay.canAttackEntity(damageSource, this)) {
                     return false;
                 } else {
                     Entity entity = damageSource.getEntity();
-                    if (entity instanceof EntityLivingBase)
-                        this.lastAttackedEntity = entity;
+                    EntityLivingBase attackerEntity = resolveEconomyAttackerEntity(entity, damageSource.getSourceOfDamage(), 0);
+                    if (this.isFriendlyPlayerAttackingGunnerPilotedVehicle(entity)) {
+                        return false;
+                    }
+                    float impactAngleForDisplay = -1.0F;
+                    if (attackerEntity != null) {
+                        this.lastAttackedEntity = attackerEntity;
+                    }
+                    MCH_IndicatedDamageSource indicated = (damageSource instanceof MCH_IndicatedDamageSource) ? (MCH_IndicatedDamageSource)damageSource : null;
+                    if (indicated != null && this.getAcInfo() != null) {
+                        Vec3 impactNormal = getImpactNormalForHit(indicated.hitPos, bbIndex);
+                        if (impactNormal != null && indicated.dir != null) {
+                            float impactAngle = getImpactAngleDeg(indicated.dir, impactNormal);
+                            impactAngleForDisplay = impactAngle;
+                            if (this.getAcInfo().isImpactRicochet(impactAngle)) {
+                                applyBulletRicochet(damageSource, impactNormal, indicated.hitPos);
+                                notifyRicochetHit(impactAngle);
+                                return false;
+                            }
+                            damageFactor *= this.getAcInfo().getImpactAngleCoefficientValue(impactAngle);
+                        }
+                    }
                     if (dmt.equalsIgnoreCase("lava")) {
                         if (!damageSource.isProjectile()) {
                             this.setDamageTaken(this.getDamageTaken() + (int) damage);
                         }
                         this.timeSinceHit = 0;
                     }
-                    if (dmt.startsWith("explosion") || MCH_FMURUtil.isFMURExplosion(damageSource)) {
+                    boolean isHBMExplosion = MCH_HBMUtil.isHBMExplosionDamage(damageSource);
+                    boolean isExplosion = dmt.startsWith("explosion") || MCH_FMURUtil.isFMURExplosion(damageSource) || isHBMExplosion;
+                    if (isExplosion) {
                         if (!this.isDestroyed()) {
                             damageExplosion = true;
                             this.timeSinceHit = 0;
                             //触发载具伤害事件
+                            // NTM contact mines already supply vehicle HP scaled by the struck part.
+                            if (isHBMExplosion && !"explosion.ntmMine".equals(dmt)) {
+                                damage *= (float) MCH_Config.NTMExplosionDamageMultiplier.prmDouble;
+                            }
                             damage *= getAcInfo().armorExplosionDamageMultiplier;
                             String name = (String) getAcInfo().displayNameLang.get("en_US");
-                            if (lastRiddenByEntity instanceof EntityPlayer && lastAttackedEntity instanceof EntityLivingBase) {
-                                EntityPlayer player = (EntityPlayer) lastRiddenByEntity;
-                                if (!player.isOnSameTeam((EntityLivingBase) lastAttackedEntity)) {
-                                    AircraftDamageEvent e = new AircraftDamageEvent(lastAttackedEntity.getCommandSenderName(), name, damage, getMaxHP());
-                                    MinecraftForge.EVENT_BUS.post(e);
-                                }
-                            }
-                            if (lastAttackedEntity instanceof EntityPlayerMP) {
-                                MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(getEntityId(), "message.mcheli.overpressure", damage * 100 / getMaxHP(), (byte) 1), (EntityPlayerMP) lastAttackedEntity);
-                            } else if (lastAttackedEntity instanceof MCH_DummyEntityPlayer) {
-                                EntityPlayer mp = worldObj.getPlayerEntityByName(lastAttackedEntity.getCommandSenderName());
-                                if (mp instanceof EntityPlayerMP) {
-                                    MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(getEntityId(), "message.mcheli.overpressure", damage * 100 / getMaxHP(), (byte) 1), (EntityPlayerMP) mp);
-                                }
-                            }
+                            postEconomyAircraftDamageEvent(name, damage, attackerEntity);
+                            int hpBefore = this.getHP();
                             this.setDamageTaken(this.getDamageTaken() + (int) damage);
+                            this.notifyAppliedDamage(attackerEntity, "message.mcheli.overpressure", hpBefore, (byte) 1, -1.0F);
                         }
                     } else if (this.isMountedEntity(damageSource.getEntity())) {
                         return false;
@@ -976,35 +1202,19 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     }
                     boolean isCreative = false;
                     boolean isSneaking = false;
-                    boolean isDamageSourcePlayer = false;
                     boolean playDamageSound = false;
                     if (entity instanceof EntityPlayer) {
                         EntityPlayer cmd = (EntityPlayer) entity;
                         isCreative = cmd.capabilities.isCreativeMode;
                         isSneaking = cmd.isSneaking();
-                        if (dmt.equalsIgnoreCase("player")) {
-                            if (isCreative) {
-                                isDamageSourcePlayer = true;
-                            } else if (getAcInfo() != null) {
-                                if (!MCH_Config.PreventingBroken.prmBool) {
-                                    if (MCH_Config.BreakableOnlyPickaxe.prmBool) {
-                                        if (cmd.getCurrentEquippedItem() != null && cmd.getCurrentEquippedItem().getItem() instanceof ItemPickaxe) {
-                                            isDamageSourcePlayer = true;
-                                        }
-                                    } else {
-                                        isDamageSourcePlayer = !this.isRidePlayer();
-                                    }
-                                }
-                            }
-                        }
-
                         W_WorldFunc.MOD_playSoundAtEntity(this, "hit", 1.0F, 1.0F);
                     } else {
                         playDamageSound = true;
                     }
 
                     if (!this.isDestroyed()) {
-                        if (!isDamageSourcePlayer && !damageExplosion) {
+                        if (!pickup && !damageExplosion) {
+                            damage = MCH_FMURUtil.applyMountedHeliDamage(this, damageSource, damage);
                             MCH_AircraftInfo acInfo = this.getAcInfo();
                             if (acInfo != null) {
                                 if (!dmt.equalsIgnoreCase("lava") && !dmt.equalsIgnoreCase("onFire")) {
@@ -1026,15 +1236,32 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                 }
                             }
                             MCH_Lib.DbgLog(super.worldObj, "MCH_EntityAircraft.attackEntityFrom:damage=%.1f(factor=%.2f):%s", damage, damageFactor, dmt);
-                            //触发载具伤害事件
-                            String name = (String) getAcInfo().displayNameLang.get("en_US");
-                            if (lastRiddenByEntity instanceof EntityPlayer && lastAttackedEntity instanceof EntityLivingBase) {
-                                EntityPlayer player = (EntityPlayer) lastRiddenByEntity;
-                                if (!player.isOnSameTeam((EntityLivingBase) lastAttackedEntity)) {
-                                    AircraftDamageEvent e = new AircraftDamageEvent(lastAttackedEntity.getCommandSenderName(), name, damage, getMaxHP());
-                                    MinecraftForge.EVENT_BUS.post(e);
+                            if (bbName != null) {
+                                MCH_BoundingBox eraBox = this.getActiveERABoundingBox(bbName, bbIndex);
+                                if (eraBox != null && damage > eraBox.eraMinDamage) {
+                                    eraBox.eraActive = false;
+                                    this.syncERAStateWatcher(false);
+                                    if (eraBox.eraExplosion > 0.0F) {
+                                        MCH_ExplosionParam eraExplosion = MCH_ExplosionParam.builder()
+                                            .exploder(null)
+                                            .player(entity instanceof EntityPlayer ? (EntityPlayer) entity : null)
+                                            .x(eraBox.center.xCoord).y(eraBox.center.yCoord).z(eraBox.center.zCoord)
+                                            .size(eraBox.eraExplosion)
+                                            .sizeBlock(0.0F)
+                                            .isPlaySound(true)
+                                            .isSmoking(true)
+                                            .isFlaming(false)
+                                            .isDestroyBlock(false)
+                                            .countSetFireEntity(0)
+                                            .isInWater(this.isInWater())
+                                            .build();
+                                        MCH_Explosion.newExplosion(super.worldObj, eraExplosion);
+                                    }
                                 }
                             }
+                            //触发载具伤害事件
+                            String name = (String) getAcInfo().displayNameLang.get("en_US");
+                            postEconomyAircraftDamageEvent(name, damage, attackerEntity);
                             if (damageSource instanceof MCH_IndicatedDamageSource && damageSource.getSourceOfDamage() != null) {
                                 MCH_IndicatedDamageSource ids = (MCH_IndicatedDamageSource) damageSource;
                                 // 击中点的世界绝对坐标
@@ -1069,24 +1296,17 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                     relDir.xCoord, relDir.yCoord, relDir.zCoord,
                                     weaponName, bbName, damage * 100 / getMaxHP(), getEntityId()));
                             }
-                            if (bbName != null && lastAttackedEntity instanceof EntityPlayer) {
-                                MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(getEntityId(), bbName, damage * 100 / getMaxHP(), (byte) 0), (EntityPlayerMP) lastAttackedEntity);
-                            }
+                            int hpBefore = this.getHP();
                             this.setDamageTaken(this.getDamageTaken() + (int) damage);
+                            this.notifyAppliedDamage(attackerEntity, bbName == null ? "" : bbName, hpBefore, (byte) 0, impactAngleForDisplay);
                         }
                         this.setBeenAttacked();
-                        if (this.getDamageTaken() >= this.getMaxHP() || isDamageSourcePlayer) {
-                            if (!isDamageSourcePlayer) {
+                        if (this.getDamageTaken() >= this.getMaxHP() || pickup) {
+                            if (!pickup) {
                                 this.setDamageTaken(this.getMaxHP());
                                 //触发载具击杀事件
                                 String name = (String) getAcInfo().displayNameLang.get("en_US");
-                                if (lastRiddenByEntity instanceof EntityPlayer && lastAttackedEntity instanceof EntityLivingBase) {
-                                    EntityPlayer player = (EntityPlayer) lastRiddenByEntity;
-                                    if (!player.isOnSameTeam((EntityLivingBase) lastAttackedEntity)) {
-                                        AircraftDestoryEvent e = new AircraftDestoryEvent(lastAttackedEntity.getCommandSenderName(), name);
-                                        MinecraftForge.EVENT_BUS.post(e);
-                                    }
-                                }
+                                postEconomyAircraftDestroyEvent(name, attackerEntity);
                                 this.destroyAircraft(damageSource);
                                 this.timeSinceHit = 20;
                                 String cmd2 = this.getCommand().trim();
@@ -1131,7 +1351,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                 this.setDead(true);
                             }
                         }
-                    } else if (isDamageSourcePlayer && isCreative) {
+                    } else if (pickup && isCreative) {
                         this.setDead(true);
                     }
                     if (playDamageSound) {
@@ -1143,8 +1363,221 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
     }
 
+    private void notifyAppliedDamage(EntityLivingBase attacker, String hitName, int hpBefore, byte damageType, float impactAngle) {
+        // Report the integer HP actually removed, including lethal-hit clamping, in percent of maximum HP.
+        int hpLost = Math.max(0, hpBefore - this.getHP());
+        if (hpLost == 0 || this.getMaxHP() <= 0) {
+            return;
+        }
+        sendHitFeedback(attacker, hitName, hpLost * 100.0F / this.getMaxHP(), damageType, impactAngle);
+    }
+
+    private void sendHitFeedback(Entity attacker, String hitName, float damagePercent, byte damageType, float impactAngle) {
+        if (!(attacker instanceof EntityPlayer) || worldObj.isRemote) return;
+
+        EntityPlayer player = (EntityPlayer) attacker;
+        if (!(player instanceof EntityPlayerMP)) {
+            // Dispenser proxies share the shooter's profile. Resolve it without linking the dispenser class.
+            UUID id = player.getUniqueID();
+            if (id == null) return;
+            player = worldObj.func_152378_a(id);
+        }
+        if (!(player instanceof EntityPlayerMP)) return;
+        EntityPlayerMP recipient = (EntityPlayerMP) player;
+        if (recipient.playerNetServerHandler == null || recipient.worldObj != worldObj) return;
+        MCH_MOD.getPacketHandler().sendTo(new PacketBoundingBoxHit(getEntityId(), hitName,
+            damagePercent, damageType, impactAngle), recipient);
+    }
+
+    private EntityLivingBase resolveEconomyAttackerEntity(Entity directEntity, Entity sourceEntity, int depth) {
+        if (depth > 4) {
+            return null;
+        }
+        if (directEntity instanceof EntityLivingBase) {
+            return (EntityLivingBase) directEntity;
+        }
+        if (sourceEntity instanceof EntityLivingBase) {
+            return (EntityLivingBase) sourceEntity;
+        }
+        if (directEntity instanceof MCH_EntityBaseBullet) {
+            MCH_EntityBaseBullet bullet = (MCH_EntityBaseBullet) directEntity;
+            EntityLivingBase fromShooter = resolveEconomyAttackerEntity(bullet.shootingEntity, null, depth + 1);
+            if (fromShooter != null) {
+                return fromShooter;
+            }
+            return resolveEconomyAttackerEntity(bullet.shootingAircraft, null, depth + 1);
+        }
+        if (sourceEntity instanceof MCH_EntityBaseBullet) {
+            MCH_EntityBaseBullet bullet = (MCH_EntityBaseBullet) sourceEntity;
+            EntityLivingBase fromShooter = resolveEconomyAttackerEntity(bullet.shootingEntity, null, depth + 1);
+            if (fromShooter != null) {
+                return fromShooter;
+            }
+            return resolveEconomyAttackerEntity(bullet.shootingAircraft, null, depth + 1);
+        }
+        if (directEntity instanceof MCH_EntitySeat) {
+            MCH_EntityAircraft parent = ((MCH_EntitySeat) directEntity).getParent();
+            return resolveEconomyAttackerEntity(parent, null, depth + 1);
+        }
+        if (sourceEntity instanceof MCH_EntitySeat) {
+            MCH_EntityAircraft parent = ((MCH_EntitySeat) sourceEntity).getParent();
+            return resolveEconomyAttackerEntity(parent, null, depth + 1);
+        }
+        if (directEntity instanceof MCH_EntityAircraft) {
+            EntityPlayer rider = ((MCH_EntityAircraft) directEntity).getFirstMountPlayer();
+            return rider instanceof EntityLivingBase ? (EntityLivingBase) rider : null;
+        }
+        if (sourceEntity instanceof MCH_EntityAircraft) {
+            EntityPlayer rider = ((MCH_EntityAircraft) sourceEntity).getFirstMountPlayer();
+            return rider instanceof EntityLivingBase ? (EntityLivingBase) rider : null;
+        }
+        return null;
+    }
+
+    private void postEconomyAircraftDamageEvent(String vehicleName, float damage, EntityLivingBase attacker) {
+        if (attacker == null) {
+            return;
+        }
+        if (this.lastRiddenByEntity instanceof EntityPlayer && ((EntityPlayer) this.lastRiddenByEntity).isOnSameTeam(attacker)) {
+            return;
+        }
+        String attackerName = attacker.getCommandSenderName();
+        if (attackerName == null || attackerName.isEmpty()) {
+            return;
+        }
+        AircraftDamageEvent e = new AircraftDamageEvent(attackerName, vehicleName, damage, getMaxHP());
+        MinecraftForge.EVENT_BUS.post(e);
+    }
+
+    private void postEconomyAircraftDestroyEvent(String vehicleName, EntityLivingBase attacker) {
+        if (attacker == null) {
+            return;
+        }
+        if (this.lastRiddenByEntity instanceof EntityPlayer && ((EntityPlayer) this.lastRiddenByEntity).isOnSameTeam(attacker)) {
+            return;
+        }
+        String attackerName = attacker.getCommandSenderName();
+        if (attackerName == null || attackerName.isEmpty()) {
+            return;
+        }
+        AircraftDestoryEvent e = new AircraftDestoryEvent(attackerName, vehicleName);
+        MinecraftForge.EVENT_BUS.post(e);
+    }
+
     public boolean isExploded() {
         return this.isDestroyed() && this.damageSinceDestroyed > this.getMaxHP() / 10 + 1;
+    }
+
+    private MCH_BoundingBox getActiveERABoundingBox(String bbName, int bbIndex) {
+        if (bbIndex >= 0 && bbIndex < this.extraBoundingBox.length) {
+            MCH_BoundingBox bb = this.extraBoundingBox[bbIndex];
+            if (bb.isERA && bb.eraActive) {
+                return bb;
+            }
+        }
+        if (bbName == null || bbName.isEmpty()) {
+            return null;
+        }
+        for (MCH_BoundingBox bb : this.extraBoundingBox) {
+            if (bb.isERA && bb.eraActive && bbName.equalsIgnoreCase(bb.name)) {
+                return bb;
+            }
+        }
+        return null;
+    }
+
+    private Vec3 getImpactNormalForHit(Vec3 hitPos, int bbIndex) {
+        if (hitPos == null) {
+            return null;
+        }
+        if (bbIndex >= 0 && bbIndex < this.extraBoundingBox.length) {
+            MCH_BoundingBox bb = this.extraBoundingBox[bbIndex];
+            if (bb != null) {
+                return getOBBImpactNormal(bb, hitPos);
+            }
+        }
+        return getAabbImpactNormal(this.boundingBox, hitPos);
+    }
+
+    private Vec3 getOBBImpactNormal(MCH_BoundingBox bb, Vec3 hitPos) {
+        Vec3 rel = hitPos.subtract(bb.center);
+        double lx = rel.dotProduct(bb.axisX);
+        double ly = rel.dotProduct(bb.axisY);
+        double lz = rel.dotProduct(bb.axisZ);
+        double dx = Math.abs(Math.abs(lx) - bb.halfWidth);
+        double dy = Math.abs(Math.abs(ly) - bb.halfHeight);
+        double dz = Math.abs(Math.abs(lz) - bb.halfDepth);
+        if (dx <= dy && dx <= dz) {
+            return lx >= 0.0D ? bb.axisX : Vec3.createVectorHelper(-bb.axisX.xCoord, -bb.axisX.yCoord, -bb.axisX.zCoord);
+        }
+        if (dy <= dz) {
+            return ly >= 0.0D ? bb.axisY : Vec3.createVectorHelper(-bb.axisY.xCoord, -bb.axisY.yCoord, -bb.axisY.zCoord);
+        }
+        return lz >= 0.0D ? bb.axisZ : Vec3.createVectorHelper(-bb.axisZ.xCoord, -bb.axisZ.yCoord, -bb.axisZ.zCoord);
+    }
+
+    private Vec3 getAabbImpactNormal(AxisAlignedBB bb, Vec3 hitPos) {
+        double dMinX = Math.abs(hitPos.xCoord - bb.minX);
+        double dMaxX = Math.abs(bb.maxX - hitPos.xCoord);
+        double dMinY = Math.abs(hitPos.yCoord - bb.minY);
+        double dMaxY = Math.abs(bb.maxY - hitPos.yCoord);
+        double dMinZ = Math.abs(hitPos.zCoord - bb.minZ);
+        double dMaxZ = Math.abs(bb.maxZ - hitPos.zCoord);
+        double minDist = dMinX;
+        Vec3 normal = Vec3.createVectorHelper(-1.0D, 0.0D, 0.0D);
+        if (dMaxX < minDist) {
+            minDist = dMaxX;
+            normal = Vec3.createVectorHelper(1.0D, 0.0D, 0.0D);
+        }
+        if (dMinY < minDist) {
+            minDist = dMinY;
+            normal = Vec3.createVectorHelper(0.0D, -1.0D, 0.0D);
+        }
+        if (dMaxY < minDist) {
+            minDist = dMaxY;
+            normal = Vec3.createVectorHelper(0.0D, 1.0D, 0.0D);
+        }
+        if (dMinZ < minDist) {
+            minDist = dMinZ;
+            normal = Vec3.createVectorHelper(0.0D, 0.0D, -1.0D);
+        }
+        if (dMaxZ < minDist) {
+            normal = Vec3.createVectorHelper(0.0D, 0.0D, 1.0D);
+        }
+        return normal;
+    }
+
+    private float getImpactAngleDeg(Vec3 shotDir, Vec3 normal) {
+        if (shotDir == null || normal == null) {
+            return 0.0F;
+        }
+        double vLenSq = shotDir.xCoord * shotDir.xCoord + shotDir.yCoord * shotDir.yCoord + shotDir.zCoord * shotDir.zCoord;
+        double nLenSq = normal.xCoord * normal.xCoord + normal.yCoord * normal.yCoord + normal.zCoord * normal.zCoord;
+        if (vLenSq < 1.0E-8D || nLenSq < 1.0E-8D) {
+            return 0.0F;
+        }
+        Vec3 v = shotDir.normalize();
+        Vec3 n = normal.normalize();
+        double dot = v.xCoord * n.xCoord + v.yCoord * n.yCoord + v.zCoord * n.zCoord;
+        dot = Math.abs(dot);
+        if (dot > 1.0D) {
+            dot = 1.0D;
+        }
+        return (float)(Math.acos(dot) * 180.0D / Math.PI);
+    }
+
+    private void applyBulletRicochet(DamageSource damageSource, Vec3 normal, Vec3 hitPos) {
+        if (damageSource == null || normal == null || hitPos == null) {
+            return;
+        }
+        Entity src = damageSource.getSourceOfDamage();
+        if (src instanceof MCH_EntityBaseBullet) {
+            ((MCH_EntityBaseBullet)src).applyArmorRicochet(normal, hitPos, 0.7F);
+        }
+    }
+
+    private void notifyRicochetHit(float impactAngle) {
+        sendHitFeedback(lastAttackedEntity, "", 0.0F, (byte) 2, impactAngle);
     }
 
     public void destruct() {
@@ -1179,6 +1612,20 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             is.setItemDamage(this.getDamageTaken());
         }
 
+        int weaponNum = this.getWeaponNum();
+        int[] ammoInMag = new int[weaponNum];
+        int[] restAmmo = new int[weaponNum];
+        int[] reloadWait = new int[weaponNum];
+        for (int i = 0; i < weaponNum; ++i) {
+            MCH_WeaponSet ws = this.getWeapon(i);
+            ammoInMag[i] = ws.getAmmoNum();
+            restAmmo[i] = ws.getRestAllAmmoNum();
+            reloadWait[i] = ws.countReloadWait;
+        }
+        nbt.setTag("AcWeaponsAmmoInMag", W_NBTTag.newTagIntArray("AcWeaponsAmmoInMag", ammoInMag));
+        nbt.setTag("AcWeaponsRestAmmo", W_NBTTag.newTagIntArray("AcWeaponsRestAmmo", restAmmo));
+        nbt.setTag("AcWeaponsReloadWait", W_NBTTag.newTagIntArray("AcWeaponsReloadWait", reloadWait));
+
     }
 
     public void getAcDataFromItem(ItemStack is) {
@@ -1189,8 +1636,19 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 this.setFuel(nbt.getInteger("MCH_Fuel"));
             }
 
-            if (MCH_Config.ItemDamage.prmBool) {
+            if (MCH_Config.ItemDamage.prmBool || nbt.getBoolean(NBT_PICKUP_DAMAGED)) {
                 this.setDamageTaken(is.getItemDamage());
+            }
+
+            if (nbt.hasKey("AcWeaponsAmmoInMag") || nbt.hasKey("AcWeaponsRestAmmo")) {
+                int[] ammoInMag = nbt.getIntArray("AcWeaponsAmmoInMag");
+                int[] restAmmo = nbt.getIntArray("AcWeaponsRestAmmo");
+                int[] reloadWait = nbt.getIntArray("AcWeaponsReloadWait");
+                for (int i = 0; i < this.getWeaponNum(); ++i) {
+                    MCH_WeaponSet ws = this.getWeapon(i);
+                    ws.restoreAmmoState(i < ammoInMag.length ? ammoInMag[i] : 0,
+                        i < restAmmo.length ? restAmmo[i] : 0, i < reloadWait.length ? reloadWait[i] : 0);
+                }
             }
 
         }
@@ -1210,6 +1668,114 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.velocityX = super.motionX = par1;
         this.velocityY = super.motionY = par3;
         this.velocityZ = super.motionZ = par5;
+    }
+
+    /**
+     * Stable compatibility hook for the WDG WorldBorder plugin.
+     * Kept deliberately independent of Bukkit so MCHeli has no plugin dependency.
+     */
+    public double[] wdgWorldBorderSnapshot() {
+        return new double[] {
+                super.posX, super.posY, super.posZ,
+                this.getRotYaw(), this.getRotPitch(),
+                super.motionX, super.motionY, super.motionZ, this.getEntityId()
+        };
+    }
+
+    /**
+     * Move the complete aircraft across a wrapped world seam without ejecting riders.
+     * Seats and rider positions are refreshed immediately so a secondary-seat passenger
+     * cannot drag the seat back to the pre-wrap aircraft position on the next tick.
+     */
+    public void wdgWorldBorderMove(double x, double y, double z, float yaw,
+                                   double motionX, double motionY, double motionZ) {
+        if (!super.worldObj.isRemote) {
+            // Old pilot input may still be in flight when a polar crossing reverses heading.
+            if (Math.abs(MathHelper.wrapAngleTo180_float(yaw - this.getRotYaw())) > 90.0F) {
+                this.borderYawDeadline = this.ticksExisted + 20;
+            }
+            this.velocityChanged = true;
+        }
+        super.setPosition(x, y, z);
+        this.prevPosition.clear(Vec3.createVectorHelper(x, y, z));
+        super.prevPosX = super.lastTickPosX = x;
+        super.prevPosY = super.lastTickPosY = y;
+        super.prevPosZ = super.lastTickPosZ = z;
+
+        this.setRotYaw(yaw);
+        super.prevRotationYaw = yaw;
+        this.aircraftX = x;
+        this.aircraftY = y;
+        this.aircraftZ = z;
+        this.aircraftYaw = yaw;
+        this.aircraftPitch = this.getRotPitch();
+        this.aircraftPosRotInc = 0;
+
+        this.setVelocity(motionX, motionY, motionZ);
+        this.updateRiderPosition(x, y, z);
+        this.updateSeatsPosition(x, y, z, true);
+        this.updateHitBoxPosition();
+    }
+
+    boolean acceptsBorderRotation(EntityPlayer sender, float yaw) {
+        if (this.ticksExisted < this.borderYawDeadline) {
+            if (sender != this.getRiddenByEntity()
+                    || !MCH_AircraftControlMath.matchesBorderHeading(this.getRotYaw(), yaw)) {
+                return false;
+            }
+            // Ordered pilot packets now refer to the new side. Allow steering immediately.
+            this.borderYawDeadline = 0;
+        }
+        return true;
+    }
+
+    /** Optional WorldBorder v3 extension, called once on the rider's client tick. */
+    @SideOnly(Side.CLIENT)
+    public boolean wdgWorldBorderClientSeam(double[] state, float yaw, float delta) {
+        if (this.getAcInfo() == null || this.seats == null) {
+            return false;
+        }
+        boolean pilot = W_Lib.isClientPlayer(this.getRiddenByEntity());
+        // The pilot may already be turning. Carry that input across the seam.
+        float heading = MCH_AircraftControlMath.borderHeading(pilot, this.getRotYaw(), yaw, delta);
+        this.wdgWorldBorderMove(state[0], state[1], state[2], heading, state[3], state[4], state[5]);
+        // Render a normal tick of travel in the destination frame, including banked turns.
+        this.lastTickPosX = this.prevPosX = this.posX - this.motionX;
+        this.lastTickPosY = this.prevPosY = this.posY - this.motionY;
+        this.lastTickPosZ = this.prevPosZ = this.posZ - this.motionZ;
+        this.lastRiderYaw += delta;
+        this.prevLastRiderYaw += delta;
+        this.camera.rotationYaw += delta;
+        this.camera.prevRotationYaw += delta;
+        this.camera.partRotationYaw += delta;
+        this.camera.prevPartRotationYaw += delta;
+        this.updateCamera(this.posX, this.posY, this.posZ);
+        MCH_ViewEntityDummy view = MCH_ViewEntityDummy.getInstance(this.worldObj);
+        if (view != null) {
+            view.update(this.camera);
+            view.prevRotationYaw = view.rotationYaw;
+            resetBorderHistory(view);
+        }
+        if (pilot && delta != 0.0F) {
+            this.aircraftRotChanged = true;
+        }
+        resetBorderHistory(this.riddenByEntity);
+        resetBorderHistory(this.pilotSeat);
+        for (MCH_EntitySeat seat : this.seats) {
+            if (seat != null) {
+                resetBorderHistory(seat);
+                resetBorderHistory(seat.riddenByEntity);
+            }
+        }
+        return true;
+    }
+
+    private static void resetBorderHistory(Entity entity) {
+        if (entity != null) {
+            entity.prevPosX = entity.lastTickPosX = entity.posX;
+            entity.prevPosY = entity.lastTickPosY = entity.posY;
+            entity.prevPosZ = entity.lastTickPosZ = entity.posZ;
+        }
     }
 
     public void onFirstUpdate() {
@@ -1233,6 +1799,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         this.keepOnRideRotation = false;
         if (this.getAcInfo() != null) {
+            if (MCH_ServerSettings.enableDebugFreeLook) {
+                String pilotName = pilot instanceof EntityPlayer ? ((EntityPlayer)pilot).getCommandSenderName() : String.valueOf(pilot);
+                mcheli.MCH_FreeLookDebug.trace(super.worldObj, pilot, "[RideInit] acId=%d pilot=%s defaultFreelook=%s current=%s",
+                    this.getEntityId(), pilotName, this.getAcInfo().defaultFreelook, this.getCommonStatus(1));
+            }
             this.switchFreeLookModeClient(this.getAcInfo().defaultFreelook);
         }
 
@@ -1304,6 +1875,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public abstract void onUpdateAngles(float var1);
 
+    protected void onUpdateAngles(float partialTicks, float steeringYaw) {
+        onUpdateAngles(partialTicks);
+    }
+
     public float getControlRotYaw(float mouseX, float mouseY, float tick) {
         return 0.0F;
     }
@@ -1317,16 +1892,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void setAngles(Entity player, boolean fixRot, float fixYaw, float fixPitch, float deltaX, float deltaY, float x, float y, float partialTicks) {
-        if (partialTicks < 0.03F) {
-            partialTicks = 0.4F;
-        }
-
-        if (partialTicks > 0.9F) {
-            partialTicks = 0.6F;
-        }
-
-        this.lowPassPartialTicks.put(partialTicks);
-        partialTicks = this.lowPassPartialTicks.getAvg();
+        partialTicks = this.normalizeControlTickDelta(partialTicks);
+        // Filtering elapsed time changes the simulated duration when frame times change.
+        // Smooth presentation and input instead; mobility limits must use the actual step.
         float ac_pitch = this.getRotPitch();
         float ac_yaw = this.getRotYaw();
         float ac_roll = this.getRotRoll();
@@ -1341,44 +1909,17 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         double m_add;
         if (this.canUpdateYaw(player)) {
             m_add = this.getAddRotationYawLimit();
-            yaw = this.getControlRotYaw(x, y, partialTicks);
-            if ((double) yaw < -m_add) {
-                yaw = (float) (-m_add);
-            }
-
-            if ((double) yaw > m_add) {
-                yaw = (float) m_add;
-            }
-
-            yaw = (float) ((double) (yaw * this.getYawFactor()) * 0.06D * (double) partialTicks);
+            yaw = MCH_AircraftControlMath.rotationStep(this.getControlRotYaw(x, y, partialTicks), m_add, this.getYawFactor(), partialTicks);
         }
 
         if (this.canUpdatePitch(player)) {
             m_add = this.getAddRotationPitchLimit();
-            pitch = this.getControlRotPitch(x, y, partialTicks);
-            if ((double) pitch < -m_add) {
-                pitch = (float) (-m_add);
-            }
-
-            if ((double) pitch > m_add) {
-                pitch = (float) m_add;
-            }
-
-            pitch = (float) ((double) (-pitch * this.getPitchFactor()) * 0.06D * (double) partialTicks);
+            pitch = -MCH_AircraftControlMath.rotationStep(this.getControlRotPitch(x, y, partialTicks), m_add, this.getPitchFactor(), partialTicks);
         }
 
         if (this.canUpdateRoll(player)) {
             m_add = this.getAddRotationRollLimit();
-            roll = this.getControlRotRoll(x, y, partialTicks);
-            if ((double) roll < -m_add) {
-                roll = (float) (-m_add);
-            }
-
-            if ((double) roll > m_add) {
-                roll = (float) m_add;
-            }
-
-            roll = roll * this.getRollFactor() * 0.06F * partialTicks;
+            roll = MCH_AircraftControlMath.rotationStep(this.getControlRotRoll(x, y, partialTicks), m_add, this.getRollFactor(), partialTicks);
         }
 
         MCH_Math.FMatrix m_add1 = MCH_Math.newMatrix();
@@ -1402,10 +1943,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             v.z += 360.0F;
         }
 
+        float steeringYaw = MathHelper.wrapAngleTo180_float(v.y - this.getRotYaw());
         this.setRotYaw(v.y);
         this.setRotPitch(v.x);
         this.setRotRoll(v.z);
-        this.onUpdateAngles(partialTicks);
+        this.onUpdateAngles(partialTicks, steeringYaw);
         if (this.getAcInfo().limitRotation) {
             v.x = MCH_Lib.RNG(this.getRotPitch(), this.getAcInfo().minRotationPitch, this.getAcInfo().maxRotationPitch);
             v.z = MCH_Lib.RNG(this.getRotRoll(), this.getAcInfo().minRotationRoll, this.getAcInfo().maxRotationRoll);
@@ -1461,6 +2003,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             this.aircraftRotChanged = true;
         }
 
+    }
+
+    protected float normalizeControlTickDelta(float partialTicks) {
+        return MCH_AircraftControlMath.tickDelta(partialTicks);
     }
 
     public boolean canSwitchSearchLight(Entity entity) {
@@ -1530,6 +2076,25 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     public abstract void onUpdateAircraft();
 
     public void onUpdate() {
+        if (!super.worldObj.isRemote && !this.pendingSeatCreationId.isEmpty()) {
+            if (!this.finishSeatCreationAfterSpawn()) {
+                MCH_Lib.Log(this, "[Placement] Removing aircraft after dependent seat creation failed: id=%d, type=%s",
+                    Integer.valueOf(W_Entity.getEntityId(this)), this.getTypeName());
+                this.setDead();
+                return;
+            }
+        }
+
+        if (super.worldObj.isRemote && this.getAcInfo() == null) {
+            this.changeType(this.getTypeName());
+            if (this.getAcInfo() == null) {
+                // The concrete update paths assume type data is available. Keep the
+                // placeholder alive without running aircraft simulation until it is.
+                super.onUpdate();
+                return;
+            }
+        }
+
         if (this.getCountOnUpdate() < 2) {
             this.prevPosition.clear(Vec3.createVectorHelper(super.posX, super.posY, super.posZ));
         }
@@ -1573,6 +2138,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.prevCurrentThrottle = this.getCurrentThrottle();
         this.lastBBDamageFactor = 1.0F;
         this.lastBBName = null;
+        this.lastBBIndex = -1;
+        this.lastBBHitNormal = null;
+        this.lastBBHitPos = null;
         this.updateControl();
         this.checkServerNoMove();
         this.onUpdate_RidingEntity();
@@ -1702,11 +2270,22 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         this.updateSupplyAmmo();
         this.autoRepair();
+        if (!super.worldObj.isRemote && this.getCountOnUpdate() % 40 == 0 && this.hasCountermeasureOperator()) {
+            this.syncCountermeasureState();
+        }
+
+        if (super.worldObj.isRemote && this.clientLastDirectRider != super.riddenByEntity) {
+            MCH_Lib.DbgTrace(super.worldObj,
+                "event=aircraft_direct_mount_transition aircraftId=%d aircraftObj=%d type=%s previous=%s current=%s",
+                Integer.valueOf(this.getEntityId()), Integer.valueOf(System.identityHashCode(this)), this.getTypeName(),
+                describeDebugEntity(this.clientLastDirectRider), describeDebugEntity(super.riddenByEntity));
+            this.clientLastDirectRider = super.riddenByEntity;
+        }
         int ft = this.getFlareTick();
         this.flareDv.update();
         if (this.getAcInfo() != null && this.chaff != null) {
-            this.chaff.chaffUseTime = getAcInfo().chaffUseTime;
-            this.chaff.chaffWaitTime = getAcInfo().chaffWaitTime;
+            this.chaff.chaffUseTime = 10;
+            this.chaff.chaffWaitTime = getAcInfo().chaffReleaseCooldown * this.getCountermeasureCooldownMultiplier();
             this.chaff.onUpdate();
         }
         if (this.getAcInfo() != null && this.maintenance != null) {
@@ -1722,7 +2301,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
         if (this.getAcInfo() != null && this.ecmJammer != null) {
             this.ecmJammer.useTime = getAcInfo().ecmJammerUseTime;
-            this.ecmJammer.waitTime = getAcInfo().ecmJammerWaitTime;
+            this.ecmJammer.waitTime = getAcInfo().ecmJammerWaitTime * this.getCountermeasureCooldownMultiplier();
             this.ecmJammer.onUpdate();
         }
         if (!super.worldObj.isRemote && this.getFlareTick() == 0 && ft != 0) {
@@ -1731,8 +2310,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         Entity e = this.getRiddenByEntity();
         if (e != null && !e.isDead && !this.isDestroyed()) {
-            this.lastRiderYaw = e.rotationYaw;
-            this.prevLastRiderYaw = e.prevRotationYaw;
+            MCH_AircraftInfo.Weapon turret = e instanceof EntityPlayer ? getGroundTurretMount() : null;
+            if (turret != null) {
+                this.prevLastRiderYaw = this.lastRiderYaw;
+                this.lastRiderYaw = MCH_WeaponSet.slewTurretYaw(this.lastRiderYaw, MCH_WeaponSet.groundTurretTargetYaw(this, e),
+                    this.getRotYaw() + turret.defaultYaw, turret.minYaw, turret.maxYaw, this.getAcInfo().turretRotationSpeed);
+            } else {
+                this.lastRiderYaw = e.rotationYaw;
+                this.prevLastRiderYaw = e.prevRotationYaw;
+            }
             this.lastRiderPitch = e.rotationPitch;
             this.prevLastRiderPitch = e.prevRotationPitch;
         } else if (this.getTowedChainEntity() != null || super.ridingEntity != null) {
@@ -1751,10 +2337,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             this.unmountEntity();
         }
 
+        this.updateGunnerTakeoffAssistState();
         this.updateExtraBoundingBox();
         boolean var11 = super.onGround;
         double var12 = super.motionY;
         this.onUpdateAircraft();
+        this.lastPhysicsWorldTick = this.worldObj.getTotalWorldTime();
         if (this.getAcInfo() != null) {
             this.updateParts(this.getPartStatus());
         }
@@ -1835,6 +2423,35 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
             }
         }
+    }
+
+    private void updateGunnerTakeoffAssistState() {
+        Entity pilot = this.getRiddenByEntity();
+        if (!(pilot instanceof MCH_EntityGunner)) {
+            this.gunnerPilotMountTick = -1L;
+            return;
+        }
+        if (!W_Entity.isEqual(this.lastRiddenByEntity, pilot)) {
+            this.gunnerPilotMountTick = super.worldObj != null ? super.worldObj.getTotalWorldTime() : -1L;
+        }
+    }
+
+    protected float getEffectiveAircraftGravity(boolean inWater) {
+        if (this.getAcInfo() == null) {
+            return 0.0F;
+        }
+        float base = inWater ? this.getAcInfo().gravityInWater : this.getAcInfo().gravity;
+        if (inWater) {
+            return base;
+        }
+        if (this.gunnerPilotMountTick < 0L || super.worldObj == null) {
+            return base;
+        }
+        if (!(this.getRiddenByEntity() instanceof MCH_EntityGunner)) {
+            return base;
+        }
+        long elapsed = super.worldObj.getTotalWorldTime() - this.gunnerPilotMountTick;
+        return elapsed >= 0L && elapsed < 40L ? -0.02F : base;
     }
 
     public void updateControl() {
@@ -2067,6 +2684,24 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
         }
 
+        if (this.haveTurretRotPart()) {
+            for (int i = 0; i < this.turretRotPartRotation.length; ++i) {
+                this.prevTurretRotPartRotation[i] = this.turretRotPartRotation[i];
+                MCH_AircraftInfo.TurretRotPart trp = (MCH_AircraftInfo.TurretRotPart) this.getAcInfo().partTurretRotPart.get(i);
+                if (!this.isDestroyed() && this.isRadarEnabledRuntime() && (trp.rotAlways || this.getCurrentThrottle() > 0.01D || this.getRiddenByEntity() != null)) {
+                    float rotSpeed = 360.0F / (this.getAcInfo().radarScanTick > 0 ? this.getAcInfo().radarScanTick : 40);
+                    this.turretRotPartRotation[i] += rotSpeed;
+                    if (this.turretRotPartRotation[i] >= 360.0F) {
+                        this.turretRotPartRotation[i] -= 360.0F;
+                        this.prevTurretRotPartRotation[i] -= 360.0F;
+                    }
+                }
+            }
+        }
+    }
+
+    public boolean haveTurretRotPart() {
+        return super.worldObj.isRemote && this.getAcInfo() != null && this.turretRotPartRotation.length > 0 && this.turretRotPartRotation.length == this.getAcInfo().partTurretRotPart.size();
     }
 
     public void onRideEntity(Entity ridingEntity) {
@@ -2112,7 +2747,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     if (this.getCountOnUpdate() % hook.interval == 0) {
                         for (int i = 1; i < this.getSeatNum(); ++i) {
                             MCH_EntitySeat seat = this.getSeat(i);
-                            if (seat != null && seat.riddenByEntity != null && !W_EntityPlayer.isPlayer(seat.riddenByEntity) && !(this.getSeatInfo(i + 1) instanceof MCH_SeatRackInfo)) {
+                            if (seat != null && seat.riddenByEntity != null && !W_EntityPlayer.isPlayer(seat.riddenByEntity) && !(seat.riddenByEntity instanceof MCH_EntityGunner) && !(this.getSeatInfo(i + 1) instanceof MCH_SeatRackInfo)) {
                                 Entity entity = seat.riddenByEntity;
                                 Vec3 dropPos = this.getTransformedPosition(hook.pos, (Vec3) this.prevPosition.oldest());
                                 seat.posX = dropPos.xCoord;
@@ -2457,6 +3092,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.canFloatWater() ? MCH_Lib.getBlockIdY(this, 1, -3) != 0 : MCH_Lib.getBlockIdY(this, 1, -3) != 0 && !this.isInWater();
     }
 
+    private boolean canReceiveFuel() {
+        if (this.canSupply()) return true;
+        // The rounded supply column can miss a ledge supporting the helicopter.
+        // Check block contact even when a tick without downward motion cleared onGround.
+        return this instanceof MCH_EntityHeli && this.ridingEntity == null
+            && (!this.isInWater() || this.canFloatWater()) && hasBlockSupport();
+    }
+
     public int getFuel() {
         return this.getDataWatcher().getWatchableObjectInt(25);
     }
@@ -2504,7 +3147,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 for (Object o : list) {
                     MCH_EntityAircraft ac = (MCH_EntityAircraft) o;
                     if (!W_Entity.isEqual(this, ac)) {
-                        if ((!super.onGround || ac.canSupply()) && ac.getFuel() < ac.getMaxFuel()) {
+                        if (ac.getFuel() < ac.getMaxFuel() && (!super.onGround || ac.canReceiveFuel())) {
                             int fc = ac.getMaxFuel() - ac.getFuel();
                             if (fc > 30) {
                                 fc = 30;
@@ -2528,8 +3171,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
 
             if (!this.isDestroyed() && !super.worldObj.isRemote) {
-                if (this.getCountOnUpdate() % 20 == 0 && this.getFuel() > 1 && this.getThrottle() > 0.0D && this.fuelSuppliedCount <= 0) {
-                    double curFuel = this.getThrottle() * 1.4D;
+                if (this.getCountOnUpdate() % 20 == 0 && this.getFuel() > 1 && this.fuelSuppliedCount <= 0) {
+                    double curFuel = this.getFuelThrottle() * 1.4D;
                     if (curFuel > 1.0D) {
                         curFuel = 1.0D;
                     }
@@ -2543,7 +3186,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 }
 
                 int var5 = this.getFuel();
-                if (this.canSupply() && this.getCountOnUpdate() % 10 == 0 && var5 < this.getMaxFuel()) {
+                if (this.getCountOnUpdate() % 10 == 0 && var5 < this.getMaxFuel() && this.canReceiveFuel()) {
                     for (int i = 0; i < 3; ++i) {
                         if (var5 < this.getMaxFuel()) {
                             ItemStack var6 = this.getGuiInventory().getFuelSlotItemStack(i);
@@ -2574,81 +3217,101 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
     }
 
+    protected double getFuelThrottle() {
+        return Math.max(this.getThrottle(), this.throttleBack);
+    }
+
     public float getFuelConsumptionFactor() {
         return 1.0F;
     }
 
     public void updateSupplyAmmo() {
         if (!super.worldObj.isRemote) {
+            this.setCommonStatus(CMN_ID_MOVING, !this.isStationaryForReload());
+            this.processWeaponReloadRequest();
             boolean isReloading = false;
             if (this.getRiddenByEntity() instanceof EntityPlayer && !this.getRiddenByEntity().isDead && ((EntityPlayer) this.getRiddenByEntity()).openContainer instanceof MCH_AircraftGuiContainer) {
                 isReloading = true;
             }
 
-            this.setCommonStatus(2, isReloading);
+            this.setCommonStatus(CMN_ID_RELOADING, isReloading);
             if (!this.isDestroyed() && this.beforeSupplyAmmo && !isReloading) {
-                this.reloadAllWeapon();
                 MCH_PacketNotifyAmmoNum.sendAllAmmoNum(this, (EntityPlayer) null);
             }
 
             this.beforeSupplyAmmo = isReloading;
         }
-
-        if (this.getCommonStatus(2)) {
-            this.supplyAmmoWait = 20;
-        }
-
-        if (this.supplyAmmoWait > 0) {
-            --this.supplyAmmoWait;
-        }
-
     }
 
-    public void supplyAmmo(int weaponID) {
-        if (super.worldObj.isRemote) {
-            MCH_WeaponSet player = this.getWeapon(weaponID);
-            player.supplyRestAllAmmo();
-        } else {
-            MCH_Achievement.addStat(super.riddenByEntity, MCH_Achievement.supplyAmmo, 1);
-            if (this.getRiddenByEntity() instanceof EntityPlayer) {
-                EntityPlayer var9 = (EntityPlayer) this.getRiddenByEntity();
-                if (this.canPlayerSupplyAmmo(var9, weaponID)) {
-                    MCH_WeaponSet ws = this.getWeapon(weaponID);
-                    Iterator i$ = ws.getInfo().roundItems.iterator();
+    public synchronized void requestWeaponReload(EntityPlayer player, int weaponId) {
+        // The Forge packet handler can run off-thread. Apply the request on the aircraft tick.
+        if (this.pendingWeaponReloadPlayer == null) {
+            this.pendingWeaponReloadPlayer = player;
+            this.pendingWeaponReloadId = weaponId;
+        }
+    }
 
-                    while (i$.hasNext()) {
-                        MCH_WeaponInfo.RoundItem ri = (MCH_WeaponInfo.RoundItem) i$.next();
-                        int num = ri.num;
-
-                        for (int i = 0; i < var9.inventory.mainInventory.length; ++i) {
-                            ItemStack itemStack = var9.inventory.mainInventory[i];
-                            if (itemStack != null && itemStack.isItemEqual(ri.itemStack)) {
-                                if (itemStack.getItem() != W_Item.getItemByName("water_bucket") && itemStack.getItem() != W_Item.getItemByName("lava_bucket")) {
-                                    if (itemStack.stackSize > num) {
-                                        itemStack.stackSize -= num;
-                                        num = 0;
-                                    } else {
-                                        num -= itemStack.stackSize;
-                                        itemStack.stackSize = 0;
-                                        var9.inventory.mainInventory[i] = null;
-                                    }
-                                } else if (itemStack.stackSize == 1) {
-                                    var9.inventory.setInventorySlotContents(i, new ItemStack(W_Item.getItemByName("bucket"), 1));
-                                    --num;
-                                }
-                            }
-
-                            if (num <= 0) {
-                                break;
-                            }
-                        }
-                    }
-
-                    ws.supplyRestAllAmmo();
-                }
-            }
+    private void processWeaponReloadRequest() {
+        EntityPlayer player;
+        int weaponId;
+        synchronized (this) {
+            player = this.pendingWeaponReloadPlayer;
+            weaponId = this.pendingWeaponReloadId;
+            this.pendingWeaponReloadPlayer = null;
+        }
+        if (player == null || !(player.openContainer instanceof MCH_AircraftGuiContainer)
+            || ((MCH_AircraftGuiContainer) player.openContainer).aircraft != this
+            || !this.canPlayerSupplyAmmo(player, weaponId)) {
+            return;
         }
 
+        MCH_WeaponSet weapon = this.getWeapon(weaponId);
+        if (!player.capabilities.isCreativeMode && !useWeaponReloadItems(player, weapon, true)) {
+            return;
+        }
+        weapon.supplyRestAllAmmo();
+        weapon.reload();
+        MCH_Achievement.addStat(player, MCH_Achievement.supplyAmmo, 1);
+        this.syncWeaponReloadState(weaponId, weapon);
+    }
+
+    private void syncWeaponReloadState(int weaponId, MCH_WeaponSet weapon) {
+        for (int seatId = 0; seatId <= this.getSeatNum(); ++seatId) {
+            Entity rider = this.getEntityBySeatId(seatId);
+            if (rider instanceof EntityPlayerMP) {
+                PacketUseWeapon.sendWeaponState(this, (EntityPlayerMP) rider, weaponId, weapon);
+            }
+        }
+    }
+
+    public boolean isStationaryForReload() {
+        if (this.worldObj.isRemote) {
+            return !this.getCommonStatus(CMN_ID_MOVING);
+        }
+        // Ignore residual drift after braking, independent of the vehicle's world coordinates.
+        double speedSq = this.motionX * this.motionX + this.motionY * this.motionY + this.motionZ * this.motionZ;
+        return speedSq < 0.01D * 0.01D;
+    }
+
+    private boolean canReloadWeaponsHere() {
+        if (this.isDead || this.isDestroyed() || !this.isStationaryForReload()) {
+            return false;
+        }
+        if (this.isInWater()) {
+            return this.canFloatWater();
+        }
+        if (!this.worldObj.isRemote && this.onGround) {
+            return true;
+        }
+        return hasBlockSupport();
+    }
+
+    private boolean hasBlockSupport() {
+        // Check for block contact when a parked vehicle has no downward movement this tick.
+        AxisAlignedBB box = this.boundingBox;
+        AxisAlignedBB below = AxisAlignedBB.getBoundingBox(box.minX, box.minY - 0.05D, box.minZ,
+            box.maxX, box.minY, box.maxZ);
+        return !this.worldObj.func_147461_a(below).isEmpty();
     }
 
     public void supplyAmmoToOtherAircraft() {
@@ -2659,7 +3322,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
                 for (int i = 0; i < list.size(); ++i) {
                     MCH_EntityAircraft ac = (MCH_EntityAircraft) list.get(i);
-                    if (!W_Entity.isEqual(this, ac) && ac.canSupply()) {
+                    if (!W_Entity.isEqual(this, ac) && ac.canReloadWeaponsHere()) {
                         for (int wid = 0; wid < ac.getWeaponNum(); ++wid) {
                             MCH_WeaponSet ws = ac.getWeapon(wid);
                             int num = ws.getRestAllAmmoNum() + ws.getAmmoNum();
@@ -2669,14 +3332,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                     ammo = 1;
                                 }
 
-                                ws.setRestAllAmmoNum(num + ammo);
-                                EntityPlayer player = ac.getEntityByWeaponId(wid);
+                                ws.supplyAmmo(ammo);
                                 if (num != ws.getRestAllAmmoNum() + ws.getAmmoNum()) {
-                                    if (ws.getAmmoNum() <= 0) {
-                                        ws.reloadMag();
-                                    }
-
-                                    MCH_PacketNotifyAmmoNum.sendAmmoNum(ac, player, wid);
+                                    MCH_PacketNotifyAmmoNum.sendAmmoNum(ac, null, wid);
                                 }
                             }
                         }
@@ -2688,47 +3346,65 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canPlayerSupplyAmmo(EntityPlayer player, int weaponId) {
-        if (MCH_Lib.getBlockIdY(this, 1, -3) == 0) {
+        if (player == null || player.isDead || player.worldObj != this.worldObj
+            || this.getRiddenByEntity() != player || player.getDistanceSqToEntity(this) > 144.0D
+            || weaponId < 0 || weaponId >= this.getWeaponNum() || this.isDead || this.isDestroyed()
+            || !this.isStationaryForReload()) {
             return false;
-        } else if (!this.canSupply()) {
-            return false;
-        } else {
-            MCH_WeaponSet ws = this.getWeapon(weaponId);
-            if (ws.getRestAllAmmoNum() + ws.getAmmoNum() >= ws.getAllAmmoNum()) {
+        }
+        // Ground contact is authoritative on the server. Client interpolation can put a parked tank above the probe.
+        if (!this.worldObj.isRemote && !this.canReloadWeaponsHere()) return false;
+        MCH_WeaponSet weapon = this.getWeapon(weaponId);
+        return weapon.getInfo().suppliedNum > 0
+            && weapon.getAmmoNum() + weapon.getRestAllAmmoNum() < weapon.getAllAmmoNum()
+            && (player.capabilities.isCreativeMode || useWeaponReloadItems(player, weapon, false));
+    }
+
+    private static boolean useWeaponReloadItems(EntityPlayer player, MCH_WeaponSet weapon, boolean consume) {
+        ItemStack[] inventory = player.inventory.mainInventory;
+        int[] costBySlot = new int[inventory.length];
+        for (Object entry : weapon.getInfo().roundItems) {
+            MCH_WeaponInfo.RoundItem cost = (MCH_WeaponInfo.RoundItem) entry;
+            if (cost.itemStack == null || cost.itemStack.getItem() == null) {
                 return false;
-            } else {
-                Iterator i$ = ws.getInfo().roundItems.iterator();
-
-                while (i$.hasNext()) {
-                    MCH_WeaponInfo.RoundItem ri = (MCH_WeaponInfo.RoundItem) i$.next();
-                    int num = ri.num;
-                    ItemStack[] arr$ = player.inventory.mainInventory;
-                    int len$ = arr$.length;
-                    int i$1 = 0;
-
-                    while (true) {
-                        if (i$1 < len$) {
-                            ItemStack itemStack = arr$[i$1];
-                            if (itemStack != null && itemStack.isItemEqual(ri.itemStack)) {
-                                num -= itemStack.stackSize;
-                            }
-
-                            if (num > 0) {
-                                ++i$1;
-                                continue;
-                            }
-                        }
-
-                        if (num > 0) {
-                            return false;
-                        }
-                        break;
-                    }
+            }
+            int remaining = cost.num;
+            for (int slot = 0; slot < inventory.length && remaining > 0; ++slot) {
+                ItemStack stack = inventory[slot];
+                if (stack != null && stack.isItemEqual(cost.itemStack)
+                    && (!isFilledReloadBucket(stack) || stack.stackSize == 1)) {
+                    int available = Math.max(0, stack.stackSize - costBySlot[slot]);
+                    int used = Math.min(remaining, available);
+                    remaining -= used;
+                    costBySlot[slot] += used;
                 }
-
-                return true;
+            }
+            if (remaining > 0) {
+                return false;
             }
         }
+
+        if (consume) {
+            for (int slot = 0; slot < inventory.length; ++slot) {
+                if (costBySlot[slot] > 0) {
+                    ItemStack stack = inventory[slot];
+                    if (isFilledReloadBucket(stack)) {
+                        inventory[slot] = new ItemStack(Items.bucket);
+                    } else {
+                        stack.stackSize -= costBySlot[slot];
+                        if (stack.stackSize == 0) {
+                            inventory[slot] = null;
+                        }
+                    }
+                }
+            }
+            player.inventory.markDirty();
+        }
+        return true;
+    }
+
+    private static boolean isFilledReloadBucket(ItemStack stack) {
+        return stack.getItem() == Items.water_bucket || stack.getItem() == Items.lava_bucket;
     }
 
     public String getTextureName() {
@@ -2797,27 +3473,34 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canSwitchCameraMode() {
-        return this.isDestroyed() ? false : this.getAcInfo() != null && this.getAcInfo().isEnableNightVision;
+        return !this.isDestroyed() && this.getAcInfo() != null;
     }
 
     public boolean canSwitchCameraMode(int seatID) {
-        return this.isDestroyed() ? false : this.canSwitchCameraMode() && this.camera.isValidUid(seatID);
+        return this.canSwitchCameraMode() && this.camera.getModeNum(seatID) == 3;
     }
 
     public int getCameraMode(EntityPlayer player) {
-        return this.camera.getMode(this.getSeatIdByEntity(player));
+        int seat = this.getSeatIdByEntity(player);
+        int mode = this.camera.getMode(seat);
+        if (mode == MCH_Camera.MODE_THERMALVISION && !this.isCameraView(player)) {
+            this.camera.setMode(seat, MCH_Camera.MODE_NORMAL);
+            return MCH_Camera.MODE_NORMAL;
+        }
+        return mode;
     }
 
     public String getCameraModeName(EntityPlayer player) {
+        this.getCameraMode(player);
         return this.camera.getModeName(this.getSeatIdByEntity(player));
     }
 
     public void switchCameraMode(EntityPlayer player) {
-        this.switchCameraMode(player, this.camera.getMode(this.getSeatIdByEntity(player)) + 1);
+        this.switchCameraMode(player, this.getCameraMode(player) + 1);
     }
 
     public void switchCameraMode(EntityPlayer player, int mode) {
-        this.camera.setMode(this.getSeatIdByEntity(player), mode);
+        this.camera.setMode(this.getSeatIdByEntity(player), this.isCameraView(player) ? mode : MCH_Camera.MODE_NORMAL);
     }
 
     public void updateCameraViewers() {
@@ -2828,7 +3511,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void updateRadar(int radarSpeed) {
-        if (this.isEntityRadarMounted()) {
+        if (this.isEntityRadarMounted() && this.isRadarEnabledRuntime()) {
             this.radarRotate += radarSpeed;
             if (this.radarRotate >= 360) {
                 this.radarRotate = 0;
@@ -2859,6 +3542,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void moveEntity(double par1, double par3, double par5) {
+        moveEntity(par1, par3, par5, 0.0D);
+    }
+
+    protected void moveEntity(double par1, double par3, double par5, double levelStepHeight) {
         // Ensure the entity's AcInfo is not null
         if (this.getAcInfo() != null) {
             // Start profiling section for movement
@@ -2925,7 +3612,22 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
             // Handle step height logic
             if (super.stepHeight > 0.0F && onGround && super.ySize < 0.05F && (deltaX != par1 || deltaZ != par5)) {
-                handleStepHeightMovement(par1, par3, par5, deltaX, deltaY, deltaZ, initialBoundingBox, collisionBoxes);
+                boolean fullStep = handleStepHeightMovement(par1, par5, deltaX, deltaY, deltaZ, initialBoundingBox);
+                if (fullStep && levelStepHeight > 0.0D && deltaY <= 0.0D) {
+                    // The step trial raises the box by the entire step height. Settle onto the
+                    // actual runway before using the first attempt's clipped movement as a stop.
+                    double rise = super.boundingBox.minY - initialBoundingBox.minY;
+                    double down = par3 - rise;
+                    for (AxisAlignedBB box : collisionBoxes) {
+                        down = box.calculateYOffset(super.boundingBox, down);
+                    }
+                    if (Math.abs(rise + down) <= levelStepHeight) {
+                        super.boundingBox.offset(0.0D, down, 0.0D);
+                        par1 = deltaX;
+                        par3 = rise + down;
+                        par5 = deltaZ;
+                    }
+                }
             }
 
             // Update entity position based on bounding box
@@ -2953,16 +3655,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
     }
 
-    private void handleStepHeightMovement(double par1, double par3, double par5, double deltaX, double deltaY, double deltaZ, AxisAlignedBB initialBoundingBox, List<AxisAlignedBB> collisionBoxes) {
-        // Store initial deltas
-        double initialDeltaX = par1;
-        double initialDeltaY = par3;
-        double initialDeltaZ = par5;
-
+    private boolean handleStepHeightMovement(double initialDeltaX, double initialDeltaZ, double deltaX, double deltaY, double deltaZ, AxisAlignedBB initialBoundingBox) {
         // Attempt step height movement
-        par1 = deltaX;
-        par3 = (double) super.stepHeight;
-        par5 = deltaZ;
+        double par1 = deltaX;
+        double par3 = (double) super.stepHeight;
+        double par5 = deltaZ;
 
         // Create a copy of the bounding box
         AxisAlignedBB stepBoundingBox = super.boundingBox.copy();
@@ -3012,11 +3709,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         // Revert to initial deltas if step movement was less efficient
         if (initialDeltaX * initialDeltaX + initialDeltaZ * initialDeltaZ >= par1 * par1 + par5 * par5) {
-            par1 = initialDeltaX;
-            par3 = initialDeltaY;
-            par5 = initialDeltaZ;
             super.boundingBox.setBB(stepBoundingBox);
+            return false;
         }
+        return par1 == deltaX && par5 == deltaZ;
     }
 
     private void updateEntityPosition() {
@@ -3044,19 +3740,30 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
                 for (int k1 = 0; k1 < 2; ++k1) {
                     int l1 = MathHelper.floor_double(super.posY) + k1;
-                    Block block = W_WorldFunc.getBlock(super.worldObj, i1, l1, j1);
-                    if (!W_Block.isNull(block)) {
-                        if (block == W_Block.getSnowLayer()) {
-                            super.worldObj.setBlockToAir(i1, l1, j1);
-                        }
-
-                        if (block == Blocks.waterlily || block == Blocks.cake) {
-                            W_WorldFunc.destroyBlock(super.worldObj, i1, l1, j1, false);
-                        }
-                    }
+                    this.clearCollisionBlock(i1, l1, j1);
                 }
             }
 
+        }
+    }
+
+    public void clearCollisionBlock(int x, int y, int z) {
+        Block block = this.worldObj.getBlock(x, y, z);
+        boolean snow = block == W_Block.getSnowLayer();
+        if (!snow && block != Blocks.waterlily && block != Blocks.cake) {
+            return;
+        }
+        boolean checkProtection = this instanceof MCH_EntityTank
+            || (block == Blocks.waterlily && this instanceof mcheli.ship.MCH_EntityShip);
+        if (checkProtection && (this.worldObj.isRemote ||
+                !Integrations.canVehicleDamageBlockWGC(this.worldObj, this.getRiddenByEntity(),
+                        x, y, z, "mcheli:vehicle_collision"))) {
+            return;
+        }
+        if (snow) {
+            this.worldObj.setBlockToAir(x, y, z);
+        } else {
+            W_WorldFunc.destroyBlock(this.worldObj, x, y, z, false);
         }
     }
 
@@ -3177,6 +3884,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return false;
     }
 
+    @Override
+    public final void setInPortal() {
+        // Ignore Nether portal contact even when the vehicle has no rider.
+    }
+
     public AxisAlignedBB getCollisionBox(Entity par1Entity) {
         return par1Entity.boundingBox;
     }
@@ -3202,15 +3914,19 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean useFlare(int type) {
-        if (this.getAcInfo() != null && this.getAcInfo().haveFlare()) {
+        if (this.canUseFlare()) {
             int[] arr$ = this.getAcInfo().flare.types;
             int len$ = arr$.length;
 
             for (int i$ = 0; i$ < len$; ++i$) {
                 int i = arr$[i$];
                 if (i == type) {
-                    this.setCommonStatus(0, true);
                     if (this.flareDv.use(type)) {
+                        this.setCommonStatus(0, true);
+                        if (!this.worldObj.isRemote) {
+                            --this.remainingFlarePairs;
+                            this.syncCountermeasureState();
+                        }
                         return true;
                     }
                 }
@@ -3223,8 +3939,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean useChaff() {
-        if (this.getAcInfo() != null && this.getAcInfo().haveChaff()) {
+        if (this.canUseChaff()) {
             if (this.chaff.onUse()) {
+                if (!this.worldObj.isRemote) {
+                    --this.remainingChaffPairs;
+                    this.syncCountermeasureState();
+                }
                 return true;
             }
             return false;
@@ -3236,6 +3956,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     public boolean useMaintenance() {
         if (this.getAcInfo() != null && this.getAcInfo().haveMaintenance()) {
             if (this.maintenance.onUse()) {
+                if (!this.worldObj.isRemote) {
+                    this.recoverERABoundingBoxesByMaintenance();
+                }
                 return true;
             }
             return false;
@@ -3245,25 +3968,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean useAPS(Entity e) {
-        if (this.getAcInfo() != null && this.getAcInfo().haveAPS()) {
-            if (this.aps.onUse(e)) {
-                return true;
-            }
-            return false;
-        } else {
+        if (this.isDestroyed() || !this.canOperateCountermeasures(e) || !this.canUseAPS()) {
             return false;
         }
+        return this.aps.onUse(e);
     }
 
     public boolean useECMJammer(Entity e) {
-        if (this.getAcInfo() != null && this.getAcInfo().haveECMJammer()) {
-            if (this.ecmJammer.onUse(e)) {
-                return true;
-            }
-            return false;
-        } else {
-            return false;
-        }
+        return !isDestroyed() && canOperateCountermeasures(e) && canUseECMJammer() && ecmJammer.onUse(e);
     }
 
     public int getCurrentFlareType() {
@@ -3278,7 +3990,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canUseFlare() {
-        return this.getAcInfo() != null && this.getAcInfo().haveFlare() && (!this.getCommonStatus(0) && this.flareDv.tick == 0);
+        // Like chaff, use the local timer for prediction and the server timer for acceptance.
+        // The replicated flare flag can still be set when the next release is due.
+        return this.getAcInfo() != null && this.getAcInfo().haveFlare() && this.getRemainingFlarePairs() > 0
+            && this.flareDv.tick == 0;
     }
 
     public boolean isFlarePreparation() {
@@ -3287,6 +4002,17 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public boolean isFlareUsing() {
         return this.flareDv.isUsing();
+    }
+
+    public int getUsingFlareType() {
+        if (this.flareDv == null || !this.flareDv.isUsing()) {
+            return 0;
+        }
+        return this.flareDv.getFlareType();
+    }
+
+    public boolean isUsingFlareType(int type) {
+        return type > 0 && this.flareDv != null && this.flareDv.isUsing() && this.flareDv.getFlareType() == type;
     }
 
     public int getFlareTick() {
@@ -3302,15 +4028,24 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canUseChaff() {
-        return this.getAcInfo() != null && this.getAcInfo().haveChaff() && this.chaff.tick == 0;
+        return this.getAcInfo() != null && this.getAcInfo().haveChaff() && this.getRemainingChaffPairs() > 0
+            && this.chaff.tick == 0;
     }
 
     public boolean isChaffUsing() {
         return this.chaff.isUsing();
     }
 
+    public boolean hasJammerControl() {
+        return getAcInfo() != null && (getAcInfo().haveECMJammer() || getAcInfo().hasDIRCM);
+    }
+
+    public boolean isDIRCMUsing() {
+        return getAcInfo() != null && getAcInfo().hasDIRCM && (ecmJammerUseTime > 0 || ecmJammer.isUsing());
+    }
+
     public boolean isECMJammerUsing() {
-        return ecmJammerUseTime > 0 || this.ecmJammer.isUsing();
+        return haveECMJammer() && (ecmJammerUseTime > 0 || ecmJammer.isUsing());
     }
 
     public boolean canUseMaintenance() {
@@ -3318,11 +4053,119 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canUseAPS() {
-        return this.getAcInfo() != null && this.getAcInfo().haveAPS() && this.aps.tick == 0;
+        // APS has its own threat sensor; the crew-operated search radar is unrelated.
+        return this.getAcInfo() != null && this.getAcInfo().haveAPS()
+            && (this instanceof mcheli.tank.MCH_EntityTank && this.getAcInfo().apsRange != 100
+                ? this.aps.enabled || this.aps.remainingShots > 0 : this.aps.tick == 0);
+    }
+
+    public int getAPSShotCapacity() {
+        return this.getAcInfo() != null && this.getAcInfo().haveAPS() ? this.getAcInfo().apsShots : 0;
     }
 
     public boolean canUseECMJammer() {
-        return this.getAcInfo() != null && this.getAcInfo().haveECMJammer() && this.ecmJammer.tick == 0;
+        return hasJammerControl() && this.ecmJammer.tick == 0;
+    }
+
+    public boolean isGunnerDrivingMode() {
+        Entity pilot = this.getRiddenByEntity();
+        if (pilot != null && this.getIsGunnerMode(pilot)) {
+            return true;
+        }
+        Entity seat1 = this.getEntityBySeatId(1);
+        return seat1 != null && this.getIsGunnerMode(seat1);
+    }
+
+    public int getCountermeasureCooldownMultiplier() {
+        return this.isGunnerDrivingMode() ? 2 : 1;
+    }
+
+    public int getFlareCapacity() {
+        MCH_AircraftInfo info = this.getAcInfo();
+        if (info == null || !info.haveFlare()) return 0;
+        if (this instanceof MCH_EntityTank) {
+            for (int type : info.flare.types) {
+                if (type == 10) return Math.min(info.flareCapacity, 5);
+            }
+        }
+        return info.flareCapacity;
+    }
+
+    public int getChaffCapacity() {
+        return this.getAcInfo() != null && this.getAcInfo().haveChaff() ? this.getAcInfo().chaffCapacity : 0;
+    }
+
+    public int getRemainingFlarePairs() {
+        return Math.max(0, this.remainingFlarePairs);
+    }
+
+    public int getRemainingChaffPairs() {
+        return Math.max(0, this.remainingChaffPairs);
+    }
+
+    public void setCountermeasureStateClient(int flarePairs, int chaffPairs) {
+        this.remainingFlarePairs = MathHelper.clamp_int(flarePairs, 0, this.getFlareCapacity());
+        this.remainingChaffPairs = MathHelper.clamp_int(chaffPairs, 0, this.getChaffCapacity());
+    }
+
+    public boolean canOperateCountermeasures(Entity operator) {
+        if (operator == null || getAircraft_RiddenOrControl(operator) != this) {
+            return false;
+        }
+        if (operator.ridingEntity instanceof MCH_EntityUavStation) {
+            return true;
+        }
+        int seatId = this.getSeatIdByEntity(operator);
+        return seatId >= 0 && seatId <= 1;
+    }
+
+    private boolean hasCountermeasureOperator() {
+        return this.getRiddenByEntity() != null || this.getEntityBySeatId(1) != null || this.getUavStation() != null;
+    }
+
+    public void syncCountermeasureState() {
+        if (!this.worldObj.isRemote) {
+            PacketCountermeasureState packet = new PacketCountermeasureState(this);
+            MCH_MOD.getPacketHandler().sendToAllAround(packet,
+                this.posX, this.posY, this.posZ, 256.0F, this.dimension);
+            MCH_EntityUavStation station = this.getUavStation();
+            if (station != null && station.riddenByEntity instanceof EntityPlayerMP
+                && station.riddenByEntity.getDistanceSqToEntity(this) > 256.0D * 256.0D) {
+                MCH_MOD.getPacketHandler().sendTo(new PacketCountermeasureState(this),
+                    (EntityPlayerMP)station.riddenByEntity);
+            }
+        }
+    }
+
+    public boolean canPlayerRearmCountermeasures(EntityPlayer player) {
+        if (player == null || player.isDead || this.isDead || this.isDestroyed()
+            || player.worldObj != this.worldObj || player.getDistanceSqToEntity(this) > 144.0D
+            || !W_Entity.isEqual(this.getRiddenByEntity(), player)) {
+            return false;
+        }
+        if (!this.isStationaryForReload() || !this.canSupply()) {
+            return false;
+        }
+        boolean needsReload = this.getRemainingFlarePairs() < this.getFlareCapacity()
+            || this.getRemainingChaffPairs() < this.getChaffCapacity();
+        return needsReload && (player.capabilities.isCreativeMode
+            || (MCH_MOD.itemCountermeasureReload != null && player.inventory.hasItem(MCH_MOD.itemCountermeasureReload)));
+    }
+
+    public boolean rearmCountermeasures(EntityPlayer player) {
+        if (this.worldObj.isRemote || !this.canPlayerRearmCountermeasures(player)) {
+            return false;
+        }
+        // One pack replenishes every enabled countermeasure, regardless of its capacity.
+        if (!player.capabilities.isCreativeMode
+            && !player.inventory.consumeInventoryItem(MCH_MOD.itemCountermeasureReload)) {
+            return false;
+        }
+        player.inventory.markDirty();
+        this.remainingFlarePairs = this.getFlareCapacity();
+        this.remainingChaffPairs = this.getChaffCapacity();
+        this.syncCountermeasureState();
+        return true;
     }
 
     public boolean haveChaff() {
@@ -3425,7 +4268,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public MCH_EntitySeat getSeat(int idx) {
-        return idx < this.seats.length ? this.seats[idx] : null;
+        return idx >= 0 && idx < getSeats().length ? this.seats[idx] : null;
     }
 
     public void setSeat(int idx, MCH_EntitySeat seat) {
@@ -3454,7 +4297,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             this.pilotSeat.prevPosY = this.pilotSeat.posY;
             this.pilotSeat.prevPosZ = this.pilotSeat.posZ;
             this.pilotSeat.setPosition(px, py, pz);
-            if (info != null && info.length > 0 && info[0] != null) {
+            if (info != null && info.length > 0 && info[0] != null && info[0].pos != null) {
                 Vec3 i = this.getTransformedPosition(info[0].pos.xCoord, info[0].pos.yCoord, info[0].pos.zCoord, px, py, pz, info[0].rotSeat);
                 this.pilotSeat.setPosition(i.xCoord, i.yCoord, i.zCoord);
             }
@@ -3488,7 +4331,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 seat.prevPosX = seat.posX;
                 seat.prevPosY = seat.posY;
                 seat.prevPosZ = seat.posZ;
+                if (info == null || info.length == 0) continue;
                 MCH_SeatInfo si = var17 < info.length ? info[var17] : info[0];
+                if (si == null || si.pos == null) continue;
                 Vec3 v = this.getTransformedPosition(si.pos.xCoord, si.pos.yCoord + (double) offsetY, si.pos.zCoord, px, py, pz, si.rotSeat);
                 seat.setPosition(v.xCoord, v.yCoord, v.zCoord);
                 seat.rotationPitch = this.getRotPitch();
@@ -3510,9 +4355,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public int getClientPositionDelayCorrection() {
-        if(Minecraft.getMinecraft().thePlayer == this.riddenByEntity) {
-            return 7;
-        }
+        // Extra rider-only interpolation makes the aircraft render behind its server position.
         return 0;
     }
 
@@ -3539,7 +4382,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
 
             Vec3 v;
-            if (info != null && info.length > 0) {
+            if (info != null && info.length > 0 && info[0] != null && info[0].pos != null) {
                 v = this.getTransformedPosition(info[0].pos.xCoord, info[0].pos.yCoord + (double) riddenEntityYOffset - 0.5D, info[0].pos.zCoord, px, py, pz, info[0].rotSeat);
             } else {
                 v = this.getTransformedPosition(0.0D, (double) (riddenEntityYOffset - 1.0F), 0.0D);
@@ -3558,6 +4401,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public Vec3 calcOnTurretPos(Vec3 pos) {
         float ry = this.getLastRiderYaw();
+        if (hasGroundTurret()) {
+            return rotateGroundTurretOffset(pos, ry, this.getRotYaw(), this.getRotPitch(), this.getRotRoll());
+        }
         if (this.getRiddenByEntity() != null) {
             ry = this.getRiddenByEntity().rotationYaw;
         }
@@ -3572,8 +4418,44 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return v;
     }
 
+    private Vec3 rotateGroundTurretOffset(Vec3 pos, float turretYaw, float hullYaw, float pitch, float roll) {
+        Vec3 pivot = this.getAcInfo().turretPosition;
+        Vec3 local = MCH_Lib.RotVec3(pos.xCoord - pivot.xCoord, pos.yCoord, pos.zCoord - pivot.zCoord,
+            hullYaw - turretYaw, 0.0F, 0.0F);
+        return MCH_Lib.RotVec3(local.addVector(pivot.xCoord, 0.0D, pivot.zCoord), -hullYaw, -pitch, -roll);
+    }
+
+    @SideOnly(Side.CLIENT)
+    public Vec3 getGroundCameraOffset(Vec3 pos, boolean turretMounted, float partialTicks) {
+        float hullYaw = this.calcRotYaw(partialTicks);
+        float pitch = this.calcRotPitch(partialTicks);
+        float roll = this.calcRotRoll(partialTicks);
+        if (!turretMounted) return MCH_Lib.RotVec3(pos, -hullYaw, -pitch, -roll);
+
+        float turretYaw = MCH_Lib.smoothRot(this.getLastRiderYaw(), this.prevLastRiderYaw, partialTicks);
+        return rotateGroundTurretOffset(pos, turretYaw, hullYaw, pitch, roll);
+    }
+
     public float getLastRiderYaw() {
         return this.lastRiderYaw;
+    }
+
+    public boolean hasGroundTurret() {
+        return getGroundTurretMount() != null;
+    }
+
+    private MCH_AircraftInfo.Weapon getGroundTurretMount() {
+        if (!(this instanceof MCH_EntityTank || this instanceof MCH_EntityVehicle) || this.getAcInfo() == null) {
+            return null;
+        }
+        MCH_AircraftInfo.Weapon fallback = null;
+        for (int id = 0; id < this.getAcInfo().getWeaponNum(); ++id) {
+            MCH_AircraftInfo.Weapon mount = this.getAcInfo().getWeaponById(id);
+            if (mount == null || !mount.turret) continue;
+            if (mount.seatID == 0 || mount.canUsePilot) return mount;
+            if (fallback == null) fallback = mount;
+        }
+        return fallback;
     }
 
     public float getLastRiderPitch() {
@@ -3597,47 +4479,26 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
         }
 
-        if (this.getTVMissile() != null && W_Lib.isClientPlayer(this.getTVMissile().shootingEntity)) {
-            MCH_EntityTvMissile var14 = this.getTVMissile();
-            x = var14.prevPosX + (var14.posX - var14.prevPosX) * (double) tick;
-            y = var14.prevPosY + (var14.posY - var14.prevPosY) * (double) tick;
-            z = var14.prevPosZ + (var14.posZ - var14.prevPosZ) * (double) tick;
-            MCH_ViewEntityDummy.setCameraPosition(x, y, z);
-        } else {
-            MCH_AircraftInfo.CameraPosition var13 = this.getCameraPosInfo();
-            if (var13 != null && var13.pos != null) {
-                MCH_SeatInfo var12 = this.getSeatInfo(player);
-                Vec3 v;
-                if (var12 != null && var12.rotSeat) {
-                    v = this.calcOnTurretPos(var13.pos);
-                } else {
-                    v = MCH_Lib.RotVec3(var13.pos, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
-                }
-
-                MCH_ViewEntityDummy.setCameraPosition(x + v.xCoord, y + v.yCoord, z + v.zCoord);
-                if (var13.fixRot) {
-                    ;
-                }
+        MCH_AircraftInfo.CameraPosition cameraPosition = this.getCameraPosInfo();
+        if (cameraPosition != null && cameraPosition.pos != null) {
+            MCH_SeatInfo seat = this.getSeatInfo(player);
+            boolean turretMounted = seat != null && seat.rotSeat;
+            Vec3 offset;
+            if (hasGroundTurret()) {
+                offset = this.getGroundCameraOffset(cameraPosition.pos, turretMounted, tick);
+            } else if (turretMounted) {
+                offset = this.calcOnTurretPos(cameraPosition.pos);
+            } else {
+                offset = MCH_Lib.RotVec3(cameraPosition.pos, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
             }
+            MCH_ViewEntityDummy.setCameraPosition(x + offset.xCoord, y + offset.yCoord, z + offset.zCoord);
         }
 
     }
 
     public Vec3 getTurretPos(Vec3 pos, boolean turret) {
         if (turret) {
-            float ry = this.getLastRiderYaw();
-            if (this.getRiddenByEntity() != null) {
-                ry = this.getRiddenByEntity().rotationYaw;
-            }
-
-            Vec3 tpos = this.getAcInfo().turretPosition.addVector(0.0D, pos.yCoord, 0.0D);
-            Vec3 v = pos.addVector(-tpos.xCoord, -tpos.yCoord, -tpos.zCoord);
-            v = MCH_Lib.RotVec3(v, -ry, 0.0F, 0.0F);
-            Vec3 vv = MCH_Lib.RotVec3(tpos, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
-            v.xCoord += vv.xCoord;
-            v.yCoord += vv.yCoord;
-            v.zCoord += vv.zCoord;
-            return v;
+            return calcOnTurretPos(pos);
         } else {
             return Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
         }
@@ -3722,49 +4583,102 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void createSeats(String uuid) {
-        if (!super.worldObj.isRemote) {
-            if (!uuid.isEmpty()) {
-                this.setCommonUniqueId(uuid);
-                this.seats = new MCH_EntitySeat[this.getSeatNum()];
+        if (super.worldObj.isRemote || uuid == null || uuid.isEmpty()) {
+            return;
+        }
 
-                for (int i = 0; i < this.seats.length; ++i) {
-                    this.seats[i] = new MCH_EntitySeat(super.worldObj, super.posX, super.posY, super.posZ);
-                    this.seats[i].parentUniqueID = this.getCommonUniqueId();
-                    this.seats[i].seatID = i;
-                    this.seats[i].setParent(this);
-                    super.worldObj.spawnEntityInWorld(this.seats[i]);
-                }
+        this.setCommonUniqueId(uuid);
+        if (super.worldObj.getEntityByID(W_Entity.getEntityId(this)) != this) {
+            // EntityJoinWorldEvent fires before WorldServer registers the parent.
+            // Defer children so their tracker packets cannot overtake the aircraft.
+            this.pendingSeatCreationId = uuid;
+            return;
+        }
 
+        this.pendingSeatCreationId = "";
+        this.seats = new MCH_EntitySeat[this.getSeatNum()];
+        for (int i = 0; i < this.seats.length; ++i) {
+            this.spawnSeat(i);
+        }
+    }
+
+    public boolean finishSeatCreationAfterSpawn() {
+        if (super.worldObj.isRemote || this.pendingSeatCreationId.isEmpty()) {
+            return this.hasAllSeats();
+        }
+
+        String uuid = this.pendingSeatCreationId;
+        this.createSeats(uuid);
+        return this.pendingSeatCreationId.isEmpty() && this.hasAllSeats();
+    }
+
+    private boolean hasAllSeats() {
+        for (MCH_EntitySeat seat : this.seats) {
+            if (seat == null || seat.isDead || seat.getParent() != this) {
+                return false;
             }
         }
+        return true;
+    }
+
+    private boolean spawnSeat(int seatId) {
+        MCH_EntitySeat seat = new MCH_EntitySeat(super.worldObj, super.posX, super.posY, super.posZ);
+        seat.parentUniqueID = this.getCommonUniqueId();
+        seat.seatID = seatId;
+        seat.setParent(this);
+        if (!super.worldObj.spawnEntityInWorld(seat)) {
+            seat.setParent(null);
+            seat.setDead();
+            this.seats[seatId] = null;
+            MCH_Lib.Log(this, "[Placement] Failed to spawn seat: aircraft=%d, type=%s, seat=%d",
+                Integer.valueOf(W_Entity.getEntityId(this)), this.getTypeName(), Integer.valueOf(seatId));
+            return false;
+        }
+        this.seats[seatId] = seat;
+        return true;
     }
 
     public boolean interactFirstSeat(EntityPlayer player) {
-        if (this.getSeats() == null) {
-            return false;
-        } else {
-            int seatId = 1;
-            MCH_EntitySeat[] arr$ = this.getSeats();
-            int len$ = arr$.length;
-
-            for (int i$ = 0; i$ < len$; ++i$) {
-                MCH_EntitySeat seat = arr$[i$];
-                if (seat != null && seat.riddenByEntity == null && !this.isMountedEntity(player) && this.canRideSeatOrRack(seatId, player)) {
-                    if (!super.worldObj.isRemote) {
-                        player.mountEntity(seat);
-                    }
-                    break;
-                }
-
-                ++seatId;
+        if (player.ridingEntity != null || getAcInfo() == null) return false;
+        MCH_EntitySeat[] passengers = getSeats();
+        boolean missingSeat = false;
+        // Seat zero is the pilot. Cargo racks follow the numbered passenger seats.
+        for (int id = 1; id < getAcInfo().getNumSeat(); ++id) {
+            MCH_EntitySeat seat = id <= passengers.length ? passengers[id - 1] : null;
+            if (!isLiveSeat(seat, id)) {
+                missingSeat = true;
+                continue;
             }
-
+            if (seat.riddenByEntity != null || !canRideSeatOrRack(id, player)) continue;
+            if (!worldObj.isRemote) player.mountEntity(seat);
             return true;
         }
+
+        // Allow the normal seat repair tick to restore missing children without reporting a full vehicle.
+        if (!missingSeat) showBoardingMessage(player, "Vehicle is full");
+        return true;
+    }
+
+    protected void showBoardingMessage(EntityPlayer player, String message) {
+        if (worldObj.isRemote || !(player instanceof EntityPlayerMP)) return;
+        MCH_PacketTitle title = new MCH_PacketTitle();
+        title.chatComponent = new ChatComponentText(message);
+        title.showTime = 40;
+        W_Network.sendToPlayer(title, player);
     }
 
     public void onMountPlayerSeat(MCH_EntitySeat seat, Entity entity) {
-        if (seat != null && entity instanceof EntityPlayer) {
+        if (seat == null || seat.seatID < 0 || seat != getSeat(seat.seatID)
+            || seat.getParent() != this || seat.isDead || seat.riddenByEntity != entity) return;
+        if (entity instanceof EntityPlayer || entity instanceof MCH_EntityGunner) {
+            if (super.worldObj.isRemote) {
+                MCH_Lib.DbgTrace(super.worldObj,
+                    "event=aircraft_seat_mount_transition aircraftId=%d aircraftObj=%d type=%s seatId=%d seatObj=%d occupant=%s parentId=%d parentObj=%d",
+                    Integer.valueOf(this.getEntityId()), Integer.valueOf(System.identityHashCode(this)), this.getTypeName(),
+                    Integer.valueOf(seat.seatID), Integer.valueOf(System.identityHashCode(seat)), describeDebugEntity(entity),
+                    Integer.valueOf(seat.getParent() != null ? seat.getParent().getEntityId() : 0),
+                    Integer.valueOf(seat.getParent() != null ? System.identityHashCode(seat.getParent()) : 0));
+            }
             if (super.worldObj.isRemote && MCH_Lib.getClientPlayer() == entity) {
                 this.switchGunnerFreeLookMode(false);
             }
@@ -3844,7 +4758,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isRidePlayer() {
-        if (this.getRiddenByEntity() instanceof EntityPlayer) {
+        if (this.getRiddenByEntity() instanceof EntityPlayer || this.getRiddenByEntity() instanceof MCH_EntityGunner) {
             return true;
         } else {
             MCH_EntitySeat[] arr$ = this.getSeats();
@@ -3852,7 +4766,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
             for (int i$ = 0; i$ < len$; ++i$) {
                 MCH_EntitySeat seat = arr$[i$];
-                if (seat != null && seat.riddenByEntity instanceof EntityPlayer) {
+                if (seat != null && (seat.riddenByEntity instanceof EntityPlayer || seat.riddenByEntity instanceof MCH_EntityGunner)) {
                     return true;
                 }
             }
@@ -3862,11 +4776,21 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void onUnmountPlayerSeat(MCH_EntitySeat seat, Entity entity) {
+        // The old seat may tick after the player has already mounted the destination.
+        if (seat == null || seat.seatID < 0 || entity == null || entity.ridingEntity != null) return;
+        if (super.worldObj.isRemote) {
+            MCH_Lib.DbgTrace(super.worldObj,
+                "event=aircraft_seat_mount_transition aircraftId=%d aircraftObj=%d type=%s seatId=%d seatObj=%d occupant=%s action=unmount parentId=%d parentObj=%d",
+                Integer.valueOf(this.getEntityId()), Integer.valueOf(System.identityHashCode(this)), this.getTypeName(),
+                Integer.valueOf(seat != null ? seat.seatID : -1), Integer.valueOf(seat != null ? System.identityHashCode(seat) : 0),
+                describeDebugEntity(entity), Integer.valueOf(seat != null && seat.getParent() != null ? seat.getParent().getEntityId() : 0),
+                Integer.valueOf(seat != null && seat.getParent() != null ? System.identityHashCode(seat.getParent()) : 0));
+        }
         MCH_Lib.DbgLog(super.worldObj, "onUnmountPlayerSeat:%d", W_Entity.getEntityId(entity));
-        int sid = this.getSeatIdByEntity(entity);
+        int sid = seat.seatID + 1;
         this.camera.initCamera(sid, entity);
-        MCH_SeatInfo seatInfo = this.getSeatInfo(seat.seatID + 1);
-        if (seatInfo != null) {
+        MCH_SeatInfo seatInfo = this.getSeatInfo(sid);
+        if (seatInfo != null && seatInfo.pos != null) {
             this.setUnmountPosition(entity, Vec3.createVectorHelper(seatInfo.pos.xCoord, 0.0D, seatInfo.pos.zCoord));
         }
 
@@ -3885,11 +4809,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         boolean b = false;
 
         for (int i = 0; i < this.seats.length; ++i) {
-            if (this.seats[i] != null) {
-                if (!this.seats[i].isDead) {
-                    this.seats[i].fallDistance = 0.0F;
-                }
+            if (this.seats[i] != null && !this.seats[i].isDead && this.seats[i].getParent() == this) {
+                this.seats[i].fallDistance = 0.0F;
             } else {
+                this.seats[i] = null;
                 b = true;
             }
         }
@@ -3900,6 +4823,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     MCH_PacketSeatListRequest.requestSeatList(this);
                 } else {
                     this.searchSeat();
+                    for (int i = 0; i < this.seats.length; ++i) {
+                        if (this.seats[i] == null) {
+                            this.spawnSeat(i);
+                        }
+                    }
                 }
 
                 this.seatSearchCount = 0;
@@ -3936,6 +4864,17 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void setDead(boolean dropItems) {
+        boolean wasDead = super.isDead;
+        if (!wasDead && super.worldObj != null && !super.worldObj.isRemote) {
+            MCH_MOD.entityInfoManager.queueDestroyedAircraft(this);
+        }
+        if (!wasDead && super.worldObj != null && super.worldObj.isRemote) {
+            MCH_Lib.DbgTrace(super.worldObj,
+                "event=aircraft_client_destroy id=%d object=%d type=%s currentThrottle=%.3f watchedThrottle=%.3f directRider=%s",
+                Integer.valueOf(this.getEntityId()), Integer.valueOf(System.identityHashCode(this)), this.getTypeName(),
+                Double.valueOf(this.getCurrentThrottle()), Double.valueOf(this.getThrottle()),
+                describeDebugEntity(super.riddenByEntity));
+        }
         super.dropContentsWhenDead = dropItems;
         super.setDead();
         if (this.getRiddenByEntity() != null) {
@@ -3976,6 +4915,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         MCH_Lib.DbgLog(super.worldObj, "setDead:" + (this.getAcInfo() != null ? this.getAcInfo().name : "null"), new Object[0]);
     }
 
+    private static String describeDebugEntity(Entity entity) {
+        return entity == null ? "null" : entity.getClass().getSimpleName() + "#" + entity.getEntityId()
+            + "@" + System.identityHashCode(entity);
+    }
+
     public void unmountEntity() {
         if (!this.isRidePlayer()) {
             this.switchHoveringMode(false);
@@ -4003,7 +4947,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         setCommonStatus(1, false);
         if (!this.isUAV()) {
-            this.setUnmountPosition(rByEntity, this.getSeatsInfo()[0].pos);
+            MCH_SeatInfo pilot = getSeatInfo(0);
+            if (rByEntity != null && rByEntity.ridingEntity == null && pilot != null && pilot.pos != null) {
+                this.setUnmountPosition(rByEntity, pilot.pos);
+            }
         } else if (rByEntity != null && rByEntity.ridingEntity instanceof MCH_EntityUavStation) {
             rByEntity.mountEntity(null);
         }
@@ -4100,7 +5047,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         for (int i = 0; i < this.seats.length; ++i) {
             if (this.seats[i] != null && this.seats[i].riddenByEntity != null) {
                 Entity entity = this.seats[i].riddenByEntity;
-                if (!(entity instanceof EntityPlayer) && !(pos[i + 1] instanceof MCH_SeatRackInfo)) {
+                if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner) && !(pos[i + 1] instanceof MCH_SeatRackInfo)) {
                     Vec3 dropPos;
                     if (unmountParachute) {
                         if (this.getSeatIdByEntity(entity) > 1) {
@@ -4249,6 +5196,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void mountMobToSeats() {
+        if (this.getFirstMountPlayer() != null) {
+            return;
+        }
+
         List list = super.worldObj.getEntitiesWithinAABB(W_Lib.getEntityLivingBaseClass(), super.boundingBox.expand(3.0D, 2.0D, 3.0D));
 
         for (int i = 0; i < list.size(); ++i) {
@@ -4275,7 +5226,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     }
 
+    protected boolean canLoadCargoRack() {
+        return true;
+    }
+
     public void mountEntityToRack() {
+        if (!this.canLoadCargoRack()) return;
         MCH_Config var10000 = MCH_MOD.config;
         if (!MCH_Config.EnablePutRackInFlying.prmBool) {
             if (this.getCurrentThrottle() > 0.3D) {
@@ -4416,6 +5372,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canPutToRack() {
+        if (!this.canLoadCargoRack()) return false;
         for (int i = 0; i < this.getSeatNum(); ++i) {
             MCH_EntitySeat seat = this.getSeat(i);
             MCH_SeatInfo seatInfo = this.getSeatInfo(i + 1);
@@ -4479,7 +5436,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean canRideAircraft(MCH_EntityAircraft ac, int seatID, MCH_SeatRackInfo info) {
-        if (this.getAcInfo() == null) {
+        if (this.getAcInfo() == null || !ac.canLoadCargoRack()) {
             return false;
         } else if (ac.ridingEntity != null) {
             return false;
@@ -4633,6 +5590,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             Entity entity = this.getEntityBySeatId(i);
             if (entity instanceof EntityPlayer) {
                 EntityPlayer riddenPlayer = (EntityPlayer) entity;
+                if (!this.canShareVehicleAccess(riddenPlayer, player)) {
+                    return false;
+                }
+            } else if (entity instanceof MCH_EntityGunner) {
+                EntityLivingBase riddenPlayer = (EntityLivingBase) entity;
                 if (riddenPlayer.getTeam() != null && !riddenPlayer.isOnSameTeam(player)) {
                     return false;
                 }
@@ -4640,6 +5602,38 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
 
         return true;
+    }
+
+    private boolean canShareVehicleAccess(EntityPlayer riddenPlayer, EntityPlayer player) {
+        if (riddenPlayer == null || player == null) {
+            return false;
+        }
+
+        if (riddenPlayer == player) {
+            return true;
+        }
+
+        if (Integrations.arePlayersInSameFactionWGC(
+                this.worldObj,
+                riddenPlayer.getUniqueID(),
+                player.getUniqueID())) {
+            return true;
+        }
+
+        return riddenPlayer.getTeam() == null || riddenPlayer.isOnSameTeam(player);
+    }
+
+    private boolean isFriendlyPlayerAttackingGunnerPilotedVehicle(Entity attacker) {
+        if (!(attacker instanceof EntityPlayer)) {
+            return false;
+        }
+        Entity pilot = this.getEntityBySeatId(0);
+        if (!(pilot instanceof MCH_EntityGunner)) {
+            return false;
+        }
+        EntityPlayer player = (EntityPlayer) attacker;
+        EntityLivingBase gunner = (EntityLivingBase) pilot;
+        return player.getTeam() != null && gunner.getTeam() != null && player.isOnSameTeam(gunner);
     }
 
     public boolean interactFirst(EntityPlayer player, boolean ss) {
@@ -4654,11 +5648,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             return false;
         if (getAcInfo() == null)
             return false;
-        if (!checkTeam(player)) {
-            return false;
+        if (player.isSneaking() && this.riddenByEntity instanceof MCH_EntityGunner) {
+            return this.riddenByEntity.interactFirst(player);
         }
         ItemStack itemStack = player.getCurrentEquippedItem();
-        if (itemStack != null && itemStack.getItem() instanceof mcheli.tool.MCH_ItemWrench) {
+        boolean usingWrench = itemStack != null && itemStack.getItem() instanceof mcheli.tool.MCH_ItemWrench;
+        if (!checkTeam(player)) {
+            if (!player.isSneaking() && !usingWrench && player.ridingEntity == null && getAcInfo().canRide) {
+                showBoardingMessage(player, "Boarding denied. You must be in the same faction or team.");
+            }
+            return false;
+        }
+        if (usingWrench) {
             if (!this.worldObj.isRemote && player.isSneaking()) {
                 switchNextTextureName();
             }
@@ -4668,14 +5669,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             openInventory(player);
             return false;
         }
-        if (!(getAcInfo()).canRide)
-            return false;
-        if (this.riddenByEntity == null && !isUAV()) {
-            if (player.ridingEntity instanceof MCH_EntitySeat)
-                return false;
-            if (!canRideSeatOrRack(0, player)) {
-                return false;
-            }
+        if (!getAcInfo().canRide || player.ridingEntity != null) return false;
+        if (this.riddenByEntity == null && !isUAV() && canRideSeatOrRack(0, player)) {
             if (!this.switchSeat) {
                 if (getAcInfo().haveCanopy() && isCanopyClose()) {
                     openCanopy();
@@ -4685,22 +5680,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     return false;
                 }
             }
-            closeCanopy();
-            this.riddenByEntity = null;
-            this.lastRiddenByEntity = null;
-            initRadar();
-            if (!this.worldObj.isRemote) {
-                player.mountEntity((Entity) this);
-                if (!this.keepOnRideRotation) {
-                    mountMobToSeats();
-                }
-            } else {
-                updateClientSettings(0);
-            }
-            setCameraId(0);
-            initPilotWeapon();
-            this.lowPassPartialTicks.clear();
-            onInteractFirst(player);
+            mountPilot(player);
             return true;
         }
         return interactFirstSeat(player);
@@ -4708,6 +5688,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
 
     public boolean canRideSeatOrRack(int seatId, Entity entity) {
+        return canRideSeatOrRack(seatId, entity, false);
+    }
+
+    private boolean canRideSeatOrRack(int seatId, Entity entity, boolean switchingSeats) {
         if (this.getAcInfo() == null) {
             return false;
         } else {
@@ -4721,7 +5705,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
                     for (int i$1 = 0; i$1 < len$; ++i$1) {
                         int id = arr$[i$1].intValue();
-                        if (this.getEntityBySeatId(id) != null) {
+                        Entity occupant = this.getEntityBySeatId(id);
+                        if (occupant != null && (!switchingSeats || occupant != entity)) {
                             return false;
                         }
                     }
@@ -4730,6 +5715,89 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
             return true;
         }
+    }
+
+    private void mountPilot(EntityPlayer player) {
+        closeCanopy();
+        this.riddenByEntity = null;
+        this.lastRiddenByEntity = null;
+        initRadar();
+        if (!this.worldObj.isRemote) {
+            player.mountEntity(this);
+            if (!this.keepOnRideRotation) {
+                mountMobToSeats();
+            }
+        } else {
+            updateClientSettings(0);
+        }
+        setCameraId(0);
+        initPilotWeapon();
+        this.lowPassPartialTicks.clear();
+        onInteractFirst(player);
+    }
+
+    private boolean isLiveSeat(MCH_EntitySeat seat, int id) {
+        return seat != null && !seat.isDead && seat.worldObj == worldObj
+            && seat.getParent() == this && seat.seatID == id - 1;
+    }
+
+    private int currentPlayerSeat(EntityPlayer player) {
+        if (worldObj == null || worldObj.isRemote || player == null || player.worldObj != worldObj
+            || !player.isEntityAlive() || isDead || isDestroyed() || getAcInfo() == null || !getAcInfo().canRide) return -1;
+        if (player.ridingEntity == this) return riddenByEntity == player ? 0 : -1;
+        if (!(player.ridingEntity instanceof MCH_EntitySeat)) return -1;
+        MCH_EntitySeat seat = (MCH_EntitySeat) player.ridingEntity;
+        int id = seat.seatID + 1;
+        return id > 0 && id < getAcInfo().getNumSeat() && seat == getSeat(id - 1)
+            && isLiveSeat(seat, id) && seat.riddenByEntity == player ? id : -1;
+    }
+
+    void switchToFirstSeat(EntityPlayer player) {
+        int current = currentPlayerSeat(player);
+        if (current <= 0 || !checkTeam(player)) return;
+        // Legacy reboarding stops at the current seat if no earlier seat is available.
+        for (int id = 0; id < current; ++id) {
+            if (tryMountSeat(player, id)) return;
+        }
+    }
+
+    void cyclePlayerSeat(EntityPlayer player, int direction) {
+        cyclePlayerSeat(player, direction, true);
+    }
+
+    private void cyclePlayerSeat(EntityPlayer player, int direction, boolean includePilot) {
+        int current = currentPlayerSeat(player);
+        if (current < 0 || !checkTeam(player)) return;
+        int seats = getAcInfo().getNumSeat();
+        for (int step = 1; step < seats; ++step) {
+            int id = Math.floorMod(current + direction * step, seats);
+            if ((includePilot || id != 0) && tryMountSeat(player, id)) return;
+        }
+    }
+
+    void switchToSeat(EntityPlayer player, int seatId) {
+        int current = currentPlayerSeat(player);
+        if (current < 0 || current == seatId || seatId < 0 || seatId >= getAcInfo().getNumSeat()
+            || !checkTeam(player)) return;
+        tryMountSeat(player, seatId);
+    }
+
+    private boolean tryMountSeat(EntityPlayer player, int seatId) {
+        MCH_SeatInfo info = getSeatInfo(seatId);
+        if (info == null || info.pos == null || info instanceof MCH_SeatRackInfo
+            || !canRideSeatOrRack(seatId, player, true)) return false;
+
+        if (seatId == 0) {
+            if (riddenByEntity != null || isUAV() || currentWeaponID.length == 0) return false;
+            keepOnRideRotation = true;
+            mountPilot(player);
+            return true;
+        }
+
+        MCH_EntitySeat seat = getSeat(seatId - 1);
+        if (!isLiveSeat(seat, seatId) || seat.riddenByEntity != null) return false;
+        player.mountEntity(seat);
+        return true;
     }
 
     public void updateClientSettings(int seatId) {
@@ -4741,7 +5809,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.cs_planeAutoThrottleDown = MCH_Config.AutoThrottleDownPlane.prmBool;
         var10001 = MCH_MOD.config;
         this.cs_tankAutoThrottleDown = MCH_Config.AutoThrottleDownTank.prmBool;
-        this.camera.setShaderSupport(seatId, Boolean.valueOf(W_EntityRenderer.isShaderSupport()));
+        this.camera.setShaderSupport(seatId, W_EntityRenderer.isCameraEffectSupported());
         MCH_PacketNotifyClientSetting.send();
     }
 
@@ -4750,6 +5818,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void switchNextSeat(Entity entity) {
+        if (entity instanceof EntityPlayer) {
+            cyclePlayerSeat((EntityPlayer) entity, 1, false);
+            return;
+        }
         if (entity != null) {
             if (this.seats != null && this.seats.length > 0) {
                 if (this.isMountedEntity(entity)) {
@@ -4802,6 +5874,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void switchPrevSeat(Entity entity) {
+        if (entity instanceof EntityPlayer) {
+            cyclePlayerSeat((EntityPlayer) entity, -1, false);
+            return;
+        }
         if (entity != null) {
             if (this.seats != null && this.seats.length > 0) {
                 if (this.isMountedEntity(entity)) {
@@ -4857,7 +5933,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isRenderBullet(Entity entity, Entity rider) {
-        return !this.isCameraView(rider) || !W_Entity.isEqual(this.getTVMissile(), entity) || !W_Entity.isEqual(this.getTVMissile().shootingEntity, rider);
+        return !this.isMissileCameraMode(rider) || !W_Entity.isEqual(this.getTVMissile(), entity)
+            || !W_Entity.isEqual(this.getTVMissile().shootingEntity, rider);
     }
 
     public boolean isCameraView(Entity entity) {
@@ -4866,18 +5943,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public void updateCamera(double x, double y, double z) {
         if (super.worldObj.isRemote) {
-            if (this.getTVMissile() != null) {
-                this.camera.setPosition(this.TVmissile.posX, this.TVmissile.posY, this.TVmissile.posZ);
-                this.camera.setCameraZoom(1.0F);
-                this.TVmissile.isSpawnParticle = !this.isMissileCameraMode(this.TVmissile.shootingEntity);
-            } else {
-                this.setTVMissile((MCH_EntityTvMissile) null);
-                MCH_AircraftInfo.CameraPosition cpi = this.getCameraPosInfo();
-                Vec3 cp = cpi != null ? cpi.pos : Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
-                Vec3 v = MCH_Lib.RotVec3(cp, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
-                this.camera.setPosition(x + v.xCoord, y + v.yCoord, z + v.zCoord);
-            }
-
+            MCH_AircraftInfo.CameraPosition cpi = this.getCameraPosInfo();
+            Vec3 cp = cpi != null ? cpi.pos : Vec3.createVectorHelper(0.0D, 0.0D, 0.0D);
+            Vec3 v = MCH_Lib.RotVec3(cp, -this.getRotYaw(), -this.getRotPitch(), -this.getRotRoll());
+            this.camera.setPosition(x + v.xCoord, y + v.yCoord, z + v.zCoord);
         }
     }
 
@@ -4907,21 +5976,60 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public MCH_EntityTvMissile getTVMissile() {
-        return this.TVmissile != null && !this.TVmissile.isDead ? this.TVmissile : null;
+        if (this.TVmissile == null || this.TVmissile.isDead && this.tvCameraSnapshot == null) return null;
+        return this.TVmissile;
     }
 
     public void setTVMissile(MCH_EntityTvMissile entity) {
         this.TVmissile = entity;
+        this.tvCameraSnapshot = null;
+    }
+
+    @SideOnly(Side.CLIENT)
+    public MCH_EntityInfo getTvCameraSnapshot() {
+        return this.tvCameraSnapshot;
+    }
+
+    @SideOnly(Side.CLIENT)
+    public void updateTvCameraLink(EntityPlayer operator) {
+        MCH_EntityTvMissile missile = this.TVmissile;
+        if (missile == null || !worldObj.isRemote || missile.shootingEntity != operator || !missile.isPlayerControlledTv()) return;
+
+        // Forge can drop the client entity while the server still simulates it in a visible chunk.
+        // Keep the launch object only for the confirmed operator and missile ID.
+        MCH_EntityInfo snapshot = null;
+        if (missile.isDead || worldObj.getEntityByID(missile.getEntityId()) != missile) {
+            int id = missile.getEntityId();
+            snapshot = MCH_EntityInfoClientTracker.getEntityInfo(id);
+            boolean inLatest = MCH_EntityInfoClientTracker.isEntityInLatestSnapshot(id);
+            if (!MCH_EntityTvMissile.matchesCameraSnapshot(snapshot, inLatest,
+                    id, missile.getInfo() == null ? null : missile.getInfo().name, System.currentTimeMillis())) {
+                MCH_Lib.DbgTrace(worldObj, "event=tv_camera_end id=%d reason=no_live_snapshot inLatest=%s", id, inLatest);
+                setTVMissile(null);
+                return;
+            }
+        }
+        int x = MathHelper.floor_double(snapshot == null ? missile.posX : snapshot.posX) >> 4;
+        int z = MathHelper.floor_double(snapshot == null ? missile.posZ : snapshot.posZ) >> 4;
+        // ChunkProviderClient.chunkExists also returns true for its empty placeholder.
+        Chunk chunk = worldObj.getChunkProvider().provideChunk(x, z);
+        if (chunk == null || chunk.isEmpty()) {
+            MCH_Lib.DbgTrace(worldObj, "event=tv_camera_end id=%d reason=outside_view chunk=%d,%d", missile.getEntityId(), x, z);
+            setTVMissile(null);
+            return;
+        }
+        if (snapshot != null && this.tvCameraSnapshot == null) {
+            MCH_Lib.DbgTrace(worldObj, "event=tv_camera_snapshot id=%d chunk=%d,%d", missile.getEntityId(), x, z);
+        }
+        this.tvCameraSnapshot = snapshot;
     }
 
     public MCH_WeaponSet[] createWeapon(int seat_num) {
         this.currentWeaponID = new int[seat_num];
 
-        for (int weaponSetArray = 0; weaponSetArray < this.currentWeaponID.length; ++weaponSetArray) {
-            this.currentWeaponID[weaponSetArray] = -1;
-        }
+        Arrays.fill(this.currentWeaponID, -1);
 
-        if (this.getAcInfo() != null && this.getAcInfo().weaponSetList.size() > 0 && seat_num > 0) {
+        if (this.getAcInfo() != null && !this.getAcInfo().weaponSetList.isEmpty() && seat_num > 0) {
             MCH_WeaponSet[] var7 = new MCH_WeaponSet[this.getAcInfo().weaponSetList.size()];
 
             for (int i = 0; i < this.getAcInfo().weaponSetList.size(); ++i) {
@@ -4929,8 +6037,13 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 MCH_WeaponBase[] wb = new MCH_WeaponBase[ws.weapons.size()];
 
                 for (int defYaw = 0; defYaw < ws.weapons.size(); ++defYaw) {
-                    wb[defYaw] = MCH_WeaponCreator.createWeapon(super.worldObj, ws.type, ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).pos, ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).yaw, ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).pitch, this, ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).turret);
+                    wb[defYaw] = MCH_WeaponCreator.createWeapon(super.worldObj, ws.type,
+                        ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).pos,
+                        ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).yaw,
+                        ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).pitch,
+                        this, ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).turret);
                     wb[defYaw].aircraft = this;
+                    wb[defYaw].muzzleFlashPosition = ((MCH_AircraftInfo.Weapon) ws.weapons.get(defYaw)).muzzleFlashPos;
                 }
 
                 if (wb.length > 0 && wb[0] != null) {
@@ -4942,6 +6055,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 }
             }
 
+            if ("m2a3".equalsIgnoreCase(this.getAcInfo().name)) {
+                MCH_WeaponSet cannon = null;
+                for (MCH_WeaponSet set : var7) {
+                    if (set != null && (set.isEqual("ac_m2a3_m919") || set.isEqual("ac_m2a3_m792"))) {
+                        if (cannon == null) cannon = set;
+                        else set.shareHeatWith(cannon);
+                    }
+                }
+            }
             return var7;
         } else {
             return new MCH_WeaponSet[]{this.dummyWeapon};
@@ -4950,9 +6072,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public void switchWeapon(Entity entity, int id) {
         int sid = getSeatIdByEntity(entity);
-        if (!isValidSeatID(sid))
+        if (!isValidSeatID(sid) || sid >= this.currentWeaponID.length)
             return;
-        int beforeWeaponID = this.currentWeaponID[sid];
         if (getWeaponNum() <= 0 || this.currentWeaponID.length <= 0)
             return;
         if (id < 0)
@@ -4960,15 +6081,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (id >= getWeaponNum())
             id = getWeaponNum() - 1;
         MCH_Lib.DbgLog(this.worldObj, "switchWeapon:" + W_Entity.getEntityId(entity) + " -> " + id, new Object[0]);
-        getCurrentWeapon(entity).reload();
         this.currentWeaponID[sid] = id;
         MCH_WeaponSet ws = getCurrentWeapon(entity);
-        ws.onSwitchWeapon(this.worldObj.isRemote, isInfinityAmmo(entity));
+        ws.onSwitchWeapon();
         //if(this.worldObj.isRemote) {
         W_WorldFunc.MOD_playSoundAtEntity(entity, ws.getInfo().weaponSwitchSound, 2.0F, 1.0F);
         //}
-        if (!this.worldObj.isRemote)
+        if (!this.worldObj.isRemote) {
             MCH_PacketNotifyWeaponID.send((Entity) this, sid, id, ws.getAmmoNum(), ws.getRestAllAmmoNum());
+            if (id >= 0 && entity instanceof EntityPlayerMP) {
+                PacketUseWeapon.sendWeaponState(this, (EntityPlayerMP) entity, id, ws);
+            }
+        }
     }
 
     public void updateWeaponID(int sid, int id) {
@@ -5027,10 +6151,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void reloadAllWeapon() {
-        for (int i = 0; i < this.getWeaponNum(); ++i) {
-            this.getWeapon(i).reloadMag();
+        if (!this.worldObj.isRemote && this.canReloadWeaponsHere()) {
+            for (int i = 0; i < this.getWeaponNum(); ++i) {
+                MCH_WeaponSet weapon = this.getWeapon(i);
+                weapon.reload();
+                if (weapon.countReloadWait > 0) {
+                    this.syncWeaponReloadState(i, weapon);
+                }
+            }
         }
-
     }
 
     public MCH_WeaponSet getFirstSeatWeapon() {
@@ -5042,7 +6171,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         MCH_Lib.DbgLog(this.worldObj, "initCurrentWeapon:" + W_Entity.getEntityId(entity) + ":%d", sid);
         if (sid >= 0 && sid < this.currentWeaponID.length) {
             this.currentWeaponID[sid] = -1;
-            if (entity instanceof EntityPlayer) { //|| entity instanceof mcheli.mob.MCH_EntityGunner
+            if (entity instanceof EntityPlayer || entity instanceof MCH_EntityGunner) {
                 this.currentWeaponID[sid] = getNextWeaponID(entity, 1);
                 switchWeapon(entity, getCurrentWeaponID(entity));
                 if (this.worldObj.isRemote) {
@@ -5053,17 +6182,23 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void initPilotWeapon() {
-        this.currentWeaponID[0] = -1;
+        if (this.currentWeaponID.length > 0) this.currentWeaponID[0] = -1;
     }
 
     public MCH_WeaponSet getCurrentWeapon(Entity entity) {
         return getWeapon(getCurrentWeaponID(entity));
     }
 
-    protected MCH_WeaponSet getWeapon(int id) {
+    public MCH_WeaponSet getWeapon(int id) {
         if (id < 0 || this.weapons.length <= 0 || id >= this.weapons.length)
             return this.dummyWeapon;
         return this.weapons[id];
+    }
+
+    public void applyServerWeaponUseState(int weaponId, int ammo, int restAmmo, int heat, int weaponIndex, int wait, int reloadWait, int coolingSpeed) {
+        if (weaponId >= 0 && weaponId < this.weapons.length) {
+            this.weapons[weaponId].applyServerUseState(ammo, restAmmo, heat, weaponIndex, wait, reloadWait, coolingSpeed);
+        }
     }
 
     public int getWeaponIDBySeatID(int sid) {
@@ -5094,6 +6229,32 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         }
 
         return this.lastLandInDistance;
+    }
+
+    public Vec3 getPredictedImpactPoint(Entity user) {
+        MCH_WeaponSet currentWs = user == null ? null : this.getCurrentWeapon(user);
+        MCH_WeaponBase weapon = currentWs == null ? null : currentWs.getCurrentWeapon();
+        if (this.lastCalcPredictedImpactPointCount != (double)this.getCountOnUpdate() || this.lastImpactWeapon != weapon) {
+            this.lastCalcPredictedImpactPointCount = this.getCountOnUpdate();
+            this.lastImpactWeapon = weapon;
+            this.lastPredictedImpactPoint = null;
+            MCH_WeaponParam prm = new MCH_WeaponParam();
+            prm.setPosition(super.posX, super.posY, super.posZ);
+            prm.entity = this;
+            prm.user = user;
+            if (prm.user != null) {
+                MCH_WeaponInfo info = weapon == null ? null : weapon.getInfo();
+                if (WeaponHudProfile.usesUnguidedCcip(info)
+                    || (info != null && info.ccip && isCCIPSupportedType(info.type))) {
+                    this.lastPredictedImpactPoint = currentWs.getPredictedImpactPoint(prm);
+                }
+            }
+        }
+        return this.lastPredictedImpactPoint;
+    }
+
+    private boolean isCCIPSupportedType(String type) {
+        return "rocket".equalsIgnoreCase(type) || "atmissile".equalsIgnoreCase(type) || "tvmissile".equalsIgnoreCase(type);
     }
 
     public boolean useCurrentWeapon(Entity user) {
@@ -5133,16 +6294,50 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean useCurrentWeapon(MCH_WeaponParam prm) {
+        // Position updates do not carry ground contact, and a stationary tick can clear onGround.
+        if (this instanceof MCH_EntityHeli || this instanceof mcheli.plane.MCP_EntityPlane) {
+            AxisAlignedBB box = super.boundingBox;
+            if ((!super.worldObj.isRemote && super.onGround) || !getCollidingBoundingBoxes(this,
+                    AxisAlignedBB.getBoundingBox(box.minX, box.minY - 0.05D, box.minZ,
+                        box.maxX, box.minY, box.maxZ)).isEmpty()) return false;
+        }
+        if (!super.worldObj.isRemote && prm != null && prm.option2 == PacketUseWeapon.WGM_SHARED_GPS) {
+            if (!(prm.user instanceof EntityPlayerMP) || prm.gpsTarget == null
+                    || !Loader.isModLoaded("wgmap")) return false;
+            try {
+                if (!WGMapGpsServerBridge.matchesShared((EntityPlayerMP)prm.user,
+                        prm.gpsTarget.x, prm.gpsTarget.y, prm.gpsTarget.z)) return false;
+            } catch (LinkageError incompatible) { return false; }
+        }
         prm.isInfinity = this.isInfinityAmmo(prm.user);
         if (prm.user != null) {
             MCH_WeaponSet currentWs = this.getCurrentWeapon(prm.user);
-            if (currentWs != null && currentWs.canUse()) {
+            if (!isWeaponAvailableInMode(prm.user, currentWs == null ? null : currentWs.getInfo())) return false;
+            if (currentWs != null && !currentWs.canUse()) {
+                // The client predicts a legal shot before sending PacketUseWeapon. Network/tick phase
+                // can therefore deliver that intent while the authoritative server cooldown still has
+                // a few ticks remaining. Preserve that one already-issued intent instead of dropping it.
+                if (!super.worldObj.isRemote && prm.user instanceof EntityPlayer
+                    && currentWs.countWait > 0 && currentWs.countReloadWait == 0) {
+                    currentWs.queueServerUse(prm);
+                }
+                return false;
+            }
+            if (currentWs != null) {
                 int sid = this.getSeatIdByEntity(prm.user);
                 if (this.getAcInfo().getWeaponSetById(sid) != null) {
                     prm.isTurret = ((MCH_AircraftInfo.Weapon) this.getAcInfo().getWeaponSetById(sid).weapons.get(0)).turret;
                 }
 
                 int lastUsedIndex = currentWs.getCurrentWeaponIndex();
+                MCH_AircraftInfo.Weapon aimGun = getGunnerAimGunMount(prm.user);
+                if (aimGun != null && Float.isFinite(prm.user.rotationYaw) && Float.isFinite(prm.user.rotationPitch)) {
+                    // The fire packet can arrive between aircraft ticks. Use the latest rider look
+                    // angles for guns with unrestricted azimuth, keeping the mount's elevation limits.
+                    currentWs.rotationYaw = MathHelper.wrapAngleTo180_float(prm.user.rotationYaw - getRotYaw() - aimGun.defaultYaw);
+                    currentWs.rotationPitch = MathHelper.clamp_float(
+                        MathHelper.wrapAngleTo180_float(prm.user.rotationPitch - getRotPitch()), aimGun.minPitch, aimGun.maxPitch);
+                }
                 if (currentWs.use(prm)) {
                     MCH_WeaponSet[] shift = this.weapons;
                     int arr$ = shift.length;
@@ -5151,7 +6346,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                     for (len$ = 0; len$ < arr$; ++len$) {
                         MCH_WeaponSet i$ = shift[len$];
                         if (i$ != currentWs && !i$.getInfo().group.isEmpty() && i$.getInfo().group.equals(currentWs.getInfo().group)) {
-                            i$.waitAndReloadByOther(prm.reload);
+                            i$.applyGroupedCooldown();
                         }
                     }
 
@@ -5171,6 +6366,13 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
                         var10 += lastUsedIndex;
                         this.useWeaponStat |= var10 < 32 ? 1 << var10 : 0;
+                        // Sync ammo/reload visuals for nearby clients when AI gunner fires.
+                        if (prm.user instanceof MCH_EntityGunner) {
+                            int wid = this.getCurrentWeaponID(prm.user);
+                            if (wid >= 0) {
+                                MCH_PacketNotifyWeaponID.send(this, sid, wid, currentWs.getAmmoNum(), currentWs.getRestAllAmmoNum());
+                            }
+                        }
                     }
 
                     return true;
@@ -5190,11 +6392,53 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public int getCurrentWeaponID(Entity entity) {
-        if (!(entity instanceof EntityPlayer)) { //&& !(entity instanceof mcheli.mob.MCH_EntityGunner)
+        if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
             return -1;
         }
         int id = getSeatIdByEntity(entity);
         return (id >= 0 && id < this.currentWeaponID.length) ? this.currentWeaponID[id] : -1;
+    }
+
+    public boolean canSelectWeapon(Entity entity, int id) {
+        return canSelectWeaponForSeat(getSeatIdByEntity(entity), id)
+            && isWeaponAvailableInMode(entity, getWeaponInfoById(id));
+    }
+
+    private boolean canSelectWeaponForSeat(int seat, int id) {
+        if (seat < 0 || getAcInfo() == null || id < 0 || id >= getWeaponNum()) return false;
+        MCH_AircraftInfo.Weapon weapon = getAcInfo().getWeaponById(id);
+        if (weapon == null) return false;
+        int assigned = getWeaponSeatID(getWeaponInfoById(id), weapon);
+        if (assigned == seat) return true;
+        if (seat != 0 || !weapon.canUsePilot || assigned < 0 || assigned > getSeatNum()) return false;
+        Entity occupant = getEntityBySeatId(assigned);
+        return !(occupant instanceof EntityPlayer) && !(occupant instanceof MCH_EntityGunner);
+    }
+
+    public MCH_AircraftInfo.Weapon getGunnerAimGunMount(Entity operator) {
+        if (!(this instanceof MCH_EntityHeli) || !(operator instanceof EntityPlayer)
+            || !getIsGunnerMode(operator)) return null;
+        int id = getCurrentWeaponID(operator);
+        MCH_WeaponInfo weapon = getWeaponInfoById(id);
+        if (weapon == null || !weapon.isGun() || !canSelectWeaponForSeat(getSeatIdByEntity(operator), id)) return null;
+        MCH_AircraftInfo.Weapon mount = getAcInfo().getWeaponById(id);
+        return mount.minYaw <= -360.0F && mount.maxYaw >= 360.0F && mount.minPitch < mount.maxPitch ? mount : null;
+    }
+
+    /** Slots follow definition order and page with the current selection. */
+    public int getWeaponBarSlots(Entity entity, int[] slots) {
+        if (slots.length == 0) return 0;
+        int selected = getCurrentWeaponID(entity);
+        int preceding = 0;
+        for (int id = 0; id < selected; id++) {
+            if (canSelectWeapon(entity, id)) preceding++;
+        }
+        int skip = preceding / slots.length * slots.length;
+        int count = 0;
+        for (int id = 0; id < getWeaponNum() && count < slots.length; id++) {
+            if (canSelectWeapon(entity, id) && skip-- <= 0) slots[count++] = id;
+        }
+        return count;
     }
 
     public int getNextWeaponID(Entity entity, int step) {
@@ -5213,14 +6457,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             } else {
                 id = (id > 0) ? (id - 1) : (getWeaponNum() - 1);
             }
-            MCH_AircraftInfo.Weapon w = getAcInfo().getWeaponById(id);
-            if (w != null) {
-                MCH_WeaponInfo wi = getWeaponInfoById(id);
-                int wpsid = getWeaponSeatID(wi, w);
-                if (wpsid < getSeatNum() + 1 + 1 && (wpsid == sid || (sid == 0 && w.canUsePilot && !(getEntityBySeatId(wpsid) instanceof EntityPlayer)))) { //&& !(getEntityBySeatId(wpsid) instanceof mcheli.mob.MCH_EntityGunner)
-                    break;
-                }
-            }
+            if (canSelectWeapon(entity, id)) break;
         }
         if (i >= getWeaponNum()) {
             return -1;
@@ -5234,11 +6471,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean isMissileCameraMode(Entity entity) {
-        return this.getTVMissile() != null && this.isCameraView(entity);
+        MCH_EntityTvMissile missile = this.getTVMissile();
+        return entity instanceof EntityPlayer && entity.isEntityAlive() && missile != null && missile.isPlayerControlledTv()
+            && missile.shootingEntity == entity && missile.shootingAircraft == this && !this.isDestroyed()
+            && this.getSeatIdByEntity(entity) >= 0;
     }
 
     public boolean isPilotReloading() {
-        return this.getCommonStatus(2) || this.supplyAmmoWait > 0;
+        return this.getCommonStatus(CMN_ID_RELOADING);
     }
 
     public int getUsedWeaponStat() {
@@ -5294,6 +6534,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public void updateWeapons() {
         if (this.getAcInfo() != null) {
+            if (!this.worldObj.isRemote) {
+                this.syncERAStateWatcher(false);
+            } else {
+                this.updateERAStateFromWatcher();
+            }
             if (this.getAcInfo().getWeaponNum() > 0) {
                 int prevUseWeaponStat = this.useWeaponStat;
                 if (!this.worldObj.isRemote) {
@@ -5307,21 +6552,14 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 float yaw = MathHelper.wrapAngleTo180_float(this.getRotYaw());
                 float pitch = MathHelper.wrapAngleTo180_float(this.getRotPitch());
                 int id = 0;
+                boolean canChamber = !this.isDead && !this.isDestroyed() && this.isStationaryForReload();
+                boolean groundTurrets = hasGroundTurret();
 
                 for (int wid = 0; wid < this.weapons.length; ++wid) {
                     MCH_WeaponSet w = this.weapons[wid];
                     boolean isLongDelay = false;
                     if (w.getFirstWeapon() != null) {
                         isLongDelay = w.isLongDelayWeapon();
-                    }
-
-                    boolean isSelected = false;
-
-                    for (int swid : this.currentWeaponID) {
-                        if (swid == wid) {
-                            isSelected = true;
-                            break;
-                        }
                     }
 
                     boolean isWpnUsed = false;
@@ -5357,15 +6595,36 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                         ++id;
                     }
 
-                    w.update(this, isSelected, isWpnUsed);
+                    boolean wasReloading = w.countReloadWait > 0;
+                    w.update(this, canChamber, isWpnUsed);
+                    if (!this.worldObj.isRemote) {
+                        // Also recover empty chambers with reserve from older saves or supply vehicles.
+                        if (canChamber && !wasReloading) w.reload();
+                        if (wasReloading != (w.countReloadWait > 0)) this.syncWeaponReloadState(wid, w);
+                    }
+                    if (!this.worldObj.isRemote && w.hasPendingServerUse() && w.canUse()) {
+                        MCH_WeaponParam pendingUse = w.consumePendingServerUse(this);
+                        boolean valid = pendingUse != null && !this.isDead && !this.isDestroyed()
+                            && !pendingUse.user.isDead && pendingUse.user.worldObj == this.worldObj
+                            && this.getCurrentWeapon(pendingUse.user) == w && this.canSelectWeapon(pendingUse.user, wid);
+                        boolean fired = valid && this.useCurrentWeapon(pendingUse);
+                        if (!fired || w.countReloadWait > 0) {
+                            w.clearPendingServerUse();
+                        }
+                        if (pendingUse != null && pendingUse.user instanceof EntityPlayerMP) {
+                            PacketUseWeapon.sendWeaponState(this, (EntityPlayerMP)pendingUse.user, wid, w);
+                        }
+                    }
                     MCH_AircraftInfo.Weapon wi = this.getAcInfo().getWeaponById(wid);
                     if (wi != null && !this.isDestroyed()) {
                         Entity entity = this.getEntityBySeatId(this.getWeaponSeatID(this.getWeaponInfoById(wid), wi));
-                        if (wi.canUsePilot && !(entity instanceof EntityPlayer)) { // && !(entity instanceof MCH_EntityGunner)) {
+                        if (wi.canUsePilot && !(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
                             entity = this.getEntityBySeatId(0);
                         }
 
-                        if (!(entity instanceof EntityPlayer)) { // && !(entity instanceof MCH_EntityGunner)) {
+                        if (groundTurrets && wi.turret && entity instanceof EntityPlayer) {
+                            w.updateGroundTurretAim(this, wi, (EntityPlayer) entity);
+                        } else if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
                             w.rotationTurretYaw = this.getLastRiderYaw() - this.getRotYaw();
                             if (this.getTowedChainEntity() != null || this.ridingEntity != null) {
                                 w.rotationYaw = 0.0F;
@@ -5414,23 +6673,40 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void updateWeaponsRotation() {
+        this.updateWeaponsRotation(this.getRotYaw());
+    }
+
+    @SideOnly(Side.CLIENT)
+    public void updateWeaponsRotationForRender(float partialTicks) {
+        if (this instanceof MCH_EntityTank) {
+            // Match the frame's hull yaw without changing the entity's tick pose.
+            this.updateWeaponsRotation(this.calcRotYaw(partialTicks));
+        } else {
+            this.updateWeaponsRotation();
+        }
+    }
+
+    private void updateWeaponsRotation(float hullYaw) {
         if (this.getAcInfo() != null) {
             if (this.getAcInfo().getWeaponNum() > 0) {
                 if (!this.isDestroyed()) {
-                    float yaw = MathHelper.wrapAngleTo180_float(this.getRotYaw());
+                    float yaw = MathHelper.wrapAngleTo180_float(hullYaw);
                     float pitch = MathHelper.wrapAngleTo180_float(this.getRotPitch());
+                    boolean groundTurrets = hasGroundTurret();
 
                     for (int wid = 0; wid < this.weapons.length; ++wid) {
                         MCH_WeaponSet w = this.weapons[wid];
                         MCH_AircraftInfo.Weapon wi = this.getAcInfo().getWeaponById(wid);
                         if (wi != null) {
                             Entity entity = this.getEntityBySeatId(this.getWeaponSeatID(this.getWeaponInfoById(wid), wi));
-                            if (wi.canUsePilot && !(entity instanceof EntityPlayer)) { // && !(entity instanceof MCH_EntityGunner)) {
+                            if (wi.canUsePilot && !(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
                                 entity = this.getEntityBySeatId(0);
                             }
 
-                            if (!(entity instanceof EntityPlayer)) { // && !(entity instanceof MCH_EntityGunner)) {
-                                w.rotationTurretYaw = this.getLastRiderYaw() - this.getRotYaw();
+                            // Player-operated ground turrets advance once in the simulation tick.
+                            if (groundTurrets && wi.turret && entity instanceof EntityPlayer) continue;
+                            if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
+                                w.rotationTurretYaw = this.getLastRiderYaw() - hullYaw;
                             } else {
                                 if ((int) wi.minYaw != 0 || (int) wi.maxYaw != 0) {
                                     float ty = wi.turret ? MathHelper.wrapAngleTo180_float(this.getLastRiderYaw()) - yaw : 0.0F;
@@ -5473,7 +6749,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
 
-    private void spawnParticleMuzzleFlash(World w, MCH_WeaponInfo wi, double px, double py, double pz, Vec3 wrv) {
+    public void spawnParticleMuzzleFlash(World w, MCH_WeaponInfo wi, double px, double py, double pz, Vec3 wrv) {
         Iterator i$;
         MCH_WeaponInfo.MuzzleFlash mf;
         if (wi.listMuzzleFlashSmoke != null) {
@@ -5555,6 +6831,42 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             }
         }
 
+        for (int i = 0; i < this.turretWeaponBays.length; ++i) {
+            MCH_EntityAircraft.WeaponBay wb = this.turretWeaponBays[i];
+            MCH_AircraftInfo.WeaponBay info = (MCH_AircraftInfo.WeaponBay) this.getAcInfo().partTurretWeaponBay.get(i);
+            boolean isSelected = false;
+            Integer[] arr$ = info.weaponIds;
+            int len$ = arr$.length;
+
+            for (int i$ = 0; i$ < len$; ++i$) {
+                int wid = arr$[i$].intValue();
+
+                for (int sid = 0; sid < this.currentWeaponID.length; ++sid) {
+                    if (wid == this.currentWeaponID[sid] && this.getEntityBySeatId(sid) != null) {
+                        isSelected = true;
+                    }
+                }
+            }
+
+            wb.prevRot = wb.rot;
+            if (isSelected) {
+                if (wb.rot < 90.0F) {
+                    wb.rot += 3.0F;
+                }
+
+                if (wb.rot >= 90.0F) {
+                    wb.rot = 90.0F;
+                }
+            } else {
+                if (wb.rot > 0.0F) {
+                    wb.rot -= 3.0F;
+                }
+
+                if (wb.rot <= 0.0F) {
+                    wb.rot = 0.0F;
+                }
+            }
+        }
     }
 
     public int getHitStatus() {
@@ -5586,15 +6898,97 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.acInfo;
     }
 
+    private String buildERAStateString() {
+        StringBuilder sb = new StringBuilder();
+        for (MCH_BoundingBox bb : this.extraBoundingBox) {
+            if (bb.isERA) {
+                sb.append(bb.eraActive ? '1' : '0');
+            }
+        }
+        return sb.toString();
+    }
+
+    private void applyERAStateString(String state) {
+        if (state == null) {
+            return;
+        }
+        int eraIndex = 0;
+        for (MCH_BoundingBox bb : this.extraBoundingBox) {
+            if (!bb.isERA) {
+                continue;
+            }
+            if (eraIndex < state.length()) {
+                bb.eraActive = state.charAt(eraIndex) != '0';
+            }
+            eraIndex++;
+        }
+    }
+
+    private void syncERAStateWatcher(boolean force) {
+        if (this.worldObj.isRemote) {
+            return;
+        }
+        String state = this.buildERAStateString();
+        if (force || !state.equals(this.eraStateForSync)) {
+            this.eraStateForSync = state;
+            this.getDataWatcher().updateObject(DATAWT_ID_ERA_STATE, state);
+        }
+    }
+
+    private void updateERAStateFromWatcher() {
+        String watcherState = this.getDataWatcher().getWatchableObjectString(DATAWT_ID_ERA_STATE);
+        if (watcherState == null) {
+            watcherState = "";
+        }
+        if (!watcherState.equals(this.eraStateForSync)) {
+            this.eraStateForSync = watcherState;
+            this.applyERAStateString(watcherState);
+        }
+    }
+
+    private void recoverERABoundingBoxesByMaintenance() {
+        List<MCH_BoundingBox> destroyedERA = new ArrayList<MCH_BoundingBox>();
+        for (MCH_BoundingBox bb : this.extraBoundingBox) {
+            if (bb.isERA && !bb.eraActive) {
+                destroyedERA.add(bb);
+            }
+        }
+        if (destroyedERA.isEmpty()) {
+            return;
+        }
+        int recoverCount = (destroyedERA.size() + 3) / 4;
+        if (recoverCount < 1) {
+            recoverCount = 1;
+        }
+        Collections.shuffle(destroyedERA, this.rand);
+        int maxRecover = Math.min(recoverCount, destroyedERA.size());
+        for (int i = 0; i < maxRecover; i++) {
+            destroyedERA.get(i).eraActive = true;
+        }
+        this.syncERAStateWatcher(false);
+    }
+
     public void setAcInfo(MCH_AircraftInfo info) {
         this.acInfo = info;
         if (info != null) {
+            if (this.remainingFlarePairs < 0) {
+                this.remainingFlarePairs = this.getFlareCapacity();
+            }
+            if (this.remainingChaffPairs < 0) {
+                this.remainingChaffPairs = this.getChaffCapacity();
+            }
+            if (this.aps.remainingShots < 0) {
+                this.aps.remainingShots = this.getAPSShotCapacity();
+            }
             this.partHatch = this.createHatch();
             this.partCanopy = this.createCanopy();
             this.partLandingGear = this.createLandingGear();
             this.weaponBays = this.createWeaponBays();
+            this.turretWeaponBays = this.createTurretWeaponBays();
             this.rotPartRotation = new float[info.partRotPart.size()];
             this.prevRotPartRotation = new float[info.partRotPart.size()];
+            this.turretRotPartRotation = new float[info.partTurretRotPart.size()];
+            this.prevTurretRotPartRotation = new float[info.partTurretRotPart.size()];
             this.extraBoundingBox = this.createExtraBoundingBox();
             this.partEntities = this.createParts();
             super.stepHeight = info.stepHeight;
@@ -5662,12 +7056,15 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 this.setCurrentThrottle(this.beforeHoverThrottle);
                 this.isGunnerMode = false;
                 this.camera.setCameraZoom(1.0F);
-                this.getCurrentWeapon(pilot).onSwitchWeapon(super.worldObj.isRemote, this.isInfinityAmmo(pilot));
+                this.getCurrentWeapon(pilot).onSwitchWeapon();
             } else if (!this.isGunnerMode && mode) {
                 this.beforeHoverThrottle = this.getCurrentThrottle();
                 this.isGunnerMode = true;
                 this.camera.setCameraZoom(1.0F);
-                this.getCurrentWeapon(pilot).onSwitchWeapon(super.worldObj.isRemote, this.isInfinityAmmo(pilot));
+                MCH_WeaponSet current = this.getCurrentWeapon(pilot);
+                int next = isWeaponAvailableInMode(pilot, current.getInfo()) ? -1 : getNextWeaponID(pilot, 1);
+                if (next >= 0) this.switchWeapon(pilot, next);
+                else current.onSwitchWeapon();
             }
         }
 
@@ -5695,6 +7092,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     @SideOnly(Side.CLIENT)
+    public MCH_WeaponBase getManualAirburstWeapon(EntityPlayer player) {
+        int seat = getSeatIdByEntity(player);
+        if (isDestroyed() || seat < 0 || seat > 1 || isMissileCameraMode(player)) return null;
+        MCH_WeaponSet set = getCurrentWeapon(player);
+        MCH_WeaponBase weapon = set == null ? null : set.getCurrentWeapon();
+        MCH_WeaponInfo info = weapon == null ? null : weapon.getInfo();
+        return info != null && info.canAirburst && isWeaponAvailableInMode(player, info) ? weapon : null;
+    }
+
+    @SideOnly(Side.CLIENT)
     public void resetAirburstDistance(EntityPlayer player, MCH_WeaponBase wb) {
         //MCH_AircraftInfo.CameraPosition cameraPosition = getCameraPosInfo();
         int dist;
@@ -5703,7 +7110,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         double posZ = RenderManager.renderPosZ;
         float yaw = player.rotationYaw;
         float pitch = player.rotationPitch;
-        double maxDist = 300.0;
+        double maxDist = 3000.0;
         double targetX = -MathHelper.sin(yaw / 180.0F * (float) Math.PI) * MathHelper.cos(pitch / 180.0F * (float) Math.PI);
         double targetZ = MathHelper.cos(yaw / 180.0F * (float) Math.PI) * MathHelper.cos(pitch / 180.0F * (float) Math.PI);
         double targetY = -MathHelper.sin(pitch / 180.0F * (float) Math.PI);
@@ -5713,37 +7120,11 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         targetY = targetY * maxDist / distNorm;
         targetZ = targetZ * maxDist / distNorm;
 
-        // 按照100格为步长逐段进行射线检测
-        double segmentLength = 100.0;
-        int numSegments = (int) (maxDist / segmentLength);
         Vec3 src = W_WorldFunc.getWorldVec3(this.worldObj, posX, posY, posZ);
-        MovingObjectPosition hitResult = null;
-        for (int i = 1; i <= numSegments; i++) {
-            Vec3 dst = W_WorldFunc.getWorldVec3(this.worldObj,
-                posX + targetX * i / numSegments,
-                posY + targetY * i / numSegments,
-                posZ + targetZ * i / numSegments);
-            List<MovingObjectPosition> hits = MCH_RayTracer.rayTraceAllBlocks(this.worldObj, src, dst, false, true, true);
-            if (hits != null && !hits.isEmpty()) {
-                hitResult = hits.get(0);
-                break;
-            }
-            // 未命中则将终点作为下一次的起点
-            src = dst;
-        }
-        // 如果没有命中方块，则默认将远端目标作为命中点
-        if (hitResult == null) {
-            hitResult = new MovingObjectPosition(null,
-                src.addVector(targetX, targetY, targetZ));
-        }
-
-        // 计算摄像机到命中点的距离并取整
-        Vec3 hitVec = hitResult.hitVec;
-        dist = (int) Math.sqrt(
-            (hitVec.xCoord - posX) * (hitVec.xCoord - posX) +
-                (hitVec.yCoord - posY) * (hitVec.yCoord - posY) +
-                (hitVec.zCoord - posZ) * (hitVec.zCoord - posZ)
-        );
+        Vec3 dst = src.addVector(targetX, targetY, targetZ);
+        MovingObjectPosition hitResult = MCH_RayTracer.rayTraceAirburst(this.worldObj, this, src, dst);
+        dist = hitResult != null ? (int) src.distanceTo(hitResult.hitVec) : 0;
+        if (dist <= 5 || dist >= 3000) dist = 0;
 
         wb.setAirburstDist(dist);
         MCH_MOD.getPacketHandler().sendToServer(new PacketAirburstDistReset(getEntityId(), dist));
@@ -5779,6 +7160,17 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.isGunnerMode || this.isHoveringMode();
     }
 
+    /** Fixed-wing sensor mode selected by the pilot's gunner toggle. */
+    public boolean isAirToGroundGunnerMode(Entity entity) {
+        return this instanceof mcheli.plane.MCP_EntityPlane && entity instanceof EntityPlayer
+            && isPilot(entity) && getIsGunnerMode(entity);
+    }
+
+    public boolean isWeaponAvailableInMode(Entity entity, MCH_WeaponInfo weapon) {
+        return !isAirToGroundGunnerMode(entity) || (weapon != null && !weapon.isGun() && !"aamissile".equalsIgnoreCase(weapon.type)
+            && (weapon.isGPSMissile || weapon.laserGuidance || weapon.isInfraredGroundSeeker()));
+    }
+
     public boolean getIsGunnerMode(Entity entity) {
         if (this.getAcInfo() == null) {
             return false;
@@ -5789,10 +7181,23 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             } else if (id == 0 && this.getAcInfo().isEnableGunnerMode) {
                 return this.isGunnerMode;
             } else {
-                MCH_SeatInfo[] st = this.getSeatsInfo();
-                return id < st.length && st[id].gunner ? (super.worldObj.isRemote && st[id].switchgunner ? this.isGunnerModeOtherSeat : true) : false;
+                MCH_SeatInfo seat = getSeatInfo(id);
+                return seat != null && seat.gunner && (!worldObj.isRemote || !seat.switchgunner || isGunnerModeOtherSeat);
             }
         }
+    }
+
+    public boolean canCreateGpsWaypoint(EntityPlayer player) {
+        MCH_AircraftInfo info = getAcInfo();
+        if (info == null || getSeatIdByEntity(player) < 0 || isDestroyed()) return false;
+        if (this instanceof MCH_EntityTank || this instanceof MCH_EntityVehicle) {
+            String name = info.name;
+            if ("m109".equalsIgnoreCase(name) || "tos1m".equalsIgnoreCase(name)
+                || "2c35".equalsIgnoreCase(name) || "m142".equalsIgnoreCase(name)
+                || "zbd04a".equalsIgnoreCase(name)) return true;
+            if (VehicleHudProfile.isMbtOrIfv(this)) return false;
+        }
+        return getIsGunnerMode(player);
     }
 
     public boolean isPilot(Entity player) {
@@ -5808,10 +7213,22 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public void switchFreeLookMode(boolean b) {
+        if (MCH_ServerSettings.enableDebugFreeLook) {
+            Entity rider = this.getRiddenByEntity();
+            String riderName = rider instanceof EntityPlayer ? ((EntityPlayer)rider).getCommandSenderName() : String.valueOf(rider);
+            mcheli.MCH_FreeLookDebug.trace(super.worldObj, rider, "[Switch][Server] acId=%d rider=%s %s->%s",
+                this.getEntityId(), riderName, this.getCommonStatus(1), b);
+        }
         this.setCommonStatus(1, b);
     }
 
     public void switchFreeLookModeClient(boolean b) {
+        if (MCH_ServerSettings.enableDebugFreeLook) {
+            Entity rider = this.getRiddenByEntity();
+            String riderName = rider instanceof EntityPlayer ? ((EntityPlayer)rider).getCommandSenderName() : String.valueOf(rider);
+            mcheli.MCH_FreeLookDebug.trace(super.worldObj, rider, "[Switch][ClientInit] acId=%d rider=%s %s->%s",
+                this.getEntityId(), riderName, this.getCommonStatus(1), b);
+        }
         this.setCommonStatus(1, b, true);
     }
 
@@ -5911,6 +7328,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     protected MCH_EntityAircraft.WeaponBay[] createWeaponBays() {
         MCH_EntityAircraft.WeaponBay[] wbs = new MCH_EntityAircraft.WeaponBay[this.getAcInfo().partWeaponBay.size()];
+
+        for (int i = 0; i < wbs.length; ++i) {
+            wbs[i] = new MCH_EntityAircraft.WeaponBay();
+        }
+
+        return wbs;
+    }
+
+    protected MCH_EntityAircraft.WeaponBay[] createTurretWeaponBays() {
+        MCH_EntityAircraft.WeaponBay[] wbs = new MCH_EntityAircraft.WeaponBay[this.getAcInfo().partTurretWeaponBay.size()];
 
         for (int i = 0; i < wbs.length; ++i) {
             wbs[i] = new MCH_EntityAircraft.WeaponBay();
@@ -6118,12 +7545,54 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public boolean getGunnerStatus() {
-        return getCommonStatus(12);
+        return getCommonStatus(CMN_ID_GUNNER_STATUS);
+    }
+
+    public boolean hasMovedThisWorldTick() {
+        return this.lastPhysicsWorldTick == this.worldObj.getTotalWorldTime();
     }
 
     public void setGunnerStatus(boolean b) {
         if (!this.worldObj.isRemote)
-            setCommonStatus(12, b);
+            setCommonStatus(CMN_ID_GUNNER_STATUS, b);
+    }
+
+    public boolean isRadarEnabledRuntime() {
+        return this.getCommonStatus(CMN_ID_RADAR_ENABLED);
+    }
+
+    public boolean isArmEmitterRadiating() {
+        if (this.isDead || this.isDestroyed() || this.getAcInfo() == null) {
+            return false;
+        }
+        // Receiving RWR warnings is unrelated to transmitting radar. Keep existing HOJ support.
+        if (!(this.getAcInfo().enableRadar && this.isRadarEnabledRuntime()) && !this.isECMJammerUsing()) {
+            return false;
+        }
+        // Ground radars, including autonomous CIWS, emit independently of crew.
+        // EnableRadar is the loaded capability; the legacy hasAARadar field is not loaded.
+        if (this instanceof MCH_EntityTank || this instanceof MCH_EntityVehicle) return true;
+        for (int seatId = 0; seatId <= this.getSeatNum(); ++seatId) {
+            Entity crew = this.getEntityBySeatId(seatId);
+            if (crew instanceof EntityPlayer || crew instanceof MCH_EntityGunner) return true;
+        }
+        return false;
+    }
+
+    public void setRadarEnabledRuntime(boolean enabled) {
+        this.setRadarEnabledRuntime(enabled, false);
+    }
+
+    public void setRadarEnabledRuntime(boolean enabled, boolean writeClient) {
+        this.setCommonStatus(CMN_ID_RADAR_ENABLED, enabled, writeClient);
+    }
+
+    public boolean isMortarRadarEnabledRuntime() {
+        return this.getCommonStatus(CMN_ID_MORTAR_RADAR_ENABLED);
+    }
+
+    public void setMortarRadarEnabledRuntime(boolean enabled) {
+        this.setCommonStatus(CMN_ID_MORTAR_RADAR_ENABLED, enabled, true);
     }
 
     public MCH_EntityChain getTowChainEntity() {
@@ -6142,8 +7611,18 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         this.towedChainEntity = towedChainEntity;
     }
 
+    static String advancedAirRadarName(MCH_AircraftInfo target) {
+        // Older plane packs only supply a modern AA label.
+        if (target instanceof mcheli.plane.MCP_PlaneInfo && target.nameOnAdvancedAARadar.isEmpty()) {
+            return target.nameOnModernAARadar;
+        }
+        return target.nameOnAdvancedAARadar;
+    }
+
     public String getNameOnOtherRadar(MCH_EntityAircraft other) {
         switch (other.getAcInfo().radarType) {
+            case ADVANCED_AA:
+                return advancedAirRadarName(getAcInfo());
             case MODERN_AA:
                 return getAcInfo().nameOnModernAARadar;
             case EARLY_AA:
@@ -6157,34 +7636,120 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     }
 
     public String getNameOnMyRadar(MCH_EntityAircraft other) {
-        switch (getAcInfo().radarType) {
-            case MODERN_AA:
-                return other.getAcInfo().nameOnModernAARadar;
-            case EARLY_AA:
-                return other.getAcInfo().nameOnEarlyAARadar;
-            case MODERN_AS:
-                return other.getAcInfo().nameOnModernASRadar;
-            case EARLY_AS:
-                return other.getAcInfo().nameOnEarlyASRadar;
+        if (other == null || other == this || other.getAcInfo() == null || this.getAcInfo() == null) {
+            return "";
         }
-        return "?";
+
+        String name = "";
+        switch (this.getAcInfo().radarType) {
+            case ADVANCED_AA: name = advancedAirRadarName(other.getAcInfo()); break;
+            case MODERN_AA: name = other.getAcInfo().nameOnModernAARadar; break;
+            case EARLY_AA:  name = other.getAcInfo().nameOnEarlyAARadar;  break;
+            case MODERN_AS: name = other.getAcInfo().nameOnModernASRadar; break;
+            case EARLY_AS:  name = other.getAcInfo().nameOnEarlyASRadar;  break;
+            default:        name = ""; break;
+        }
+
+        if (name == null || name.isEmpty()) return "";
+
+        float baseRange = 0.0F;
+        switch (this.getAcInfo().radarType) {
+            case MODERN_AA:
+            case EARLY_AA:
+                baseRange = this.getAcInfo().airRadarRange;
+                break;
+            case MODERN_AS:
+            case EARLY_AS:
+                baseRange = this.getAcInfo().groundRadarRange;
+                break;
+            default:
+                baseRange = 0.0F;
+                break;
+        }
+
+        if (baseRange <= 0.0F) return name;
+
+        float stealth = other.getAcInfo().stealthFactor;
+        if (stealth <= 0.0F) stealth = 1.0F;
+
+        float effRange = baseRange * stealth;
+        double distSq = this.getDistanceSqToEntity(other);
+
+        return (distSq > (double)effRange * (double)effRange) ? "" : name;
     }
 
     public String getNameOnMyRadar(MCH_EntityInfo other) {
-        MCH_AircraftInfo info = MCH_AircraftInfo.allAircraftInfo.getOrDefault(other.entityName, null);
-        if (info != null) {
-            switch (getAcInfo().radarType) {
-                case MODERN_AA:
-                    return info.nameOnModernAARadar;
-                case EARLY_AA:
-                    return info.nameOnEarlyAARadar;
-                case MODERN_AS:
-                    return info.nameOnModernASRadar;
-                case EARLY_AS:
-                    return info.nameOnEarlyASRadar;
-            }
+        if (other == null || this.getAcInfo() == null || other.entityId == this.getEntityId()) {
+            return "";
         }
-        return "?";
+
+        MCH_AircraftInfo targetInfo = MCH_AircraftInfo.allAircraftInfo.getOrDefault(other.entityName, null);
+        if (targetInfo == null) {
+            return "";
+        }
+
+        String name = "";
+        switch (this.getAcInfo().radarType) {
+            case ADVANCED_AA:
+                name = advancedAirRadarName(targetInfo);
+                break;
+            case MODERN_AA:
+                name = targetInfo.nameOnModernAARadar;
+                break;
+            case EARLY_AA:
+                name = targetInfo.nameOnEarlyAARadar;
+                break;
+            case MODERN_AS:
+                name = targetInfo.nameOnModernASRadar;
+                break;
+            case EARLY_AS:
+                name = targetInfo.nameOnEarlyASRadar;
+                break;
+            default:
+                name = "";
+                break;
+        }
+
+        // If the target does not define a name for my radar type, it should not appear
+        if (name == null || name.isEmpty()) {
+            return "";
+        }
+
+        float baseRange = 0.0F;
+        switch (this.getAcInfo().radarType) {
+            case ADVANCED_AA:
+            case MODERN_AA:
+            case EARLY_AA:
+                baseRange = this.getAcInfo().airRadarRange;
+                break;
+            case MODERN_AS:
+            case EARLY_AS:
+                baseRange = this.getAcInfo().groundRadarRange;
+                break;
+            default:
+                baseRange = 0.0F;
+                break;
+        }
+
+        // If baseRange is not set (0), keep legacy behavior: do NOT range-limit here
+        if (baseRange <= 0.0F) {
+            return name;
+        }
+
+        float stealth = targetInfo.stealthFactor;
+        if (stealth <= 0.0F) stealth = 1.0F;
+
+        float effRange = baseRange * stealth;
+        double dx = other.posX - this.posX;
+        double dy = other.posY - this.posY;
+        double dz = other.posZ - this.posZ;
+        double distSq = dx * dx + dy * dy + dz * dz;
+
+        if (distSq > (double)effRange * (double)effRange) {
+            return "";
+        }
+
+        return name;
     }
 
 

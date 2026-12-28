@@ -1,37 +1,47 @@
-.gradle
-.settings
-/.idea/
-/.vscode/
-/run/
-/build/
-/eclipse/
-.classpath
-.project
-/bin/
-/config/
-/crash-reports/
-/logs/
-options.txt
-/saves/
-usernamecache.json
-banned-ips.json
-banned-players.json
-eula.txt
-ops.json
-server.properties
-servers.dat
-usercache.json
-whitelist.json
+# Eclipse
+/eclipse
+/bin
+/*.launch
+/.settings
+/.metadata
+/.classpath
+/.project
+
+# IntelliJ
+/out
+/*.ipr
+/*.iws
+/*.iml
+/.idea
+
+# Gradle
+/build
+/.gradle
+!gradle/wrapper/gradle-wrapper.jar
+
+# VS Code
+/.vscode
+
+# Runtime
+/run
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+
+# Packaging / generated archives
+*.zip
+!gradle/wrapper/gradle-wrapper.jar
+# Keep development dependencies available to everyone building from source.
+!/dev-deps/*.jar
+
+# OS files
+.DS_Store
+**/.DS_Store
+Thumbs.db
+__MACOSX/
+._*
+
+# Local extracted / staging junk
 /out/
-*.iml
-*.ipr
-*.iws
-*.bat
-*.DS_Store
-!gradlew.bat
-.factorypath
-addon.local.gradle
-addon.local.gradle.kts
-addon.late.local.gradle
-addon.late.local.gradle.kts
-layout.json

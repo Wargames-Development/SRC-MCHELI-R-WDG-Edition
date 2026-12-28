@@ -3,12 +3,15 @@ package mcheli.aircraft;
 import com.google.common.io.ByteArrayDataInput;
 import mcheli.MCH_Lib;
 import mcheli.MCH_MOD;
+import mcheli.ship.MCH_EntityShip;
+import mcheli.tank.MCH_EntityTank;
 import mcheli.weapon.MCH_EntityTvMissile;
 import mcheli.weapon.MCH_WeaponInfoManager;
 import mcheli.wrapper.W_Entity;
 import mcheli.wrapper.W_Lib;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
 
@@ -25,6 +28,13 @@ public class MCH_AircraftPacketHandler {
                 Entity e = player.worldObj.getEntityByID(req.entityID_Ac);
                 if (e instanceof MCH_EntityAircraft) {
                     MCH_EntityAircraft ac = (MCH_EntityAircraft) e;
+                    // The server simulates the hull even for the local pilot.
+                    if (ac instanceof MCH_EntityTank || ac instanceof MCH_EntityShip) {
+                        return;
+                    }
+                    if (!ac.acceptsBorderRotation(player, req.yaw)) {
+                        return;
+                    }
                     ac.setRotRoll(req.roll);
                     if (req.rollRev) {
                         MCH_Lib.DbgLog(ac.worldObj, "onPacketIndRotation Error:req.rollRev y=%.2f, p=%.2f, r=%.2f", req.yaw, req.pitch, req.roll);
@@ -108,7 +118,12 @@ public class MCH_AircraftPacketHandler {
         if (!player.worldObj.isRemote) {
             MCH_PacketStatusRequest req = new MCH_PacketStatusRequest();
             req.readData(data);
-            if (req.entityID_AC > 0) {
+            if (req.entityID_AC < -1) {
+                int entityId = -req.entityID_AC;
+                if (entityId > 0 && player instanceof EntityPlayerMP) {
+                    MCH_MOD.entityInfoManager.queueTrackerResync((EntityPlayerMP) player, entityId);
+                }
+            } else if (req.entityID_AC > 0) {
                 Entity e = player.worldObj.getEntityByID(req.entityID_AC);
                 if (e instanceof MCH_EntityAircraft) {
                     MCH_PacketStatusResponse.sendStatus((MCH_EntityAircraft) e, player);
@@ -144,8 +159,10 @@ public class MCH_AircraftPacketHandler {
                 Entity e = player.worldObj.getEntityByID(ind.entityID_Ac);
                 if (e instanceof MCH_EntityAircraft) {
                     MCH_EntityAircraft ac = (MCH_EntityAircraft) e;
-                    MCH_Lib.DbgLog(e.worldObj, "onPacketIndReload :%s", ac.getAcInfo().displayName);
-                    ac.supplyAmmo(ind.weaponID);
+                    if (ac.getRiddenByEntity() == player
+                        && ind.weaponID >= 0 && ind.weaponID < ac.getWeaponNum()) {
+                        ac.requestWeaponReload(player, ind.weaponID);
+                    }
                 }
 
             }
@@ -257,8 +274,16 @@ public class MCH_AircraftPacketHandler {
                 return;
             }
 
-            ((MCH_EntityTvMissile) e).shootingEntity = player;
-            ac.setTVMissile((MCH_EntityTvMissile) e);
+            MCH_EntityTvMissile tvMissile = (MCH_EntityTvMissile) e;
+            Entity shooter = player.worldObj.getEntityByID(packet.entityID_Shooter);
+            if (shooter == null) {
+                return;
+            }
+
+            tvMissile.shootingEntity = shooter;
+            tvMissile.shootingAircraft = ac;
+            tvMissile.setTVMissile(true);
+            ac.setTVMissile(tvMissile);
         }
 
     }
@@ -276,10 +301,13 @@ public class MCH_AircraftPacketHandler {
                             Entity entity = player.worldObj.getEntityByID(seatList.seatEntityID[i]);
                             if (entity instanceof MCH_EntitySeat) {
                                 MCH_EntitySeat seat = (MCH_EntitySeat) entity;
+                                MCH_EntityAircraft parent = seat.getParent();
+                                if (ac.isDead || seat.isDead || (parent != null && !parent.isDead && parent != ac)) continue;
                                 seat.seatID = i;
-                                seat.setParent(ac);
                                 seat.parentUniqueID = ac.getCommonUniqueId();
                                 ac.setSeat(i, seat);
+                                // setParent may immediately initialise an already-mounted rider.
+                                seat.setParent(ac);
                             }
                         }
                     }
@@ -290,6 +318,7 @@ public class MCH_AircraftPacketHandler {
     }
 
     public static void onPacket_PlayerControl(EntityPlayer player, ByteArrayDataInput data) {
+        if (player == null || player.worldObj == null || data == null) return;
         if (!player.worldObj.isRemote) {
             MCH_EntityAircraft ac;
             if (player.ridingEntity instanceof MCH_EntitySeat) {
@@ -302,22 +331,14 @@ public class MCH_AircraftPacketHandler {
             if (ac != null) {
                 MCH_PacketSeatPlayerControl pc1 = new MCH_PacketSeatPlayerControl();
                 pc1.readData(data);
-                if (pc1.isUnmount) {
+                if (pc1.requestedSeat >= 0) {
+                    ac.switchToSeat(player, pc1.requestedSeat);
+                } else if (pc1.isUnmount) {
                     ac.unmountEntityFromSeat(player);
-                } else if (pc1.switchSeat > 0) {
-                    if (pc1.switchSeat == 3) {
-                        player.mountEntity(null);
-                        ac.keepOnRideRotation = true;
-                        ac.interactFirst(player, true);
-                    }
-
-                    if (pc1.switchSeat == 1) {
-                        ac.switchNextSeat(player);
-                    }
-
-                    if (pc1.switchSeat == 2) {
-                        ac.switchPrevSeat(player);
-                    }
+                } else if (pc1.switchSeat == 3) {
+                    ac.switchToFirstSeat(player);
+                } else if (pc1.switchSeat == 1 || pc1.switchSeat == 2) {
+                    ac.cyclePlayerSeat(player, pc1.switchSeat == 1 ? 1 : -1);
                 } else if (pc1.parachuting) {
                     ac.unmount(player);
                 }

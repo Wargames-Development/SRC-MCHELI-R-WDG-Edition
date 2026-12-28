@@ -4,17 +4,22 @@ import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.*;
+import mcheli.wgc.Integrations;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntityHitBox;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.aircraft.MCH_PacketNotifyHitBullet;
 import mcheli.chain.MCH_EntityChain;
 import mcheli.flare.MCH_EntityChaff;
+import mcheli.flare.MCH_ECMJammer;
 import mcheli.flare.MCH_EntityFlare;
 import mcheli.network.packets.PacketLockTarget;
 import mcheli.network.packets.PacketPlaySound;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
+import mcheli.mob.MCH_EntityGunner;
+import mcheli.tank.MCH_EntityTank;
+import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.vector.Vector3f;
 import mcheli.wrapper.W_Entity;
 import mcheli.wrapper.W_EntityPlayer;
@@ -28,6 +33,7 @@ import net.minecraft.client.particle.EntityDiggingFX;
 import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.passive.EntityVillager;
 import net.minecraft.entity.player.EntityPlayer;
@@ -37,13 +43,17 @@ import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.*;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
+import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.ForgeChunkManager;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-
+import java.util.Set;
+import mcheli.tank.MCH_EntityTank;
+import mcheli.vehicle.MCH_EntityVehicle;
 public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChunkLoader {
 
     public static final int DATAWT_RESERVE1 = 26;
@@ -52,6 +62,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     public static final int DATAWT_NAME = 29;
     public static final int DATAWT_BULLET_MODEL = 30;
     public static final int DATAWT_BOMBLET_FLAG = 31;
+    public static final int DATAWT_DATALINK_FLAGS = DATAWT_MARKER_STAT;
     public Entity shootingEntity;
     public Entity shootingAircraft;
     public int explosionPower;
@@ -70,22 +81,61 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     public double prevMotionX;
     public double prevMotionY;
     public double prevMotionZ;
-    public boolean antiFlareUse;
-    public int antiFlareTick;
     public int numLockedChaff = 0;
+    public boolean armHojCepActive = false;
+    public boolean heatSeekerDatalinkMode = false;
     public int airburstDist = 0;
     public Vec3 initPos;
     boolean doingTopAttack = false;
     boolean speedAddedFromAircraft = false;
     private int countOnUpdate;
+    private long lastMovementWorldTick = Long.MIN_VALUE;
     private int power;
     private MCH_WeaponInfo weaponInfo;
     private MCH_BulletModel model;
     private ForgeChunkManager.Ticket chunkLoaderTicket;
-    private List<ChunkCoordIntPair> loadedChunks = new ArrayList<>();
+    private final List<ChunkCoordIntPair> loadedChunks = new ArrayList<>();
+    private int forcedPathChunkX = Integer.MIN_VALUE;
+    private int forcedPathChunkZ;
+    private int forcedPathStepX;
+    private int forcedPathStepZ;
     private double airburstTravelled = 0.0D;
     private boolean airburstTriggered = false;
+    private boolean aheadTriggered = false;
+    private static boolean explosionDebugEnabled = false;
     public String nameOnRWR = "MSL";
+    private boolean delayFuseMarkerActive = false;
+    private double delayFuseMarkerX = 0.0D;
+    private double delayFuseMarkerY = 0.0D;
+    private double delayFuseMarkerZ = 0.0D;
+    private boolean armorRicochetActive = false;
+    private boolean dataLinkRelayMode = false;
+    private boolean dataLinkRelayEverEnabled = false;
+    private boolean activeRadarCaptured = false;
+    private boolean dataLinkTwsSelectedOnly = false;
+    private boolean countermeasureDiversionActive = false;
+    private long radarJammedUntilTick = -1L;
+    private Entity radarNotchTarget;
+    private int radarNotchInsideTicks;
+    private int radarNotchOutsideTicks;
+    private boolean radarNotchHadCapture;
+    private final Set<Long> resistedFlareReleaseIds = new HashSet<Long>();
+    private final Set<Long> processedFlareReleaseIds = new HashSet<Long>();
+    private final Set<Long> processedChaffReleaseIds = new HashSet<Long>();
+    protected static final int DATALINK_ACTIVE_RADAR_DELAY_TICK = 40;
+    private boolean missileWatchDeathLogged = false;
+    private String missileDeathReasonHint = "";
+    protected double lastTargetPosX;
+    protected double lastTargetPosY;
+    protected double lastTargetPosZ;
+    protected double lastTargetVelX;
+    protected double lastTargetVelY;
+    protected double lastTargetVelZ;
+    protected boolean hasLastKnownTarget = false;
+    protected int snapshotTargetId = 0;
+    protected double snapshotPosX, snapshotPosY, snapshotPosZ;
+    protected double snapshotVelX, snapshotVelY, snapshotVelZ;
+    protected long snapshotLastUpdate = 0L;
 
     public MCH_EntityBaseBullet(World par1World) {
         super(par1World);
@@ -133,17 +183,67 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         this.initPos = Vec3.createVectorHelper(px, py, pz);
     }
 
-    public void init(ForgeChunkManager.Ticket ticket) {
-        if (!worldObj.isRemote) {
-            if (ticket != null) {
-                if (chunkLoaderTicket == null) {
-                    chunkLoaderTicket = ticket;
-                    chunkLoaderTicket.bindEntity(this);
-                    chunkLoaderTicket.getModData();
-                }
-                ForgeChunkManager.forceChunk(chunkLoaderTicket, new ChunkCoordIntPair(chunkCoordX, chunkCoordZ));
-            }
+    public boolean isMissileProjectile() {
+        return this instanceof MCH_EntityAAMissile || this instanceof MCH_EntityATMissile
+            || this instanceof MCH_EntityASMissile || this instanceof MCH_EntityTvMissile
+            || this instanceof MCH_EntityRocket || (this instanceof MCH_EntityBomb && isInterceptable());
+    }
+
+    public boolean isInterceptable() {
+        return this.getInfo() != null && this.getInfo().canBeIntercepted && this.isBomblet != 1;
+    }
+
+    @Override
+    public void setPosition(double x, double y, double z) {
+        super.setPosition(x, y, z);
+        // Missile models render around posY; vanilla's bottom-anchored box was half a metre above it.
+        if (isMissileProjectile()) {
+            double halfWidth = this.width * 0.5D;
+            double halfHeight = this.height * 0.5D;
+            this.boundingBox.setBounds(x - halfWidth, y - halfHeight, z - halfWidth,
+                x + halfWidth, y + halfHeight, z + halfWidth);
         }
+    }
+
+    public boolean hasMovedThisWorldTick() {
+        return this.lastMovementWorldTick == this.worldObj.getTotalWorldTime();
+    }
+
+    public MovingObjectPosition getProjectileCollision(Entity entity, Vec3 from, Vec3 to) {
+        if (!(entity instanceof MCH_EntityBaseBullet))
+            return entity.boundingBox.expand(0.3D, 0.3D, 0.3D).calculateIntercept(from, to);
+        MCH_EntityBaseBullet target = (MCH_EntityBaseBullet) entity;
+        // Some weapon spawners advance pos directly before joining the world. Repair that box too.
+        target.setPosition(target.posX, target.posY, target.posZ);
+        double dx = target.motionX * target.accelerationFactor;
+        double dy = target.motionY * target.accelerationFactor;
+        double dz = target.motionZ * target.accelerationFactor;
+        AxisAlignedBB startBox = target.boundingBox.expand(0.3D, 0.3D, 0.3D);
+        if (target.hasMovedThisWorldTick()) {
+            dx = target.posX - target.prevPosX;
+            dy = target.posY - target.prevPosY;
+            dz = target.posZ - target.prevPosZ;
+            startBox = startBox.getOffsetBoundingBox(-dx, -dy, -dz);
+        } else {
+            dy += (target.isInWater() ? target.getGravityInWater() : target.getGravity()) * target.accelerationFactor;
+        }
+        // A terrain-clipped ray represents only part of this tick, so the target must advance
+        // by that same fraction. Otherwise a hit beyond the wall can be pulled in front of it.
+        double fullStepSquared = (this.motionX * this.motionX + this.motionY * this.motionY
+            + this.motionZ * this.motionZ) * this.accelerationFactor * this.accelerationFactor;
+        double clipFraction = fullStepSquared > 1.0E-12D
+            ? Math.min(1.0D, from.distanceTo(to) / Math.sqrt(fullStepSquared)) : 1.0D;
+        dx *= clipFraction;
+        dy *= clipFraction;
+        dz *= clipFraction;
+        return MCH_ProjectileCollision.sweep(startBox, from, to, dx, dy, dz);
+    }
+
+    public void init(ForgeChunkManager.Ticket ticket) {
+        if (worldObj.isRemote || ticket == null || chunkLoaderTicket != null) return;
+        chunkLoaderTicket = ticket;
+        chunkLoaderTicket.bindEntity(this);
+        updateForcedChunks(new ChunkCoordIntPair(MathHelper.floor_double(posX) >> 4, MathHelper.floor_double(posZ) >> 4));
     }
 
     public void checkAndLoadChunks() {
@@ -154,11 +254,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void loadNeighboringChunks(int chunkX, int chunkZ) {
         if (!worldObj.isRemote && chunkLoaderTicket != null) {
-            for (ChunkCoordIntPair chunk : loadedChunks) {
-                ForgeChunkManager.unforceChunk(chunkLoaderTicket, chunk);
-            }
-            loadedChunks.clear();
-            ChunkCoordIntPair[] neighboringChunks = {
+            forcedPathChunkX = Integer.MIN_VALUE;
+            updateForcedChunks(
                 new ChunkCoordIntPair(chunkX, chunkZ),
                 new ChunkCoordIntPair(chunkX + 1, chunkZ),
                 new ChunkCoordIntPair(chunkX - 1, chunkZ),
@@ -167,42 +264,55 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 new ChunkCoordIntPair(chunkX + 1, chunkZ + 1),
                 new ChunkCoordIntPair(chunkX - 1, chunkZ - 1),
                 new ChunkCoordIntPair(chunkX + 1, chunkZ - 1),
-                new ChunkCoordIntPair(chunkX - 1, chunkZ + 1)
-            };
-            for (ChunkCoordIntPair chunk : neighboringChunks) {
-                loadedChunks.add(chunk);
-                ForgeChunkManager.forceChunk(chunkLoaderTicket, chunk);
-            }
+                new ChunkCoordIntPair(chunkX - 1, chunkZ + 1));
         }
     }
 
     public void loadChunksInBulletPath(int currentChunkX, int currentChunkZ, double motionX, double motionZ) {
-        if (!worldObj.isRemote && chunkLoaderTicket != null) {
-            for (ChunkCoordIntPair chunk : loadedChunks) {
+        if (worldObj.isRemote || chunkLoaderTicket == null) return;
+        int stepX = (int)Math.signum(motionX);
+        int stepZ = (int)Math.signum(motionZ);
+        if (currentChunkX == forcedPathChunkX && currentChunkZ == forcedPathChunkZ
+            && stepX == forcedPathStepX && stepZ == forcedPathStepZ) return;
+
+        int nextChunkX = currentChunkX + stepX;
+        int nextChunkZ = currentChunkZ + stepZ;
+        updateForcedChunks(
+            new ChunkCoordIntPair(currentChunkX, currentChunkZ),
+            new ChunkCoordIntPair(nextChunkX, currentChunkZ),
+            new ChunkCoordIntPair(currentChunkX, nextChunkZ),
+            new ChunkCoordIntPair(nextChunkX, nextChunkZ));
+        forcedPathChunkX = currentChunkX;
+        forcedPathChunkZ = currentChunkZ;
+        forcedPathStepX = stepX;
+        forcedPathStepZ = stepZ;
+    }
+
+    private void updateForcedChunks(ChunkCoordIntPair... path) {
+        int limit = chunkLoaderTicket.getChunkListDepth();
+        List<ChunkCoordIntPair> nextChunks = new ArrayList<>(path.length);
+        for (ChunkCoordIntPair chunk : path) {
+            if (limit > 0 && nextChunks.size() >= limit) break;
+            if (!nextChunks.contains(chunk)) nextChunks.add(chunk);
+        }
+        for (ChunkCoordIntPair chunk : loadedChunks) {
+            if (!nextChunks.contains(chunk)) {
                 ForgeChunkManager.unforceChunk(chunkLoaderTicket, chunk);
             }
-            loadedChunks.clear();
-            int nextChunkX = currentChunkX + (motionX > 0 ? 1 : (motionX < 0 ? -1 : 0));
-            int nextChunkZ = currentChunkZ + (motionZ > 0 ? 1 : (motionZ < 0 ? -1 : 0));
-            ChunkCoordIntPair[] chunksToLoad = {
-                new ChunkCoordIntPair(currentChunkX, currentChunkZ),
-                new ChunkCoordIntPair(nextChunkX, currentChunkZ),
-                new ChunkCoordIntPair(currentChunkX, nextChunkZ),
-                new ChunkCoordIntPair(nextChunkX, nextChunkZ)
-            };
-            for (ChunkCoordIntPair chunk : chunksToLoad) {
-                if (!loadedChunks.contains(chunk)) {
-                    loadedChunks.add(chunk);
-                    ForgeChunkManager.forceChunk(chunkLoaderTicket, chunk);
+        }
+        for (ChunkCoordIntPair chunk : nextChunks) {
+            if (loadedChunks.contains(chunk)) continue;
+            ForgeChunkManager.forceChunk(chunkLoaderTicket, chunk);
+            // Forge 1.7.10 records the ticket without loading terrain for this tick's collision sweep.
+            if (worldObj.getChunkProvider() instanceof ChunkProviderServer) {
+                ChunkProviderServer provider = (ChunkProviderServer)worldObj.getChunkProvider();
+                if (!provider.chunkExists(chunk.chunkXPos, chunk.chunkZPos)) {
+                    provider.loadChunk(chunk.chunkXPos, chunk.chunkZPos);
                 }
             }
         }
-    }
-
-    private void clearChunkLoaders() {
-        for (ChunkCoordIntPair chunk : loadedChunks) {
-            ForgeChunkManager.unforceChunk(chunkLoaderTicket, chunk);
-        }
+        loadedChunks.clear();
+        loadedChunks.addAll(nextChunks);
     }
 
     public void setLocationAndAngles(double par1, double par3, double par5, float par7, float par8) {
@@ -217,6 +327,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         this.getDataWatcher().addObject(29, "");
         this.getDataWatcher().addObject(30, "");
         this.getDataWatcher().addObject(31, (byte) 0);
+        this.getDataWatcher().addObject(DATAWT_DATALINK_FLAGS, (byte) 0);
     }
 
     public void setAirburstDist(int airburstDist) {
@@ -259,6 +370,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         if (!super.worldObj.isRemote) {
             this.isBomblet = 0;
         }
+        this.aheadTriggered = false;
 
         if (this.getInfo().bomblet > 0) {
             this.sprinkleTime = this.getInfo().bombletSTime;
@@ -274,12 +386,35 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         } else if (this instanceof MCH_EntityRocket && this.isBomblet == 0 && this.getInfo().acceleration > 4.0F) {
             this.accelerationFactor = this.getInfo().acceleration / 4.0F;
         }
-        if (getInfo() != null && getInfo().enableChunkLoader) {
+        if (!worldObj.isRemote && chunkLoaderTicket == null && getInfo().enableChunkLoader) {
             init(ForgeChunkManager.requestTicket(MCH_MOD.instance, worldObj, ForgeChunkManager.Type.ENTITY));
         }
     }
 
     public void setDead() {
+        if (!this.missileWatchDeathLogged
+            && this.worldObj != null
+            && !this.worldObj.isRemote
+            && this instanceof MCH_IMissile
+            && MCH_RadarDebug.isMissileWatchEnabled()) {
+            String reason = this.missileDeathReasonHint != null && this.missileDeathReasonHint.length() > 0
+                ? this.missileDeathReasonHint
+                : "SET_DEAD_UNSPECIFIED";
+            this.appendMissileWatch("death", reason);
+            if ("SET_DEAD_UNSPECIFIED".equals(reason) && MCH_RadarDebug.isEnabled()) {
+                StackTraceElement[] st = Thread.currentThread().getStackTrace();
+                String caller = st.length > 2 ? st[2].toString() : "unknown";
+                MCH_RadarDebug.trace(this.worldObj, this,
+                    "msl_death_unspecified type=%s msl=%d caller=%s",
+                    this.getClass().getSimpleName(), this.getEntityId(), caller);
+            }
+        }
+        if (chunkLoaderTicket != null) {
+            ForgeChunkManager.releaseTicket(chunkLoaderTicket);
+            chunkLoaderTicket = null;
+            loadedChunks.clear();
+            forcedPathChunkX = Integer.MIN_VALUE;
+        }
         super.setDead();
     }
 
@@ -293,8 +428,301 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         return super.dataWatcher.getWatchableObjectByte(31);
     }
 
+    public void setSnapshotTarget(int targetId, double px, double py, double pz, double vx, double vy, double vz) {
+        if ((!this.worldObj.isRemote && this.radarNotchTarget != null) || this.isRadarGuidanceJammed()) {
+            return;
+        }
+        this.snapshotTargetId = targetId;
+        this.snapshotPosX = px;
+        this.snapshotPosY = py;
+        this.snapshotPosZ = pz;
+        this.snapshotVelX = vx;
+        this.snapshotVelY = vy;
+        this.snapshotVelZ = vz;
+        this.snapshotLastUpdate = System.currentTimeMillis();
+    }
+
+    public int getSnapshotTargetId() {
+        return this.snapshotTargetId;
+    }
+
+    public boolean isSnapshotTargetUsable(long staleMs) {
+        return this.snapshotTargetId > 0 && (System.currentTimeMillis() - this.snapshotLastUpdate < staleMs);
+    }
+
+    public boolean isCountermeasureDiversionActive() {
+        return this.countermeasureDiversionActive;
+    }
+
+    public boolean isRadarGuidanceJammed() {
+        return !this.worldObj.isRemote && this.isRadarJammable()
+            && this.radarJammedUntilTick >= this.worldObj.getTotalWorldTime();
+    }
+
+    private boolean isRadarJammable() {
+        MCH_WeaponInfo info = this.getInfo();
+        return info != null && !info.antiRadiationMissile
+            && (info.isRadarMissile || info.activeRadar || info.passiveRadar || info.semiActiveRadar);
+    }
+
+    private boolean isTargetJammingRadar(Entity target) {
+        if (this.worldObj.isRemote || !(target instanceof MCH_EntityAircraft) || !this.isRadarJammable()) return false;
+        MCH_ECMJammer jammer = ((MCH_EntityAircraft)target).ecmJammer;
+        return jammer != null && jammer.isJammingMissile(this);
+    }
+
+    public void applyRadarJamming(int holdTicks) {
+        if (this.worldObj.isRemote || !this.isRadarJammable()) {
+            return;
+        }
+        long untilTick = this.worldObj.getTotalWorldTime() + Math.max(1, holdTicks);
+        this.radarJammedUntilTick = Math.max(this.radarJammedUntilTick, untilTick);
+        this.resetRadarNotch();
+        this.setTargetEntity(null);
+        this.clearTargetMemory();
+        this.setDataLinkRelayMode(false);
+        this.setActiveRadarCaptured(false);
+    }
+
+    protected void clearTargetMemory() {
+        this.snapshotTargetId = 0;
+        this.snapshotLastUpdate = 0L;
+        this.hasLastKnownTarget = false;
+    }
+
+    static boolean isVelocityInNotch(double mx, double my, double mz, double tx, double ty, double tz, float degrees) {
+        if (!(degrees > 0.0F && degrees < 90.0F)) return false;
+        double cosine = velocityCosine(mx, my, mz, tx, ty, tz);
+        return Double.isFinite(cosine) && Math.abs(cosine) <= Math.cos(Math.toRadians(degrees)) + 1.0E-12D;
+    }
+
+    private static double velocityCosine(double ax, double ay, double az, double bx, double by, double bz) {
+        double a = Math.sqrt(ax * ax + ay * ay + az * az);
+        double b = Math.sqrt(bx * bx + by * by + bz * bz);
+        if (!Double.isFinite(a) || !Double.isFinite(b) || a < 1.0E-6D || b < 1.0E-6D) return Double.NaN;
+        return (ax / a) * (bx / b) + (ay / a) * (by / b) + (az / a) * (bz / b);
+    }
+
+    private boolean isRadarNotchEnabled() {
+        MCH_WeaponInfo info = this.getInfo();
+        return this instanceof MCH_EntityAAMissile && info != null && !info.antiRadiationMissile
+            && info.notchDegrees > 0.0F && info.notchDegrees < 90.0F
+            && (info.isRadarMissile || info.activeRadar || info.passiveRadar || info.semiActiveRadar);
+    }
+
+    protected boolean isTargetNotching(Entity target) {
+        return this.isRadarNotchEnabled() && target instanceof MCH_EntityAircraft
+            && isVelocityInNotch(this.motionX, this.motionY, this.motionZ,
+                target.motionX, target.motionY, target.motionZ, this.getInfo().notchDegrees);
+    }
+
+    private void resetRadarNotch() {
+        this.radarNotchTarget = null;
+        this.radarNotchInsideTicks = 0;
+        this.radarNotchOutsideTicks = 0;
+        this.radarNotchHadCapture = false;
+    }
+
+    protected boolean isRadarNotchTargetSupported(Entity target) {
+        if (!(this.getInfo().passiveRadar || this.getInfo().semiActiveRadar)) return true;
+        return this.shootingAircraft != null && MCH_MOD.rwrThreatManager != null
+            && MCH_MOD.rwrThreatManager.isEmitterTrackingTarget(this.shootingAircraft.getEntityId(),
+                target.getEntityId(), MCH_MOD.rwrThreatManager.getCurrentTick());
+    }
+
+    private boolean canReacquireRadarNotchTarget(Entity target) {
+        double range = this.getInfo().maxLockOnRange;
+        if (this.shootingEntity == null || target == this.shootingAircraft
+            || this.getDistanceSqToEntity(target) > range * range
+            || MCH_WeaponGuidanceSystem.isEntityOnGround(target, this.getInfo().lockMinHeight)
+            || !this.isRadarNotchTargetSupported(target)) return false;
+        if (this.shootingEntity instanceof EntityLivingBase && target.riddenByEntity instanceof EntityPlayer
+            && ((EntityPlayer)target.riddenByEntity).isOnSameTeam((EntityLivingBase)this.shootingEntity)) return false;
+        double cosine = velocityCosine(this.motionX, this.motionY, this.motionZ,
+            target.posX - this.posX, target.posY - this.posY, target.posZ - this.posZ);
+        double cone = Math.max(0.0D, Math.min(180.0D, this.getCurrentMaxDegreeOfMissile()));
+        return Double.isFinite(cosine) && cosine >= Math.cos(Math.toRadians(cone));
+    }
+
+    /** True means coast this tick, including all snapshot and relay fallback paths. */
+    protected boolean updateRadarNotch() {
+        if (this.worldObj.isRemote) return false;
+        if (!this.isRadarNotchEnabled() || this.isRadarGuidanceJammed() || this.countermeasureDiversionActive) {
+            this.resetRadarNotch();
+            return false;
+        }
+        if (this.radarNotchTarget != null) {
+            Entity candidate = this.radarNotchTarget;
+            if (candidate.isDead || candidate.worldObj != this.worldObj
+                || this.worldObj.getEntityByID(candidate.getEntityId()) != candidate) {
+                boolean captured = this.radarNotchHadCapture;
+                this.resetRadarNotch();
+                this.setActiveRadarCaptured(captured);
+                return false;
+            }
+            if (this.isTargetNotching(candidate) || !this.canReacquireRadarNotchTarget(candidate)) {
+                this.radarNotchOutsideTicks = 0;
+                return true;
+            }
+            if (++this.radarNotchOutsideTicks < this.getInfo().notchReacquireTicks) return true;
+            boolean captured = this.radarNotchHadCapture;
+            this.resetRadarNotch();
+            this.setTargetEntity(candidate);
+            this.setActiveRadarCaptured(captured);
+            if (MCH_RadarDebug.isEnabled()) {
+                MCH_RadarDebug.trace(this.worldObj, this, "notch reacquire msl=%d target=%d",
+                    this.getEntityId(), candidate.getEntityId());
+            }
+            return false;
+        }
+        if (this.getCountOnUpdate() <= this.getInfo().rigidityTime || this.targetEntity == null
+            || this.targetEntity.isDead || !this.isTargetNotching(this.targetEntity)) {
+            this.radarNotchInsideTicks = 0;
+            return false;
+        }
+        if (++this.radarNotchInsideTicks < this.getInfo().notchBreakTicks) return false;
+        Entity candidate = this.targetEntity;
+        boolean captured = this.isActiveRadarCaptured();
+        this.setTargetEntity(null);
+        this.clearTargetMemory();
+        this.radarNotchTarget = candidate;
+        this.radarNotchHadCapture = captured;
+        this.radarNotchOutsideTicks = 0;
+        if (MCH_RadarDebug.isEnabled()) {
+            MCH_RadarDebug.trace(this.worldObj, this, "notch break msl=%d target=%d degrees=%.1f",
+                this.getEntityId(), candidate.getEntityId(), this.getInfo().notchDegrees);
+        }
+        return true;
+    }
+
+    private long getCountermeasureReleaseId(Entity decoy) {
+        return decoy.getEntityData().hasKey("CountermeasureReleaseId")
+            ? decoy.getEntityData().getLong("CountermeasureReleaseId") : -(long)decoy.getEntityId();
+    }
+
+    protected boolean tryDivertToCountermeasure() {
+        if (this.worldObj.isRemote || this.getInfo() == null || !(this.targetEntity instanceof MCH_EntityAircraft)
+            || this.getInfo().antiRadiationMissile) {
+            return false;
+        }
+
+        boolean heatSeeker = this.getInfo().isHeatSeekerMissile;
+        boolean radarSeeker = this.getInfo().isRadarMissile || this.getInfo().activeRadar
+            || this.getInfo().passiveRadar || this.getInfo().semiActiveRadar;
+        boolean chanceBasedChaff = !heatSeeker && this.getInfo().chaffDiversionChance >= 0.0F;
+        if ((!heatSeeker && !radarSeeker)
+            || (!heatSeeker && !chanceBasedChaff
+                && this.numLockedChaff >= this.getInfo().numLockedChaffMax)) {
+            return false;
+        }
+
+        double range = this.getInfo().countermeasureRange;
+        Class decoyClass = heatSeeker ? MCH_EntityFlare.class : MCH_EntityChaff.class;
+        List<Entity> decoys = this.worldObj.getEntitiesWithinAABB(decoyClass,
+            this.targetEntity.boundingBox.expand(range, range, range));
+        if (decoys == null || decoys.isEmpty()) {
+            return false;
+        }
+
+        Vector3f missileDirection = new Vector3f((float)this.motionX, (float)this.motionY, (float)this.motionZ);
+        double maxAngle = Math.toRadians(this.getCurrentMaxDegreeOfMissile());
+        Entity bestDecoy = null;
+        long bestReleaseId = 0L;
+        double bestScore = Double.MAX_VALUE;
+        for (Entity decoy : decoys) {
+            if (decoy == null || decoy.isDead || decoy.ticksExisted > this.getInfo().countermeasureEffectiveTime) {
+                continue;
+            }
+            long releaseId = this.getCountermeasureReleaseId(decoy);
+            if ((heatSeeker && this.processedFlareReleaseIds.contains(releaseId))
+                || (!heatSeeker && this.processedChaffReleaseIds.contains(releaseId))) {
+                continue;
+            }
+            double dx = decoy.posX - this.posX;
+            double dy = decoy.posY - this.posY;
+            double dz = decoy.posZ - this.posZ;
+            double distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq < 1.0E-6D) {
+                continue;
+            }
+            Vector3f decoyDirection = new Vector3f((float)dx, (float)dy, (float)dz);
+            double angle = Math.abs(Vector3f.angle(missileDirection, decoyDirection));
+            if (Double.isNaN(angle) || angle > maxAngle) {
+                continue;
+            }
+            double score = angle + Math.min(1.0D, distSq / (range * range)) * 0.05D;
+            if (score < bestScore) {
+                bestScore = score;
+                bestDecoy = decoy;
+                bestReleaseId = releaseId;
+            }
+        }
+        if (bestDecoy == null) {
+            return false;
+        }
+
+        if (heatSeeker) {
+            this.processedFlareReleaseIds.add(bestReleaseId);
+            if (this.getInfo().flareDiversionChance >= 0.0F) {
+                if (this.rand.nextFloat() >= this.getInfo().flareDiversionChance) {
+                    return false;
+                }
+            } else {
+                int flareRejectCount = Math.max(0, this.getInfo().antiFlareCount);
+                if (this.resistedFlareReleaseIds.size() < flareRejectCount) {
+                    this.resistedFlareReleaseIds.add(bestReleaseId);
+                    return false;
+                }
+            }
+        } else {
+            // Both entities in a released pair share this ID and must count as one release.
+            this.processedChaffReleaseIds.add(bestReleaseId);
+            ++this.numLockedChaff;
+            if (chanceBasedChaff) {
+                if (this.rand.nextFloat() >= this.getInfo().chaffDiversionChance) {
+                    return false;
+                }
+            }
+        }
+
+        this.countermeasureDiversionActive = true;
+        this.setDataLinkRelayMode(false);
+        this.setActiveRadarCaptured(false);
+        this.setTargetEntity(bestDecoy);
+        this.clearTargetMemory();
+        return true;
+    }
+
     public void setTargetEntity(Entity entity) {
+        // Datalink packets express intent; they cannot restore a suppressed seeker.
+        if (entity != null && ((!this.worldObj.isRemote && this.radarNotchTarget != null)
+            || this.isTargetJammingRadar(entity))) {
+            return;
+        }
+        if (entity != null && this.isRadarGuidanceJammed()) {
+            entity = null;
+        }
+        // Guided projectiles must never track an individual player entity. Players
+        // riding vehicles are targeted through the vehicle entity instead.
+        if (entity instanceof EntityPlayer || this.isForbiddenAirToGroundIrTarget(entity)) {
+            entity = null;
+        }
+        if (this.targetEntity != entity) {
+            this.radarNotchInsideTicks = 0;
+        }
         this.targetEntity = entity;
+        if (entity != null) {
+            this.lastTargetPosX = entity.posX;
+            this.lastTargetPosY = entity.posY;
+            this.lastTargetPosZ = entity.posZ;
+            this.lastTargetVelX = entity.motionX;
+            this.lastTargetVelY = entity.motionY;
+            this.lastTargetVelZ = entity.motionZ;
+            this.hasLastKnownTarget = true;
+        }
+        if (entity == null) {
+            this.setActiveRadarCaptured(false);
+        }
         if (!super.worldObj.isRemote) {
             if (entity != null) {
                 this.getDataWatcher().updateObject(27, W_Entity.getEntityId(entity));
@@ -307,6 +735,9 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void clientSetTargetEntity(Entity entity) {
         if (super.worldObj.isRemote) {
+            if (entity instanceof EntityPlayer || this.isForbiddenAirToGroundIrTarget(entity)) {
+                entity = null;
+            }
             this.targetEntity = entity;
             if (entity != null) {
                 MCH_MOD.getPacketHandler().sendToServer(new PacketLockTarget(entity.getEntityId(), this.getEntityId()));
@@ -317,8 +748,107 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     }
 
+    private boolean isForbiddenAirToGroundIrTarget(Entity entity) {
+        // Air-to-ground IR seekers target vehicles, not living entities. Keep this
+        // guard at the projectile boundary so launch packets and terminal reacquisition
+        // cannot redirect a dual-mode weapon onto a player, animal, or other mob.
+        return entity instanceof EntityLivingBase
+            && this instanceof MCH_EntityATMissile
+            && this.getInfo() != null
+            && this.getInfo().isHeatSeekerMissile;
+    }
+
     public int getTargetEntityID() {
         return this.targetEntity != null ? W_Entity.getEntityId(this.targetEntity) : this.getDataWatcher().getWatchableObjectInt(27);
+    }
+
+    private void syncDataLinkFlags() {
+        if (!super.worldObj.isRemote) {
+            byte flags = 0;
+            if (this.dataLinkRelayMode) {
+                flags |= 1;
+            }
+            if (this.activeRadarCaptured) {
+                flags |= 2;
+            }
+            if (this.dataLinkTwsSelectedOnly) {
+                flags |= 4;
+            }
+            this.getDataWatcher().updateObject(DATAWT_DATALINK_FLAGS, flags);
+        }
+    }
+
+    public void setDataLinkRelayMode(boolean v) {
+        this.dataLinkRelayMode = v;
+        if (v) {
+            this.dataLinkRelayEverEnabled = true;
+            this.activeRadarCaptured = false;
+            if (getInfo() != null && getInfo().isHeatSeekerMissile && !getInfo().activeRadar && !getInfo().passiveRadar && !getInfo().semiActiveRadar) {
+                this.heatSeekerDatalinkMode = true;
+            }
+        }
+        syncDataLinkFlags();
+    }
+
+    public boolean isDataLinkRelayMode() {
+        if (super.worldObj.isRemote) {
+            return (this.getDataWatcher().getWatchableObjectByte(DATAWT_DATALINK_FLAGS) & 1) != 0;
+        }
+        return this.dataLinkRelayMode;
+    }
+
+    public boolean wasDataLinkRelayEverEnabled() {
+        return this.dataLinkRelayEverEnabled;
+    }
+
+    public void setActiveRadarCaptured(boolean v) {
+        this.activeRadarCaptured = v;
+        syncDataLinkFlags();
+    }
+
+    public boolean isActiveRadarCaptured() {
+        if (super.worldObj.isRemote) {
+            return (this.getDataWatcher().getWatchableObjectByte(DATAWT_DATALINK_FLAGS) & 2) != 0;
+        }
+        return this.activeRadarCaptured;
+    }
+
+    protected boolean isDataLinkActiveRadarDelayPhase() {
+        return this.getInfo() != null
+            && this.getInfo().activeRadar
+            && this.isDataLinkRelayMode()
+            && this.ticksExisted < DATALINK_ACTIVE_RADAR_DELAY_TICK;
+    }
+
+    protected boolean isDataLinkRelaySourceMaintained() {
+        if (this.getInfo() == null || !this.isDataLinkRelayMode()) {
+            return true;
+        }
+        if (!(this.getInfo().passiveRadar || this.getInfo().semiActiveRadar)) {
+            return true;
+        }
+        if (this.shootingAircraft == null || this.targetEntity == null || this.targetEntity.isDead) {
+            return false;
+        }
+        if (this.worldObj == null || MCH_MOD.rwrThreatManager == null) {
+            return true;
+        }
+        return MCH_MOD.rwrThreatManager.isEmitterTrackingTarget(
+            this.shootingAircraft.getEntityId(),
+            this.targetEntity.getEntityId(),
+            MCH_MOD.rwrThreatManager.getCurrentTick());
+    }
+
+    public void setDataLinkTwsSelectedOnly(boolean v) {
+        this.dataLinkTwsSelectedOnly = v;
+        syncDataLinkFlags();
+    }
+
+    public boolean isDataLinkTwsSelectedOnly() {
+        if (super.worldObj.isRemote) {
+            return (this.getDataWatcher().getWatchableObjectByte(DATAWT_DATALINK_FLAGS) & 4) != 0;
+        }
+        return this.dataLinkTwsSelectedOnly;
     }
 
     public MCH_BulletModel getBulletModel() {
@@ -327,20 +857,30 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         } else if (this.isBomblet < 0) {
             return null;
         } else {
-            if (this.model == null) {
-                if (this.isBomblet == 1) {
-                    this.model = this.getInfo().bombletModel;
-                } else {
-                    this.model = this.getInfo().bulletModel;
-                }
+            MCH_BulletModel nextModel;
+            if (this.isBomblet == 1) {
+                nextModel = this.getInfo().bombletModel;
+            } else {
+                boolean useEndModel = this.getInfo().bulletModelEndTick >= 0
+                    && this.getCountOnUpdate() >= this.getInfo().bulletModelEndTick
+                    && this.getInfo().bulletModelEnd != null;
+                nextModel = useEndModel ? this.getInfo().bulletModelEnd : this.getInfo().bulletModel;
+            }
 
-                if (this.model == null) {
-                    this.model = this.getDefaultBulletModel();
-                }
+            if (nextModel == null) {
+                nextModel = this.getDefaultBulletModel();
+            }
+            if (this.model != nextModel) {
+                this.model = nextModel;
             }
 
             return this.model;
         }
+    }
+
+    public boolean isWithinTrajectoryParticleEndTick() {
+        MCH_WeaponInfo info = this.getInfo();
+        return info != null && (info.trajectoryParticleEndTick < 0 || this.getCountOnUpdate() <= info.trajectoryParticleEndTick);
     }
 
     public abstract MCH_BulletModel getDefaultBulletModel();
@@ -411,6 +951,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         return par1 < d1 * d1;
     }
 
+    private MCH_MopFuseSettings mopFuseSettings;
+
     public void setParameterFromWeapon(MCH_WeaponBase w, Entity entity, Entity user) {
         this.explosionPower = w.explosionPower;
         this.explosionPowerInWater = w.explosionPowerInWater;
@@ -418,6 +960,9 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         this.piercing = w.piercing;
         this.shootingAircraft = entity;
         this.shootingEntity = user;
+        if (!worldObj.isRemote && user != null && MCH_MopFuseSettings.isMop(w.getInfo(), entity)) {
+            this.mopFuseSettings = MCH_MopFuseSettings.get(user);
+        }
     }
 
     public void setParameterFromWeapon(Entity entity, Entity user) {
@@ -461,7 +1006,19 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         return Math.toDegrees(Math.acos(dot));
     }
 
+    private double getCurrentMaxDegreeOfMissile() {
+        MCH_WeaponInfo info = getInfo();
+        return info != null ? info.getEffectiveMaxDegreeOfMissile(this.ticksExisted) : 0.0D;
+    }
+
+    private double getCurrentTurningFactor() {
+        MCH_WeaponInfo info = getInfo();
+        return info != null ? info.getEffectiveTurningFactor(this.ticksExisted) : 0.0D;
+    }
+
     public void guidanceToPos(double targetPosX, double targetPosY, double targetPosZ) {
+
+        if ((!this.worldObj.isRemote && this.radarNotchTarget != null) || this.isRadarGuidanceJammed()) return;
 
         if (getInfo().tickEndHoming > 0 && ticksExisted > getInfo().tickEndHoming) {
             return;
@@ -484,11 +1041,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         Vector3f missileDirection = new Vector3f(this.motionX, this.motionY, this.motionZ);
         Vector3f targetDirection = new Vector3f(tx, ty, tz);
         double angle = Math.abs(Vector3f.angle(missileDirection, targetDirection));
-        double maxAllowedAngle = Math.toRadians(getInfo().maxDegreeOfMissile);
+        double maxAllowedAngle = Math.toRadians(this.getCurrentMaxDegreeOfMissile());
         if (angle > maxAllowedAngle) {
             return;
         }
-        double turning = getInfo().turningFactor;
+        double turning = this.getCurrentTurningFactor();
         this.motionX = this.motionX + (mx - this.motionX) * turning;
         this.motionY = this.motionY + (my - this.motionY) * turning;
         this.motionZ = this.motionZ + (mz - this.motionZ) * turning;
@@ -498,12 +1055,39 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         this.rotationPitch = -((float) (Math.atan2(this.motionY, r) * 180.0D / Math.PI));
     }
 
+    public boolean shouldUseCruise(double tx, double ty, double tz) {
+        if (getInfo() == null || !getInfo().armCruiseEnable) {
+            return false;
+        }
+        double dx = tx - this.posX;
+        double dy = ty - this.posY;
+        double dz = tz - this.posZ;
+        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist <= getInfo().armCruiseStartDistance) {
+            return false;
+        }
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        if (horizontal <= getInfo().armCruiseTerminalRadius && Math.abs(dy) <= getInfo().armCruiseTerminalHeight) {
+            return false;
+        }
+        return true;
+    }
+
+    public void guidanceToPosWithCruise(double tx, double ty, double tz) {
+        if (shouldUseCruise(tx, ty, tz)) {
+            this.guidanceToPos(tx, this.posY, tz);
+        } else {
+            this.guidanceToPos(tx, ty, tz);
+        }
+    }
 
     public void guidanceToTarget(double targetPosX, double targetPosY, double targetPosZ) {
         this.guidanceToTarget(targetPosX, targetPosY, targetPosZ, 1.0F);
     }
 
     public void guidanceToTarget(double targetPosX, double targetPosY, double targetPosZ, float accelerationFactor) {
+
+        if ((!this.worldObj.isRemote && this.radarNotchTarget != null) || this.isRadarGuidanceJammed()) return;
 
         if (getInfo().tickEndHoming > 0 && ticksExisted > getInfo().tickEndHoming) {
             return;
@@ -513,23 +1097,44 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             return;
         }
 
-        //如果需要预测目标位置，则根据目标当前速度做一个简单的预测
+        //如果需要预测目标位置，则根据目标当前速度做预测。
         if (getInfo().predictTargetPos) {
-            double currentDistance = MathHelper.sqrt_double(
-                (targetPosX - posX) * (targetPosX - posX)
-                    + (targetPosY - posY) * (targetPosY - posY)
-                    + (targetPosZ - posZ) * (targetPosZ - posZ)
-            );
+            double relX = targetPosX - posX;
+            double relY = targetPosY - posY;
+            double relZ = targetPosZ - posZ;
+            double currentDistance = MathHelper.sqrt_double(relX * relX + relY * relY + relZ * relZ);
             double missileSpeed = MathHelper.sqrt_double(
                 motionX * motionX + motionY * motionY + motionZ * motionZ
             );
             if (missileSpeed < 0.0001D) {
                 missileSpeed = this.acceleration;
             }
-            double timeToTarget = currentDistance / missileSpeed;
+
             double vx = targetEntity.motionX;
             double vy = targetEntity.motionY;
             double vz = targetEntity.motionZ;
+            double timeToTarget;
+
+            if (isPureHeatSeekerAAMissile()) {
+                // A distance/speed estimate badly over-leads closing targets and can put the
+                // predicted point behind the missile. Solve the constant-velocity intercept
+                // instead so head-on IR shots keep a physically sensible aim point.
+                timeToTarget = solveInterceptTime(relX, relY, relZ, vx, vy, vz, missileSpeed);
+                if (timeToTarget < 0.0D) {
+                    // No constant-velocity intercept exists (for example a faster receding
+                    // target). Aim at the current position rather than fabricating an extreme lead.
+                    timeToTarget = 0.0D;
+                } else {
+                    // Very long constant-velocity predictions are unstable against normal aircraft
+                    // maneuvering. Cap the IR lead horizon while preserving the correct head-on solve.
+                    double maxLeadTime = Math.max(1.0D, currentDistance / missileSpeed * 2.0D);
+                    timeToTarget = Math.min(timeToTarget, maxLeadTime);
+                }
+            } else {
+                // Preserve legacy prediction for other missile/guidance types.
+                timeToTarget = currentDistance / missileSpeed;
+            }
+
             targetPosX += vx * timeToTarget;
             targetPosY += vy * timeToTarget;
             targetPosZ += vz * timeToTarget;
@@ -550,7 +1155,13 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         Vector3f missileDirection = new Vector3f(this.motionX, this.motionY, this.motionZ);
         Vector3f targetDirection = new Vector3f(tx, ty, tz);
         double angle = Math.abs(Vector3f.angle(missileDirection, targetDirection));
-        double maxAllowedAngle = Math.toRadians(getInfo().maxDegreeOfMissile);
+        double maxAllowedAngle = Math.toRadians(this.getCurrentMaxDegreeOfMissile());
+        if (isPureHeatSeekerAAMissile()) {
+            // Keep the configured acquisition cone strict, but give a launched IR seeker a
+            // modest retention margin. This prevents one high-closing-rate tick from instantly
+            // deleting the target while turningFactor still limits how quickly the missile turns.
+            maxAllowedAngle = Math.min(Math.PI, maxAllowedAngle + Math.toRadians(20.0D));
+        }
 
         if (angle > maxAllowedAngle && !doingTopAttack) {
             setTargetEntity(null);
@@ -576,7 +1187,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             return;
         }
 
-        if (getInfo().semiActiveRadar) {
+        if (getInfo().semiActiveRadar && !this.isDataLinkRelayMode()) {
             Entity viewer = null;
             if (getInfo().enableHMS) {
                 if (this.shootingEntity != null) {
@@ -597,9 +1208,10 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             }
         }
 
-        this.motionX = this.motionX + (mx - this.motionX) * getInfo().turningFactor;
-        this.motionY = this.motionY + (my - this.motionY) * getInfo().turningFactor;
-        this.motionZ = this.motionZ + (mz - this.motionZ) * getInfo().turningFactor;
+        double turning = this.getCurrentTurningFactor();
+        this.motionX = this.motionX + (mx - this.motionX) * turning;
+        this.motionY = this.motionY + (my - this.motionY) * turning;
+        this.motionZ = this.motionZ + (mz - this.motionZ) * turning;
 
         double a = Math.atan2(this.motionZ, this.motionX);
         this.rotationYaw = (float) (a * 180.0D / Math.PI) - 90.0F;
@@ -607,6 +1219,54 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         this.rotationPitch = -((float) (Math.atan2(this.motionY, r) * 180.0D / Math.PI));
     }
 
+    private boolean isPureHeatSeekerAAMissile() {
+        return this instanceof MCH_EntityAAMissile
+            && this.getInfo() != null
+            && "aamissile".equalsIgnoreCase(this.getInfo().type)
+            && this.getInfo().isHeatSeekerMissile
+            && !this.getInfo().activeRadar
+            && !this.getInfo().passiveRadar
+            && !this.getInfo().semiActiveRadar
+            && !this.getInfo().antiRadiationMissile;
+    }
+
+    /**
+     * Returns the earliest positive constant-velocity intercept time in ticks, or -1 when no
+     * intercept exists at the missile's current speed.
+     */
+    private double solveInterceptTime(double relX, double relY, double relZ,
+                                      double targetVelX, double targetVelY, double targetVelZ,
+                                      double missileSpeed) {
+        double a = targetVelX * targetVelX + targetVelY * targetVelY + targetVelZ * targetVelZ
+            - missileSpeed * missileSpeed;
+        double b = 2.0D * (relX * targetVelX + relY * targetVelY + relZ * targetVelZ);
+        double c = relX * relX + relY * relY + relZ * relZ;
+
+        if (Math.abs(a) < 1.0E-8D) {
+            if (Math.abs(b) < 1.0E-8D) {
+                return -1.0D;
+            }
+            double t = -c / b;
+            return t > 0.0D ? t : -1.0D;
+        }
+
+        double discriminant = b * b - 4.0D * a * c;
+        if (discriminant < 0.0D) {
+            return -1.0D;
+        }
+
+        double sqrt = Math.sqrt(discriminant);
+        double t1 = (-b - sqrt) / (2.0D * a);
+        double t2 = (-b + sqrt) / (2.0D * a);
+        double best = Double.POSITIVE_INFINITY;
+        if (t1 > 0.0D) {
+            best = t1;
+        }
+        if (t2 > 0.0D && t2 < best) {
+            best = t2;
+        }
+        return Double.isInfinite(best) ? -1.0D : best;
+    }
 
     public boolean checkValid() {
         if (this.shootingEntity == null && this.shootingAircraft == null) {
@@ -625,6 +1285,72 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
     }
 
+    private boolean shouldLogMissileWatchTick() {
+        if (!MCH_RadarDebug.isMissileWatchEnabled()) {
+            return false;
+        }
+        if (this.worldObj == null || this.worldObj.isRemote || !(this instanceof MCH_IMissile)) {
+            return false;
+        }
+        int interval = Math.max(1, MCH_RadarDebug.getMissileWatchIntervalTick());
+        return this.ticksExisted % interval == 0;
+    }
+
+    private void appendMissileWatch(String phase, String reason) {
+        if (this.worldObj == null || this.worldObj.isRemote || !(this instanceof MCH_IMissile)) {
+            return;
+        }
+        if ("death".equalsIgnoreCase(phase)) {
+            this.missileWatchDeathLogged = true;
+            this.missileDeathReasonHint = reason != null ? reason : "";
+        }
+        if (!MCH_RadarDebug.isMissileWatchEnabled() && !MCH_RadarDebug.isEnabled()) {
+            return;
+        }
+        Entity shooter = this.shootingEntity != null ? this.shootingEntity : this.shootingAircraft;
+        int shooterEntityId = this.shootingEntity != null ? this.shootingEntity.getEntityId() : -1;
+        int shooterAircraftId = this.shootingAircraft != null ? this.shootingAircraft.getEntityId() : -1;
+        int targetId = this.targetEntity != null ? this.targetEntity.getEntityId() : -1;
+        boolean targetDead = this.targetEntity != null && this.targetEntity.isDead;
+        double targetDist = -1.0D;
+        if (this.targetEntity != null) {
+            double tx = this.posX - this.targetEntity.posX;
+            double ty = this.posY - this.targetEntity.posY;
+            double tz = this.posZ - this.targetEntity.posZ;
+            targetDist = Math.sqrt(tx * tx + ty * ty + tz * tz);
+        }
+        double shooterDist = -1.0D;
+        if (shooter != null) {
+            double sx = this.posX - shooter.posX;
+            double sy = this.posY - shooter.posY;
+            double sz = this.posZ - shooter.posZ;
+            shooterDist = Math.sqrt(sx * sx + sy * sy + sz * sz);
+        }
+        boolean chunkLoaded = this.worldObj.blockExists((int)this.posX, (int)this.posY, (int)this.posZ);
+        MCH_RadarDebug.appendManual(
+            "MSLWATCH phase=%s reason=%s type=%s msl=%d tick=%d age=%d pos=(%.1f,%.1f,%.1f) motion=(%.2f,%.2f,%.2f) target=%d(dead=%s,dist=%.1f) shooterE=%d(dead=%s) shooterA=%d(dead=%s) dShooter=%.1f valid=%s dlRelay=%s captured=%s chunk=%s snapshot=%d(usable=%s) lastKnown=%s",
+            phase,
+            reason,
+            this.getClass().getSimpleName(),
+            this.getEntityId(),
+            this.worldObj.getTotalWorldTime(),
+            this.getCountOnUpdate(),
+            this.posX, this.posY, this.posZ,
+            this.motionX, this.motionY, this.motionZ,
+            targetId, String.valueOf(targetDead), targetDist,
+            shooterEntityId, String.valueOf(this.shootingEntity != null && this.shootingEntity.isDead),
+            shooterAircraftId, String.valueOf(this.shootingAircraft != null && this.shootingAircraft.isDead),
+            shooterDist,
+            String.valueOf(this.checkValid()),
+            String.valueOf(this.isDataLinkRelayMode()),
+            String.valueOf(this.isActiveRadarCaptured()),
+            String.valueOf(chunkLoaded),
+            this.snapshotTargetId,
+            String.valueOf(this.isSnapshotTargetUsable(3000L)),
+            String.valueOf(this.hasLastKnownTarget)
+        );
+    }
+
     public float getGravity() {
         return this.getInfo() != null ? this.getInfo().gravity : 0.0F;
     }
@@ -634,8 +1360,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     }
 
     public void onUpdate() {
-
+        this.setPosition(this.posX, this.posY, this.posZ);
         if (!worldObj.isRemote) {
+            if (this.shouldLogMissileWatchTick()) {
+                this.appendMissileWatch("tick", "-");
+            }
             if (shootingAircraft instanceof MCH_EntityAircraft && !speedAddedFromAircraft && getInfo().speedDependsAircraft) {
                 MCH_EntityAircraft ac = (MCH_EntityAircraft) shootingAircraft;
                 double s = Math.sqrt(ac.motionX * ac.motionX + ac.motionY * ac.motionY + ac.motionZ * ac.motionZ);
@@ -648,7 +1377,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             }
         }
 
-        if (getInfo() != null && getInfo().enableChunkLoader) {
+        if (chunkLoaderTicket != null) {
             checkAndLoadChunks();
         }
 
@@ -659,17 +1388,6 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 this.setTargetEntity(super.worldObj.getEntityByID(f3));
             }
         }
-
-        //抗干扰
-        if (!worldObj.isRemote && antiFlareUse) {
-            if (antiFlareTick > 0) {
-                antiFlareTick--;
-            } else {
-                setTargetEntity(null);
-                antiFlareUse = false;
-            }
-        }
-
 
         if (this.prevMotionX != super.motionX || this.prevMotionY != super.motionY || this.prevMotionZ != super.motionZ) {
             double var5 = (double) ((float) Math.atan2(super.motionZ, super.motionX));
@@ -693,6 +1411,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         if (this.getInfo() == null) {
             if (this.countOnUpdate >= 2) {
                 MCH_Lib.Log((Entity) this, "##### MCH_EntityBaseBullet onUpdate() Weapon info null %d, %s, Name=%s", new Object[]{Integer.valueOf(W_Entity.getEntityId(this)), this.getEntityName(), this.getName()});
+                this.appendMissileWatch("death", "WEAPON_INFO_NULL");
                 this.setDead();
                 return;
             }
@@ -708,8 +1427,14 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
 
         if (!super.worldObj.isRemote) {
-            if ((int) super.posY <= 255 && !super.worldObj.blockExists((int) super.posX, (int) super.posY, (int) super.posZ)) {
+            // The jammer's area scan runs every other tick. Check the current track before movement and fusing.
+            if (this.isTargetJammingRadar(this.targetEntity) || this.isTargetJammingRadar(this.radarNotchTarget)) {
+                this.applyRadarJamming(MCH_ECMJammer.MISSILE_JAM_HOLD_TICKS);
+            }
+            if ((int) super.posY <= 255 && !super.worldObj.blockExists(MathHelper.floor_double(super.posX),
+                (int) super.posY, MathHelper.floor_double(super.posZ))) {
                 if (this.getInfo().delayFuse <= 0) {
+                    this.appendMissileWatch("death", "OUT_OF_LOADED_CHUNK");
                     this.setDead();
                     return;
                 }
@@ -720,21 +1445,49 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             }
 
             if (this.delayFuse > 0) {
+                if (this.delayFuseMarkerActive) {
+                    super.motionX = 0.0D;
+                    super.motionY = 0.0D;
+                    super.motionZ = 0.0D;
+                }
                 --this.delayFuse;
                 if (this.delayFuse == 0) {
                     this.onUpdateTimeout();
+                    this.appendMissileWatch("death", "DELAY_FUSE_TIMEOUT");
                     this.setDead();
                     return;
                 }
             }
 
             if (!this.checkValid()) {
+                this.appendMissileWatch("death", "CHECK_VALID_FAIL");
+                if (MCH_RadarDebug.isEnabled()) {
+                    int shooterEntityId = this.shootingEntity != null ? this.shootingEntity.getEntityId() : -1;
+                    int shooterAircraftId = this.shootingAircraft != null ? this.shootingAircraft.getEntityId() : -1;
+                    boolean shooterEntityDead = this.shootingEntity != null && this.shootingEntity.isDead;
+                    boolean shooterAircraftDead = this.shootingAircraft != null && this.shootingAircraft.isDead;
+                    Entity shooter = this.shootingEntity != null ? this.shootingEntity : this.shootingAircraft;
+                    double hDistSq = shooter != null ? (this.posX - shooter.posX) * (this.posX - shooter.posX) + (this.posZ - shooter.posZ) * (this.posZ - shooter.posZ) : -1.0D;
+                    MCH_RadarDebug.trace(this.worldObj, this,
+                        "msl_death type=%s reason=CHECK_VALID_FAIL msl=%d shooterEntity=%d(death=%s) shooterAircraft=%d(death=%s) hDistSq=%.1f limitSq=33872400.0 pos=(%.1f,%.1f,%.1f)",
+                        this.getClass().getSimpleName(),
+                        this.getEntityId(),
+                        shooterEntityId, String.valueOf(shooterEntityDead),
+                        shooterAircraftId, String.valueOf(shooterAircraftDead),
+                        hDistSq,
+                        this.posX, this.posY, this.posZ);
+                }
                 this.setDead();
                 return;
             }
 
-            if (this.getInfo().timeFuse > 0 && this.getCountOnUpdate() > this.getInfo().timeFuse) {
+            int timeFuse = this.getInfo().timeFuse;
+            if (this instanceof MCH_EntityTvMissile && ((MCH_EntityTvMissile) this).isPlayerControlledTv()) {
+                timeFuse = MCH_EntityTvMissile.manualDuration(timeFuse);
+            }
+            if (timeFuse > 0 && this.getCountOnUpdate() > timeFuse) {
                 this.onUpdateTimeout();
+                this.appendMissileWatch("death", "TIME_FUSE_TIMEOUT");
                 this.setDead();
                 return;
             }
@@ -789,6 +1542,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
 
         this.setPosition(super.posX, super.posY, super.posZ);
+        this.lastMovementWorldTick = this.worldObj.getTotalWorldTime();
 
         onUpdateSpreader();
     }
@@ -796,7 +1550,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     private void onUpdateAirburst() {
 
         int abDist = this.airburstDist;
-        if (this.airburstTriggered || abDist <= 5 || abDist >= 300) {
+        if (this.airburstTriggered || abDist <= 5 || abDist >= 3000) {
             return;
         }
 
@@ -817,15 +1571,19 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             double ez = this.posZ + dz * t;
 
             if (!this.worldObj.isRemote) {
-                if (this.getInfo().explosion > 0) {
+                if (this.getInfo().ahead) {
+                    if (this.getInfo().proximityFuseTick < 0 || this.ticksExisted > this.getInfo().proximityFuseTick) {
+                        this.aheadTriggered = true;
+                    }
+                    this.airburstTriggered = true;
+                    this.airburstTravelled = 0.0D;
+                    return;
+                }
+                if (this.getInfo().explosionAirburst > 0) {
                     this.newExplosion(ex, ey, ez, getInfo().explosionAirburst,
                         (float) this.getInfo().explosionBlock, false);
                 } else if (this.explosionPower < 0) {
                     this.playExplosionSound();
-                }
-
-                if (this.getInfo() != null && this.getInfo().enableChunkLoader) {
-                    this.clearChunkLoaders();
                 }
 
                 if (this.getInfo() != null) {
@@ -990,6 +1748,18 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 this.boundBullet(m.sideHit);
                 if (this.delayFuse == 0) {
                     this.delayFuse = this.getInfo().delayFuse;
+                    if (isDelayFuseMarkerTarget()) {
+                        this.delayFuseMarkerActive = true;
+                        this.delayFuseMarkerX = m.hitVec.xCoord;
+                        this.delayFuseMarkerY = m.hitVec.yCoord;
+                        this.delayFuseMarkerZ = m.hitVec.zCoord;
+                        super.posX = this.delayFuseMarkerX;
+                        super.posY = this.delayFuseMarkerY;
+                        super.posZ = this.delayFuseMarkerZ;
+                        super.motionX = 0.0D;
+                        super.motionY = 0.0D;
+                        super.motionZ = 0.0D;
+                    }
                 }
             }
 
@@ -999,14 +1769,13 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             }
 
             Entity hitEntity = null;
-            List entities = super.worldObj.getEntitiesWithinAABBExcludingEntity(this, super.boundingBox.addCoord(mx, my, mz).expand(21.0D, 21.0D, 21.0D));
+            List entities = super.worldObj.getEntitiesWithinAABBExcludingEntity(this, super.boundingBox.addCoord(mx, my, mz).expand(96.0D, 96.0D, 96.0D));
             double d2 = 0.0D;
             MovingObjectPosition result = m;
             for (Object o : entities) {
                 Entity entity = (Entity) o;
                 if (this.canBeCollidedEntity(entity) && shootingAircraft != o) {
-                    float f = 0.3F;
-                    MovingObjectPosition movingObjectPosition = entity.boundingBox.expand(f, f, f).calculateIntercept(src, dir);
+                    MovingObjectPosition movingObjectPosition = this.getProjectileCollision(entity, src, dir);
                     if (movingObjectPosition != null) {
                         double d1 = src.distanceTo(movingObjectPosition.hitVec);
                         if (d1 < d2 || d2 == 0.0D) {
@@ -1042,6 +1811,30 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
     }
 
+    private boolean isDelayFuseMarkerTarget() {
+        MCH_WeaponInfo info = this.getInfo();
+        if (info == null || info.type == null) {
+            return false;
+        }
+        return info.type.equalsIgnoreCase("bomb") || info.type.equalsIgnoreCase("rocket");
+    }
+
+    public boolean hasDelayFuseMarker() {
+        return this.delayFuseMarkerActive && this.delayFuse > 0;
+    }
+
+    public double getDelayFuseMarkerX() {
+        return this.delayFuseMarkerX;
+    }
+
+    public double getDelayFuseMarkerY() {
+        return this.delayFuseMarkerY;
+    }
+
+    public double getDelayFuseMarkerZ() {
+        return this.delayFuseMarkerZ;
+    }
+
     public boolean canBeCollidedEntity(Entity entity) {
         if (entity instanceof MCH_EntityChain) {
             return false;
@@ -1054,11 +1847,19 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 }
 
                 MCH_EntityBaseBullet i$ = (MCH_EntityBaseBullet) entity;
-                if (W_Entity.isEqual(i$.shootingAircraft, this.shootingAircraft)) {
+                boolean allowFriendlyMissileCollision = isSelfMissileCollisionPair(i$);
+                // CanBeIntercepted belongs to the target ammunition, matching the laser path.
+                if (!allowFriendlyMissileCollision && !i$.isInterceptable()) return false;
+                if (this.shootingEntity instanceof MCH_EntityGunner
+                    && ((MCH_EntityGunner) this.shootingEntity).getTargetType() == MCH_EntityGunner.TARGET_AA_AMMO
+                    && !((MCH_EntityGunner) this.shootingEntity).isHostileMissile(i$,
+                        this.shootingAircraft instanceof MCH_EntityAircraft ? (MCH_EntityAircraft) this.shootingAircraft : null))
+                    return false;
+                if (!allowFriendlyMissileCollision && W_Entity.isEqual(i$.shootingAircraft, this.shootingAircraft)) {
                     return false;
                 }
 
-                if (W_Entity.isEqual(i$.shootingEntity, this.shootingEntity)) {
+                if (!allowFriendlyMissileCollision && W_Entity.isEqual(i$.shootingEntity, this.shootingEntity)) {
                     return false;
                 }
             }
@@ -1080,7 +1881,6 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     }
                 }
 
-                MCH_Config var10000 = MCH_MOD.config;
                 Iterator i$1 = MCH_Config.IgnoreBulletHitList.iterator();
 
                 String s;
@@ -1095,6 +1895,78 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 return false;
             }
         }
+    }
+
+    private boolean isSelfMissileCollisionPair(Entity entity) {
+        if (!(entity instanceof MCH_EntityBaseBullet)) {
+            return false;
+        }
+        return isFriendlyCollidableMissile(this) && isFriendlyCollidableMissile((MCH_EntityBaseBullet) entity);
+    }
+
+    private static boolean isFriendlyCollidableMissile(MCH_EntityBaseBullet bullet) {
+        return bullet instanceof MCH_EntityAAMissile
+            || bullet instanceof MCH_EntityATMissile
+            || bullet instanceof MCH_EntityTvMissile
+            || bullet instanceof MCH_EntityASMissile;
+    }
+
+    private EntityLivingBase resolveArmSeekerTeamEntity() {
+        if (this.shootingEntity instanceof EntityLivingBase) {
+            return (EntityLivingBase) this.shootingEntity;
+        }
+        if (this.shootingAircraft instanceof MCH_EntityAircraft) {
+            MCH_EntityAircraft aircraft = (MCH_EntityAircraft) this.shootingAircraft;
+            for (int i = 0; i <= aircraft.getSeatNum(); ++i) {
+                Entity seatEntity = aircraft.getEntityBySeatId(i);
+                if (seatEntity instanceof EntityLivingBase) {
+                    return (EntityLivingBase) seatEntity;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean isFriendlyArmEmitterSource(MCH_EntityAircraft emitter) {
+        if (emitter == null) {
+            return false;
+        }
+        EntityLivingBase seeker = resolveArmSeekerTeamEntity();
+        if (seeker == null || seeker.getTeam() == null) {
+            return false;
+        }
+        for (int i = 0; i <= emitter.getSeatNum(); ++i) {
+            Entity seatEntity = emitter.getEntityBySeatId(i);
+            if (!(seatEntity instanceof EntityLivingBase)) {
+                continue;
+            }
+            EntityLivingBase occupant = (EntityLivingBase) seatEntity;
+            if (occupant.getTeam() == null) {
+                continue;
+            }
+            // Friendly shielding includes player-crewed and gunner-crewed radar platforms.
+            if (seeker.isOnSameTeam(occupant) && (occupant instanceof EntityPlayer || occupant instanceof MCH_EntityGunner)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    protected boolean hasArmEmitterCrew(MCH_EntityAircraft emitter) {
+        if (emitter == null) {
+            return false;
+        }
+        for (int i = 0; i <= emitter.getSeatNum(); ++i) {
+            Entity seatEntity = emitter.getEntityBySeatId(i);
+            if (seatEntity instanceof EntityPlayer || seatEntity instanceof MCH_EntityGunner) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    protected boolean isArmEmitterRadiatingSource(MCH_EntityAircraft emitter) {
+        return emitter != null && emitter.isArmEmitterRadiating();
     }
 
     public void notifyHitBullet() {
@@ -1118,8 +1990,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         double dz = 0.00001D;
         if (!super.worldObj.isRemote) {
             if (m.entityHit != null) {
-                if (m.entityHit instanceof MCH_EntityBaseBullet && !this.getInfo().canBeIntercepted) {
-                    return;
+                if (m.entityHit instanceof MCH_EntityBaseBullet) {
+                    boolean allowFriendlyMissileCollision = isSelfMissileCollisionPair(m.entityHit);
+                    if (!allowFriendlyMissileCollision && !((MCH_EntityBaseBullet) m.entityHit).isInterceptable()) {
+                        return;
+                    }
                 }
                 if (m.entityHit instanceof MCH_EntityFlare || m.entityHit instanceof MCH_EntityChaff) {
                     return;
@@ -1165,6 +2040,10 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     }
                 }
                 this.onImpactEntity(m.entityHit, damageFactor, hitVec);
+                if (this.armorRicochetActive) {
+                    this.armorRicochetActive = false;
+                    return;
+                }
                 this.piercing--;
                 hitX = m.hitVec.xCoord + dx;
                 hitY = m.hitVec.yCoord + dy;
@@ -1183,41 +2062,67 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 hitX = m.hitVec.xCoord + dx;
                 hitY = m.hitVec.yCoord + dy;
                 hitZ = m.hitVec.zCoord + dz;
+
+                if (this.getInfo().isBunkerBuster
+                    && !this.getInfo().disableDestroyBlock
+                    && MCH_Config.Explosion_DestroyBlock.prmBool) {
+                    java.util.UUID ownerParty = this.shootingEntity != null
+                        ? this.shootingEntity.getUniqueID() : null;
+                    boolean handedOff = MCH_HBMUtil.spawnBunkerBuster(
+                        super.worldObj,
+                        m.hitVec.xCoord,
+                        m.hitVec.yCoord,
+                        m.hitVec.zCoord,
+                        super.motionX * this.accelerationFactor,
+                        super.motionY * this.accelerationFactor,
+                        super.motionZ * this.accelerationFactor,
+                        ownerParty,
+                        this.getInfo().useConcreteCrackerWarhead,
+                        this.mopFuseSettings
+                    );
+
+                    if (handedOff) {
+                        if (getInfo() != null) {
+                            PacketPlaySound.sendSoundPacket(posX, posY, posZ, getInfo().hitSoundRange, dimension, getInfo().hitSound, true);
+                        }
+
+                        this.setDead();
+                        return;
+                    }
+                }
             }
             p = (float) this.explosionPower * damageFactor;
             float i = (float) this.explosionPowerInWater * damageFactor;
+            // Old torpedo definitions without ExplosionBlock inherit their underwater blast strength.
+            float waterTerrain = this.getInfo().hasExplicitExplosionBlock ? this.getInfo().explosionBlock : i;
             if (this.piercing > 0) {
                 --this.piercing;
                 if (p > 0.0F) {
-                    this.newExplosion(hitX, hitY, hitZ, 1.0F, 1.0F, false);
+                    this.newExplosion(hitX, hitY, hitZ, 1.0F, Math.min(1, this.getInfo().explosionBlock), false, null, m);
                 }
             } else {
                 if (i == 0.0F) {
                     if (this.getInfo().isFAE) {
                         this.newFAExplosion(super.posX, super.posY, super.posZ, p, (float) this.getInfo().explosionBlock);
                     } else if (p > 0.0F) {
-                        this.newExplosion(hitX, hitY, hitZ, p, (float) this.getInfo().explosionBlock, false, m.entityHit);
+                        this.newExplosion(hitX, hitY, hitZ, p, (float) this.getInfo().explosionBlock, false, m.entityHit, m);
                     } else if (p < 0.0F) {
                         this.playExplosionSound();
                     }
                 } else if (m.entityHit != null) {
                     if (this.isInWater()) {
-                        this.newExplosion(hitX, hitY, hitZ, i, i, true, m.entityHit);
+                        this.newExplosion(hitX, hitY, hitZ, i, waterTerrain, true, m.entityHit, m);
                     } else {
-                        this.newExplosion(hitX, hitY, hitZ, p, (float) this.getInfo().explosionBlock, false, m.entityHit);
+                        this.newExplosion(hitX, hitY, hitZ, p, (float) this.getInfo().explosionBlock, false, m.entityHit, m);
                     }
                 } else if (!this.isInWater() && !MCH_Lib.isBlockInWater(super.worldObj, m.blockX, m.blockY, m.blockZ)) {
                     if (p > 0.0F) {
-                        this.newExplosion(hitX, hitY, hitZ, p, (float) this.getInfo().explosionBlock, false, m.entityHit);
+                        this.newExplosion(hitX, hitY, hitZ, p, (float) this.getInfo().explosionBlock, false, m.entityHit, m);
                     } else if (p < 0.0F) {
                         this.playExplosionSound();
                     }
                 } else {
-                    this.newExplosion(m.blockX, m.blockY, m.blockZ, i, i, true);
-                }
-
-                if (getInfo() != null && getInfo().enableChunkLoader) {
-                    clearChunkLoaders();
+                    this.newExplosion(m.blockX, m.blockY, m.blockZ, i, waterTerrain, true, null, m);
                 }
 
                 if (getInfo() != null) {
@@ -1347,20 +2252,71 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     }
 
     public void onImpactEntity(Entity entity, float damageFactor, Vec3 hitVec) {
+        boolean allowDamage = true;
+
         if (!entity.isDead) {
-            MCH_Lib.DbgLog(super.worldObj, "MCH_EntityBaseBullet.onImpactEntity:Damage=%d:" + entity.getClass(), this.getPower());
-            MCH_Lib.applyEntityHurtResistantTimeConfig(entity);
-            DamageSource ds = DamageSource.causeThrownDamage(this, this.shootingEntity);
-            ds = MCH_IndicatedDamageSource.build(ds, hitVec, Vec3.createVectorHelper(motionX, motionY, motionZ));
-            float damage = MCH_Config.applyDamageVsEntity(entity, ds, (float) this.getPower() * damageFactor);
-            damage *= this.getInfo() != null ? this.getInfo().getDamageFactor(entity) : 1.0F;
-            entity.attackEntityFrom(ds, damage);
-            if (this instanceof MCH_EntityBullet && entity instanceof EntityVillager && this.shootingEntity != null && this.shootingEntity.ridingEntity instanceof MCH_EntitySeat) {
-                MCH_Achievement.addStat(this.shootingEntity, MCH_Achievement.aintWarHell, 1);
+            if (entity instanceof EntityPlayer && !Integrations.canHarmPlayerWGC(this.shootingEntity, entity, this.worldObj)) {
+                allowDamage = false;
+            }
+
+            if (allowDamage) {
+                MCH_Lib.DbgLog(super.worldObj, "MCH_EntityBaseBullet.onImpactEntity:Damage=%d:" + entity.getClass(), this.getPower());
+                MCH_Lib.applyEntityHurtResistantTimeConfig(entity);
+                DamageSource ds = DamageSource.causeThrownDamage(this, this.shootingEntity);
+                ds = MCH_IndicatedDamageSource.build(ds, hitVec, Vec3.createVectorHelper(motionX, motionY, motionZ));
+                float damage = MCH_Config.applyDamageVsEntity(entity, ds, (float) this.getPower() * damageFactor);
+                damage *= this.getInfo() != null ? this.getInfo().getDamageFactor(entity) : 1.0F;
+                entity.attackEntityFrom(ds, damage);
+                if (this instanceof MCH_EntityBullet && entity instanceof EntityVillager && this.shootingEntity != null && this.shootingEntity.ridingEntity instanceof MCH_EntitySeat) {
+                    MCH_Achievement.addStat(this.shootingEntity, MCH_Achievement.aintWarHell, 1);
+                }
             }
         }
 
         this.notifyHitBullet();
+    }
+
+    public void applyArmorRicochet(Vec3 normal, Vec3 hitPos, float speedFactor) {
+        if (normal == null || hitPos == null) {
+            return;
+        }
+        double nx = normal.xCoord;
+        double ny = normal.yCoord;
+        double nz = normal.zCoord;
+        double nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nLen < 1.0E-6D) {
+            return;
+        }
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+        double vx = super.motionX;
+        double vy = super.motionY;
+        double vz = super.motionZ;
+        double vLen = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (vLen < 1.0E-6D) {
+            return;
+        }
+        double dot = vx * nx + vy * ny + vz * nz;
+        double rx = vx - 2.0D * dot * nx;
+        double ry = vy - 2.0D * dot * ny;
+        double rz = vz - 2.0D * dot * nz;
+        double rLen = Math.sqrt(rx * rx + ry * ry + rz * rz);
+        if (rLen < 1.0E-6D) {
+            return;
+        }
+        double newSpeed = vLen * Math.max(0.2D, Math.min(1.0D, speedFactor));
+        super.motionX = rx / rLen * newSpeed;
+        super.motionY = ry / rLen * newSpeed;
+        super.motionZ = rz / rLen * newSpeed;
+        double push = 0.12D;
+        super.posX = hitPos.xCoord + nx * push;
+        super.posY = hitPos.yCoord + ny * push;
+        super.posZ = hitPos.zCoord + nz * push;
+        super.prevPosX = super.posX;
+        super.prevPosY = super.posY;
+        super.prevPosZ = super.posZ;
+        this.armorRicochetActive = true;
     }
 
     public void newFAExplosion(double x, double y, double z, float exp, float expBlock) {
@@ -1384,6 +2340,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             .damageVsVehicle(getInfo().explosionDamageVsVehicle)
             .damageVsShip(getInfo().explosionDamageVsShip)
             .explosionThroughWall(getInfo().explosionThroughWall)
+            .explosionThroughWallFactor(getInfo().explosionThroughWallFactor)
+            .isNewExplosionBreak(getInfo().isNewExplosionBreak)
             .build();
         MCH_Explosion.ExplosionResult result = MCH_Explosion.newExplosion(super.worldObj, param);
         if (result != null && result.hitEntity) {
@@ -1396,49 +2354,117 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     }
 
     public MCH_Explosion.ExplosionResult newExplosion(double x, double y, double z, float exp, float expBlock, boolean inWater, Entity directAttackEntity) {
+        return newExplosion(x, y, z, exp, expBlock, inWater, directAttackEntity, null);
+    }
+
+    private MCH_Explosion.ExplosionResult newExplosion(double x, double y, double z, float exp, float expBlock,
+            boolean inWater, Entity directAttackEntity, MovingObjectPosition terrainImpact) {
         MCH_Explosion.ExplosionResult result;
         boolean playSound = (this.isBomblet != 1) || (super.rand.nextInt(3) == 0);
         EntityPlayer creditedPlayer = (this.shootingEntity instanceof EntityPlayer)
             ? (EntityPlayer) this.shootingEntity
             : null;
+        boolean destroyBlocks = expBlock > 0.0F
+            && !this.getInfo().disableDestroyBlock
+            && MCH_Config.Explosion_DestroyBlock.prmBool;
+        if (isExplosionDebugEnabled()) {
+            debugExplosion(
+                "[EXPDBG] newExplosion bullet=%s exp=%.2f expBlock=%.2f info.expBlock=%d inWater=%s type=%s explosionType=%s effectYield=%d disableDestroyBlock=%s isFAE=%s piercing=%d newBreak=%s",
+                this.getClass().getSimpleName(),
+                exp,
+                expBlock,
+                this.getInfo() != null ? this.getInfo().explosionBlock : -1,
+                String.valueOf(inWater),
+                this.getInfo() != null ? this.getInfo().type : "<null>",
+                this.getInfo() != null ? this.getInfo().explosionType : "<null>",
+                this.getInfo() != null ? this.getInfo().effectYield : -1,
+                String.valueOf(this.getInfo() != null && this.getInfo().disableDestroyBlock),
+                String.valueOf(this.getInfo() != null && this.getInfo().isFAE),
+                this.piercing,
+                String.valueOf(this.getInfo() != null && this.getInfo().isNewExplosionBreak)
+            );
+        }
         if (!inWater) {
             //HBM爆炸效果
             if (this.getInfo().explosionType.contains("hbmNT") && MCH_HBMUtil.isHBMLoaded) {
-                Object explosionNTInstance = MCH_HBMUtil.ExplosionNT_instance_init(super.worldObj, null, x, y, z, getInfo().effectYield);
-                if (explosionNTInstance != null && !this.getInfo().disableDestroyBlock) {
-                    MCH_HBMUtil.ExplosionNT_instance_addAttrib(explosionNTInstance, "NOHURT");
-                    MCH_HBMUtil.ExplosionNT_instance_overrideResolutionAndExplode(explosionNTInstance, 64);
+                if (isExplosionDebugEnabled()) {
+                    debugExplosion(
+                        "[EXPDBG] branch=HBM_VNT effectYield=%d disableDestroyBlock=%s",
+                        this.getInfo().effectYield,
+                        String.valueOf(this.getInfo().disableDestroyBlock)
+                    );
                 }
-                if (this.getInfo().explosionType.equals("hbmNT_Bomb")) {
-                    MCH_HBMUtil.ExplosionCreator_composeEffect(worldObj, x + 0.5, y + 1, z + 0.5, getInfo().effectYield);
-                } else if (this.getInfo().explosionType.equals("hbmNT_Shell")) {
-                    MCH_HBMUtil.ExplosionSmallCreator_composeEffect(worldObj, x + 0.5, y + 1, z + 0.5, getInfo().effectYield);
+                java.util.UUID ownerParty = this.shootingEntity != null ? this.shootingEntity.getUniqueID() : null;
+                float hbmExplosionSize = getEffectiveHbmExplosionSize(exp, expBlock);
+                int hbmEffectYield = getEffectiveHbmEffectYield(exp, expBlock);
+                boolean bombEffect = this.getInfo().explosionType.contains("_Bomb");
+                boolean shellEffect = this.getInfo().explosionType.contains("_Shell");
+                Object ExplosionVNT = MCH_HBMUtil.ExplosionVNT(super.worldObj, x, y, z, hbmExplosionSize, ownerParty, this);
+                boolean hbmExplosionHandled = false;
+                if (ExplosionVNT != null) {
+                    hbmExplosionHandled = MCH_HBMUtil.ExplosionVNT_Explode(
+                        ExplosionVNT,
+                        destroyBlocks,
+                        !bombEffect && !shellEffect
+                    );
                 }
-                MCH_ExplosionParam param = MCH_ExplosionParam.builder()
-                    .exploder(this)
-                    .player(creditedPlayer)
-                    .x(x).y(y).z(z)
-                    .size(exp)
-                    .sizeBlock(expBlock)
-                    .isPlaySound(playSound)
-                    .isSmoking(false)
-                    .isFlaming(this.getInfo().flaming)
-                    .isDestroyBlock(false)
-                    .isInWater(false)
-                    .directAttackEntity(directAttackEntity)
-                    .damageVsPlayer(getInfo().explosionDamageVsPlayer)
-                    .damageVsLiving(getInfo().explosionDamageVsLiving)
-                    .damageVsPlane(getInfo().explosionDamageVsPlane)
-                    .damageVsHeli(getInfo().explosionDamageVsHeli)
-                    .damageVsTank(getInfo().explosionDamageVsTank)
-                    .damageVsVehicle(getInfo().explosionDamageVsVehicle)
-                    .damageVsShip(getInfo().explosionDamageVsShip)
-                    .explosionThroughWall(getInfo().explosionThroughWall)
-                    .build();
-                result = MCH_Explosion.newExplosion(super.worldObj, param);
+                if (hbmExplosionHandled) {
+                    // Match the native packet radii in HBM's ExplosionEffectStandard and particle creators.
+                    double nativeRange = 250.0D;
+                    if (bombEffect) {
+                        nativeRange = hbmEffectYield >= 10 ? 350.0D : 300.0D;
+                        MCH_HBMUtil.ExplosionCreator_composeEffect(worldObj, x + 0.5, y + 1, z + 0.5, hbmEffectYield);
+                    } else if (shellEffect) {
+                        nativeRange = 200.0D;
+                        MCH_HBMUtil.ExplosionSmallCreator_composeEffect(worldObj, x + 0.5, y + 1, z + 0.5, hbmEffectYield);
+                    }
+                    MCH_PacketEffectExplosion.sendOutsideTracking(worldObj, x, y, z, hbmExplosionSize, getEntityId(), nativeRange);
+                    if (this.getInfo().explosionType.contains("_frag")) {
+                        MCH_HBMUtil.Frag_Effect(worldObj, x, y, z);
+                    }
+                    if (this.getInfo().explosionType.contains("_WP")) {
+                        MCH_HBMUtil.WP_Effect(worldObj, x, y, z, this.dimension);
+                    }
+                    result = null;
+                    if (directAttackEntity != null) {
+                        this.notifyHitBullet();
+                    }
+                } else {
+                    if (isExplosionDebugEnabled()) {
+                        debugExplosion("[EXPDBG] branch=HBM_VNT_FALLBACK_MCH isDestroyBlock=%s", String.valueOf(destroyBlocks));
+                    }
+                    MCH_ExplosionParam param = MCH_ExplosionParam.builder()
+                        .exploder(this)
+                        .player(creditedPlayer)
+                        .x(x).y(y).z(z)
+                        .size(exp)
+                        .sizeBlock(expBlock)
+                        .isPlaySound(playSound)
+                        .isSmoking(true)
+                        .isFlaming(this.getInfo().flaming)
+                        .isDestroyBlock(destroyBlocks)
+                        .isInWater(false)
+                        .directAttackEntity(directAttackEntity)
+                        .terrainImpact(terrainImpact)
+                        .damageVsPlayer(getInfo().explosionDamageVsPlayer)
+                        .damageVsLiving(getInfo().explosionDamageVsLiving)
+                        .damageVsPlane(getInfo().explosionDamageVsPlane)
+                        .damageVsHeli(getInfo().explosionDamageVsHeli)
+                        .damageVsTank(getInfo().explosionDamageVsTank)
+                        .damageVsVehicle(getInfo().explosionDamageVsVehicle)
+                        .damageVsShip(getInfo().explosionDamageVsShip)
+                        .explosionThroughWall(getInfo().explosionThroughWall)
+                        .explosionThroughWallFactor(getInfo().explosionThroughWallFactor)
+                        .isNewExplosionBreak(getInfo().isNewExplosionBreak)
+                        .build();
+                    result = MCH_Explosion.newExplosion(super.worldObj, param);
+                }
             }
             //普通爆炸效果
             else {
+                if (isExplosionDebugEnabled()) {
+                    debugExplosion("[EXPDBG] branch=MCH_NORMAL isDestroyBlock=%s", String.valueOf(destroyBlocks));
+                }
                 MCH_ExplosionParam param = MCH_ExplosionParam.builder()
                     .exploder(this)
                     .player(creditedPlayer)
@@ -1448,9 +2474,10 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     .isPlaySound(playSound)
                     .isSmoking(true)
                     .isFlaming(this.getInfo().flaming)
-                    .isDestroyBlock(getInfo().explosionBlock > 0)
+                    .isDestroyBlock(destroyBlocks)
                     .isInWater(false)
                     .directAttackEntity(directAttackEntity)
+                    .terrainImpact(terrainImpact)
                     .damageVsPlayer(getInfo().explosionDamageVsPlayer)
                     .damageVsLiving(getInfo().explosionDamageVsLiving)
                     .damageVsPlane(getInfo().explosionDamageVsPlane)
@@ -1459,11 +2486,16 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     .damageVsVehicle(getInfo().explosionDamageVsVehicle)
                     .damageVsShip(getInfo().explosionDamageVsShip)
                     .explosionThroughWall(getInfo().explosionThroughWall)
+                    .explosionThroughWallFactor(getInfo().explosionThroughWallFactor)
+                    .isNewExplosionBreak(getInfo().isNewExplosionBreak)
                     .build();
                 result = MCH_Explosion.newExplosion(super.worldObj, param);
             }
         } else {
             //水下爆炸
+            if (isExplosionDebugEnabled()) {
+                debugExplosion("[EXPDBG] branch=MCH_WATER isDestroyBlock=%s", String.valueOf(destroyBlocks));
+            }
             MCH_ExplosionParam param = MCH_ExplosionParam.builder()
                 .exploder(this)
                 .player(creditedPlayer)
@@ -1473,9 +2505,10 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 .isPlaySound(playSound)
                 .isSmoking(true)
                 .isFlaming(this.getInfo().flaming)
-                .isDestroyBlock(getInfo().explosionBlock > 0)
+                .isDestroyBlock(destroyBlocks)
                 .isInWater(true)
                 .directAttackEntity(directAttackEntity)
+                .terrainImpact(terrainImpact)
                 .damageVsPlayer(getInfo().explosionDamageVsPlayer)
                 .damageVsLiving(getInfo().explosionDamageVsLiving)
                 .damageVsPlane(getInfo().explosionDamageVsPlane)
@@ -1484,20 +2517,68 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 .damageVsVehicle(getInfo().explosionDamageVsVehicle)
                 .damageVsShip(getInfo().explosionDamageVsShip)
                 .explosionThroughWall(getInfo().explosionThroughWall)
+                .explosionThroughWallFactor(getInfo().explosionThroughWallFactor)
+                .isNewExplosionBreak(getInfo().isNewExplosionBreak)
                 .build();
             result = MCH_Explosion.newExplosion(super.worldObj, param);
         }
 
-        if (this.getInfo().nukeYield > 0 && MCH_HBMUtil.isHBMLoaded) {
-            if (!this.getInfo().nukeEffectOnly) {
-                worldObj.spawnEntityInWorld((Entity) MCH_HBMUtil.EntityNukeExplosionMK5_statFac(super.worldObj, this.getInfo().nukeYield, this.posX + 0.5, this.posY + 0.5, this.posZ + 0.5));
+        if (!super.worldObj.isRemote) {
+            if (this.getInfo().enableNuke) {
+                float nukeScale = MathHelper.clamp_float(
+                    (float) (Math.sqrt(Math.max(1.0F, exp)) * 0.22D * this.getInfo().nukeEffectScale),
+                    0.6F,
+                    6.0F
+                );
+                EntityNukeTorex torex = new EntityNukeTorex(super.worldObj)
+                    .setScale(nukeScale)
+                    .setType(getInfo().effectYield);
+                torex.setPosition(this.posX + 0.5D, this.posY + 0.5D, this.posZ + 0.5D);
+                torex.ignoreFrustumCheck = true;
+                super.worldObj.spawnEntityInWorld(torex);
+                EntityNukeTorex.setTrackingRange(super.worldObj, torex, 1000);
+
+                if (this.getInfo().enableNukeFlash) {
+                    MCH_PacketEffectNukeFlash.send(
+                        this,
+                        this.posX + 0.5D,
+                        this.posY + 0.5D,
+                        this.posZ + 0.5D,
+                        exp,
+                        this.getInfo().nukeFlashRadiusFactor,
+                        this.getInfo().nukeFlashDurationMin,
+                        this.getInfo().nukeFlashDurationMax
+                    );
+                }
+            } else if (this.getInfo().nukeYield > 0 && MCH_HBMUtil.isHBMLoaded) {
+                if (!this.getInfo().nukeEffectOnly) {
+                    java.util.UUID ownerParty = this.shootingEntity != null ? this.shootingEntity.getUniqueID() : null;
+                    Object nukeExplosion = MCH_HBMUtil.EntityNukeExplosionMK5_statFac(super.worldObj, this.getInfo().nukeYield, this.posX + 0.5, this.posY + 0.5, this.posZ + 0.5, ownerParty);
+                    if (nukeExplosion instanceof Entity) {
+                        worldObj.spawnEntityInWorld((Entity)nukeExplosion);
+                    }
+                }
+                MCH_HBMUtil.EntityNukeTorex_statFac(super.worldObj, this.posX + 0.5, this.posY + 0.5, this.posZ + 0.5, (float) this.getInfo().nukeYield, getInfo().effectYield);
             }
-            //EntityNukeTorex.statFac(super.worldObj, this.posX + 0.5, this.posY + 0.5, this.posZ + 0.5, (float) this.getInfo().nukeYield, 0);
-            MCH_HBMUtil.EntityNukeTorex_statFac(super.worldObj, this.posX + 0.5, this.posY + 0.5, this.posZ + 0.5, (float) this.getInfo().nukeYield, getInfo().effectYield);
         }
 
         if (this.getInfo().chemYield > 0 && MCH_HBMUtil.isHBMLoaded) {
-            MCH_HBMUtil.ExplosionChaos_spawnClorine(super.worldObj, posX, posY + 0.5, posZ, this.getInfo().chemYield);
+            Entity explosionSource = this.shootingEntity != null ? this.shootingEntity : this;
+            java.util.UUID ownerParty = explosionSource != null ? explosionSource.getUniqueID() : null;
+
+            int contamRadius = Math.max(16, this.getInfo().chemYield + 16);
+            java.util.Set<net.minecraft.world.ChunkCoordIntPair> protectedChunks =
+                    MCH_HBMUtil.getContamProtectedChunksWGC(
+                            ownerParty,
+                            super.worldObj,
+                            (int)Math.floor(this.posX),
+                            (int)Math.floor(this.posZ),
+                            contamRadius
+                    );
+
+            if (protectedChunks == null || protectedChunks.isEmpty()) {
+                MCH_HBMUtil.ExplosionChaos_spawnClorine(super.worldObj, posX, posY + 0.5, posZ, this.getInfo().chemYield);
+            }
         }
 
 
@@ -1506,6 +2587,39 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
 
         return result;
+    }
+
+    private float getEffectiveHbmExplosionSize(float exp, float expBlock) {
+        if (this.getInfo() != null && this.getInfo().effectYield > 0) {
+            return (float)this.getInfo().effectYield;
+        }
+        return Math.max(1.0F, Math.max(exp, expBlock));
+    }
+
+    private int getEffectiveHbmEffectYield(float exp, float expBlock) {
+        if (this.getInfo() != null && this.getInfo().effectYield > 0) {
+            return this.getInfo().effectYield;
+        }
+        return Math.max(1, MathHelper.ceiling_float_int(Math.max(exp, expBlock)));
+    }
+
+    public static void setExplosionDebugEnabled(boolean enabled) {
+        explosionDebugEnabled = enabled;
+        MCH_ExplosionDebug.setEnabled(enabled);
+        if (enabled) {
+            MCH_ExplosionDebug.appendRaw("[EXPDBG] enabled");
+        } else {
+            MCH_ExplosionDebug.appendRaw("[EXPDBG] disabled");
+        }
+    }
+
+    public static boolean isExplosionDebugEnabled() {
+        return explosionDebugEnabled;
+    }
+
+    private void debugExplosion(String format, Object... data) {
+        MCH_Lib.Log(format, data);
+        MCH_ExplosionDebug.append(format, data);
     }
 
     public void playExplosionSound() {
@@ -1533,9 +2647,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
         if (this.isEntityInvulnerable()) {
             return false;
-        } else if (!super.worldObj.isRemote && par2 > 0.0F && ds.getDamageType().equalsIgnoreCase("thrown")) {
+        } else if (!super.worldObj.isRemote && par2 > 0.0F && ds.getDamageType().equalsIgnoreCase("thrown")
+            && (this.isInterceptable() || isSelfMissileCollisionPair(ds.getSourceOfDamage()))) {
             this.setBeenAttacked();
-            MovingObjectPosition m = new MovingObjectPosition((int) (super.posX + 0.5D), (int) (super.posY + 0.5D), (int) (super.posZ + 0.5D), 0, Vec3.createVectorHelper(super.posX + 0.5D, super.posY + 0.5D, super.posZ + 0.5D));
+            MovingObjectPosition m = new MovingObjectPosition((int) super.posX, (int) super.posY, (int) super.posZ,
+                0, Vec3.createVectorHelper(super.posX, super.posY, super.posZ));
             this.onImpact(m, 1.0F);
             return true;
         } else {
@@ -1567,7 +2683,16 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
 
     protected void scanForTargets() {
-        if (numLockedChaff >= getInfo().numLockedChaffMax) {
+        if (!this.worldObj.isRemote && this.radarNotchTarget != null) return;
+        if (this.isRadarGuidanceJammed()) {
+            this.setTargetEntity(null);
+            return;
+        }
+        boolean radarCountermeasureSensitive = getInfo().isRadarMissile || getInfo().activeRadar
+            || getInfo().passiveRadar || getInfo().semiActiveRadar;
+        if (this.countermeasureDiversionActive && radarCountermeasureSensitive
+            && (getInfo().chaffDiversionChance >= 0.0F
+                || numLockedChaff >= getInfo().numLockedChaffMax)) {
             setTargetEntity(null);
             return;
         }
@@ -1582,31 +2707,24 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         if (list != null && !list.isEmpty()) {
             double closestAngle = Double.MAX_VALUE;
             Entity closestTarget = null;
-
-            // 记录最近的箔条及其距离
-            double nearestChaffDistSq = Double.MAX_VALUE;
-            Entity nearestChaff = null;
+            double closestArmScore = Double.MAX_VALUE;
+            Entity closestArmTarget = null;
 
             for (Entity entity : list) {
+                if (this.isTargetNotching(entity) || this.isTargetJammingRadar(entity)) continue;
+                // Active seekers may reacquire after launch, so keep the same
+                // no-player rule here as the launch-time guidance system.
+                if (entity instanceof EntityPlayer) {
+                    continue;
+                }
+                if (getInfo().antiRadiationMissile && this.getDistanceSqToEntity(entity) > range * range) {
+                    continue;
+                }
                 // AA 导弹的目标判定
                 if (this instanceof MCH_EntityAAMissile) {
-                    // 发现箔条时先处理
-                    if (entity instanceof MCH_EntityChaff) {
-                        // 计算与导弹方向的夹角，确保在锁定范围内
-                        double dx = entity.posX - super.posX;
-                        double dy = entity.posY - super.posY;
-                        double dz = entity.posZ - super.posZ;
-                        Vector3f targetDir = new Vector3f((float) dx, (float) dy, (float) dz);
-                        double angle = Math.abs(Vector3f.angle(missileDirection, targetDir));
-                        if (angle > Math.toRadians(getInfo().maxDegreeOfMissile)) continue;
-                        double distSq = dx * dx + dy * dy + dz * dz;
-                        if (distSq < nearestChaffDistSq) {
-                            nearestChaffDistSq = distSq;
-                            nearestChaff = entity;
-                        }
-                    }
-                    // 未发现箔条时按原有逻辑扫描飞机
-                    else if (entity instanceof MCH_EntityAircraft) {
+                    boolean canScanMissiles = getInfo().canLockMissile && (getInfo().activeRadar || getInfo().semiActiveRadar);
+                    if (entity instanceof MCH_EntityAircraft) {
+                        MCH_EntityAircraft ac = (MCH_EntityAircraft) entity;
                         if (W_Entity.isEqual(entity, shootingAircraft)) continue;
                         if (shootingEntity instanceof EntityLivingBase && entity.riddenByEntity instanceof EntityPlayer
                             && ((EntityPlayer) entity.riddenByEntity).isOnSameTeam((EntityLivingBase) shootingEntity)) {
@@ -1620,42 +2738,116 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                         double dz = entity.posZ - super.posZ;
                         Vector3f targetDir = new Vector3f((float) dx, (float) dy, (float) dz);
                         double angle = Math.abs(Vector3f.angle(missileDirection, targetDir));
-                        if (angle > Math.toRadians(getInfo().maxDegreeOfMissile)) continue;
+                        if (angle > Math.toRadians(this.getCurrentMaxDegreeOfMissile())) continue;
 
+                        boolean antiRadiation = getInfo().antiRadiationMissile;
+                        if (antiRadiation) {
+                            if (isFriendlyArmEmitterSource(ac)) {
+                                continue;
+                            }
+                            boolean hojEmitter = ac.isECMJammerUsing();
+                            if (!isArmEmitterRadiatingSource(ac)) {
+                                continue;
+                            }
+                            double distSq = dx * dx + dy * dy + dz * dz;
+                            double rangeNorm = range > 0.0D ? Math.min(1.0D, distSq / (range * range)) : 1.0D;
+                            double armScore = angle + rangeNorm * 0.15D;
+                            if (hojEmitter) {
+                                // HOJ: jammer-on emitters get the highest acquisition priority.
+                                armScore -= Math.toRadians(180.0D);
+                            }
+                            if (armScore < closestArmScore) {
+                                closestArmScore = armScore;
+                                closestArmTarget = entity;
+                            }
+                        } else if (angle < closestAngle) {
+                            closestAngle = angle;
+                            closestTarget = entity;
+                        }
+                    }
+                    // Active/semi-active radar can optionally include missiles in autonomous scan.
+                    else if (canScanMissiles && entity instanceof MCH_EntityBaseBullet
+                        && (entity instanceof MCH_EntityAAMissile || entity instanceof MCH_EntityATMissile
+                        || entity instanceof MCH_EntityASMissile || entity instanceof MCH_EntityTvMissile)) {
+                        MCH_EntityBaseBullet bullet = (MCH_EntityBaseBullet) entity;
+                        if (bullet.isDead || W_Entity.isEqual(entity, this)) continue;
+                        if (W_Entity.isEqual(entity, shootingAircraft)) continue;
+                        if (W_Entity.isEqual(entity, shootingEntity)) continue;
+                        if (shootingEntity != null && W_Entity.isEqual(bullet.shootingEntity, shootingEntity)) continue;
+                        if (shootingEntity instanceof EntityLivingBase && bullet.shootingEntity instanceof EntityLivingBase
+                            && ((EntityLivingBase) bullet.shootingEntity).isOnSameTeam((EntityLivingBase) shootingEntity)) {
+                            continue;
+                        }
+                        double dx = entity.posX - super.posX;
+                        double dy = entity.posY - super.posY;
+                        double dz = entity.posZ - super.posZ;
+                        Vector3f targetDir = new Vector3f((float) dx, (float) dy, (float) dz);
+                        double angle = Math.abs(Vector3f.angle(missileDirection, targetDir));
+                        if (angle > Math.toRadians(this.getCurrentMaxDegreeOfMissile())) continue;
                         if (angle < closestAngle) {
                             closestAngle = angle;
                             closestTarget = entity;
                         }
                     }
                 }
-                // AT 导弹的逻辑不变…
+                // AT 导弹：只对地面上的 MCH_EntityAircraft 进行主动雷达搜索
+                // AT missile HARM-style active scan:
+                // only radiating ground vehicles/tanks
+                // AT missile active scan
                 else if (this instanceof MCH_EntityATMissile) {
-                    // 保持原有地面目标选择逻辑
                     if (entity instanceof MCH_EntityAircraft) {
                         MCH_EntityAircraft ac = (MCH_EntityAircraft) entity;
+
                         if (W_Entity.isEqual(entity, shootingAircraft)) continue;
-                        if (shootingEntity instanceof EntityLivingBase && entity.riddenByEntity instanceof EntityPlayer
-                            && ((EntityPlayer) entity.riddenByEntity).isOnSameTeam((EntityLivingBase) shootingEntity)) {
+
+                        if (shootingEntity instanceof EntityLivingBase
+                                && entity.riddenByEntity instanceof EntityPlayer
+                                && ((EntityPlayer) entity.riddenByEntity).isOnSameTeam((EntityLivingBase) shootingEntity)) {
                             continue;
                         }
-                        boolean isTargetOnGround = MCH_WeaponGuidanceSystem.isEntityOnGround(entity, getInfo().lockMinHeight);
-                        if (!isTargetOnGround) continue;
-                        if (getInfo().antiRadiationMissile) {
-                            if (ac.isECMJammerUsing() || !ac.getAcInfo().hasRWR) {
+                        boolean antiRadiation = getInfo().antiRadiationMissile;
+                        if (antiRadiation) {
+                            if (!(ac instanceof MCH_EntityTank || ac instanceof MCH_EntityVehicle)) {
+                                continue;
+                            }
+                        } else {
+                            boolean isTargetOnGround = MCH_WeaponGuidanceSystem.isEntityOnGround(entity, getInfo().lockMinHeight);
+                            if (!isTargetOnGround) continue;
+                        }
+                        if (antiRadiation) {
+                            if (isFriendlyArmEmitterSource(ac)) {
+                                continue;
+                            }
+                            boolean hojEmitter = ac.isECMJammerUsing();
+                            if (!isArmEmitterRadiatingSource(ac)) {
                                 continue;
                             }
                         }
+
                         double dx = entity.posX - super.posX;
                         double dy = entity.posY - super.posY;
                         double dz = entity.posZ - super.posZ;
                         Vector3f targetDirection = new Vector3f((float) dx, (float) dy, (float) dz);
                         double angle = Math.abs(Vector3f.angle(missileDirection, targetDirection));
-                        if (angle > Math.toRadians(getInfo().maxDegreeOfMissile)) continue;
-                        if (angle < closestAngle) {
+                        if (angle > Math.toRadians(this.getCurrentMaxDegreeOfMissile())) continue;
+                        if (antiRadiation) {
+                            double distSq = dx * dx + dy * dy + dz * dz;
+                            double rangeNorm = range > 0.0D ? Math.min(1.0D, distSq / (range * range)) : 1.0D;
+                            double armScore = angle + rangeNorm * 0.15D;
+                            if (ac.isECMJammerUsing()) {
+                                // HOJ: jammer-on emitters get the highest acquisition priority.
+                                armScore -= Math.toRadians(180.0D);
+                            }
+                            if (armScore < closestArmScore) {
+                                closestArmScore = armScore;
+                                closestArmTarget = entity;
+                            }
+                        } else if (angle < closestAngle) {
                             closestAngle = angle;
                             closestTarget = entity;
                         }
-                    } else if (!getInfo().ridableOnly && entity instanceof EntityLivingBase && entity.ridingEntity == null) {
+                    } else if (!getInfo().antiRadiationMissile && !getInfo().isHeatSeekerMissile && !getInfo().ridableOnly
+                        && entity instanceof EntityLivingBase && entity.ridingEntity == null) {
                         if (W_Entity.isEqual(entity, shootingEntity)) continue;
                         if (shootingEntity instanceof EntityLivingBase && ((EntityLivingBase) entity).isOnSameTeam((EntityLivingBase) shootingEntity)) {
                             continue;
@@ -1667,20 +2859,28 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                         double dz = entity.posZ - super.posZ;
                         Vector3f targetDirection = new Vector3f((float) dx, (float) dy, (float) dz);
                         double angle = Math.abs(Vector3f.angle(missileDirection, targetDirection));
-                        if (angle > Math.toRadians(getInfo().maxDegreeOfMissile)) continue;
+                        if (angle > Math.toRadians(this.getCurrentMaxDegreeOfMissile())) continue;
                         if (angle < closestAngle) {
                             closestAngle = angle;
                             closestTarget = entity;
                         }
                     }
+                    // IR AT terminal seekers deliberately have no living-entity fallback.
                 }
             }
-            // 优先锁定箔条
-            if (nearestChaff != null) {
-                targetEntity = nearestChaff;
-                numLockedChaff++;
+            // ARM always prioritizes radiating emitters once detected.
+            if (getInfo().antiRadiationMissile && closestArmTarget != null) {
+                setTargetEntity(closestArmTarget);
+                armHojCepActive = (closestArmTarget instanceof MCH_EntityAircraft) && ((MCH_EntityAircraft)closestArmTarget).isECMJammerUsing();
+                if (getInfo().activeRadar) {
+                    setActiveRadarCaptured(true);
+                }
             } else if (closestTarget != null) {
-                targetEntity = closestTarget;
+                setTargetEntity(closestTarget);
+                armHojCepActive = false;
+                if (getInfo().activeRadar) {
+                    setActiveRadarCaptured(true);
+                }
             }
         }
     }
@@ -1688,7 +2888,9 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void onUpdateSpreader() {
         if (!super.worldObj.isRemote) {
-            if (this.getInfo().spawnBulletInAir && this.spawnedBulletNum < getInfo().spawnBulletMaxNum && !super.isDead) {
+            boolean canSpawnBulletInAir = this.getInfo().spawnBulletInAir;
+            boolean canSpawnAhead = this.getInfo().ahead && this.aheadTriggered;
+            if ((canSpawnBulletInAir || canSpawnAhead) && this.spawnedBulletNum < getInfo().spawnBulletMaxNum && !super.isDead) {
                 if (this.ticksExisted > 5 && this.ticksExisted % getInfo().spawnBulletIntervalTick == 0) {
                     ++this.spawnedBulletNum;
                     for (int i = 0; i < this.getInfo().spawnBulletPerNum; ++i) {
@@ -1729,13 +2931,22 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
      * 近炸检测（使用插值计算）
      */
     private void onUpdateProximityFuse() {
-
-        if (getInfo().proximityFuseTick < 0 || ticksExisted <= getInfo().proximityFuseTick) {
+        if (this instanceof MCH_EntityTvMissile && ((MCH_EntityTvMissile) this).isPlayerControlledTv()) return;
+        if (this.isRadarGuidanceJammed() || getInfo().proximityFuseTick < 0 || ticksExisted <= getInfo().proximityFuseTick) {
             return;
         }
 
         if (getInfo().proximityFuseDist <= 0) {
             return;
+        }
+
+        // For AHEAD-capable weapons, ProximityFuseDist is treated as pre-airburst lead distance
+        // and should only work when radar fire-control has produced a valid airburst solution.
+        if (getInfo().ahead) {
+            int abDist = this.airburstDist;
+            if (abDist <= 5 || abDist >= 3000) {
+                return;
+            }
         }
 
         float searchRange = getInfo().proximityFuseDist * 5f;
@@ -1772,7 +2983,20 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 continue;
             }
 
-            if(MCH_WeaponGuidanceSystem.isEntityOnGround(entity, getInfo().proximityFuseHeight)) {
+            boolean isAircraftTarget = entity instanceof MCH_EntityAircraft;
+            boolean isLockedMissileTarget =
+                entity instanceof MCH_IMissile
+                    && this.targetEntity != null
+                    && !this.targetEntity.isDead
+                    && W_Entity.isEqual(entity, this.targetEntity);
+
+            // Keep legacy aircraft proximity behavior, and extend to locked missile targets only.
+            if (!isAircraftTarget && !isLockedMissileTarget) {
+                continue;
+            }
+
+            if (isAircraftTarget && (this.isTargetJammingRadar(entity)
+                || MCH_WeaponGuidanceSystem.isEntityOnGround(entity, getInfo().proximityFuseHeight))) {
                 continue;
             }
 
@@ -1840,15 +3064,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
                     if (!this.worldObj.isRemote) {
                         MCH_Explosion.ExplosionResult result = null;
-                        if (this.getInfo().explosion > 0) {
+                        if (this.getInfo().explosionAirburst > 0) {
                             result = this.newExplosion(ex, ey, ez, getInfo().explosionAirburst,
                                 (float) this.getInfo().explosionBlock, false);
                         } else if (this.explosionPower < 0) {
                             this.playExplosionSound();
-                        }
-
-                        if (this.getInfo() != null && this.getInfo().enableChunkLoader) {
-                            this.clearChunkLoaders();
                         }
 
                         if (this.getInfo() != null) {
@@ -1863,6 +3083,12 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                             float damage = MCH_Config.applyDamageVsEntity(entity, ds, this.getInfo().proximityFuseDamage);
                             damage *= this.getInfo() != null ? this.getInfo().getDamageFactor(entity) : 1.0F;
                             entity.attackEntityFrom(ds, damage);
+
+                            // Locked missile targets should be killable by proximity trigger even with low blast damage setup.
+                            if (isLockedMissileTarget && entity instanceof MCH_EntityBaseBullet) {
+                                ((MCH_EntityBaseBullet) entity).setDead();
+                            }
+
                             if(damage > 0) {
                                 this.notifyHitBullet();
                             }

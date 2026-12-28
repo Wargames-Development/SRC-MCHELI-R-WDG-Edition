@@ -4,25 +4,35 @@ import mcheli.MCH_Camera;
 import mcheli.MCH_I18n;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
-import mcheli.gui.MCH_Gui;
+import mcheli.render.MCH_MarkerProjection;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.wrapper.W_Render;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.client.gui.FontRenderer;
-import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.Vec3;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
+import java.nio.FloatBuffer;
 import java.util.List;
 
 public class MCH_RenderLockBox extends W_Render {
+    private static final float BOX_HALF_SIZE = 6.0F;
+    private static final FloatBuffer modelview = BufferUtils.createFloatBuffer(16);
+    private static final FloatBuffer projection = BufferUtils.createFloatBuffer(16);
+    private static final double[] eye = new double[3];
 
     public static void renderGuidanceHUD() {
+        renderGuidanceHUD(RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ, 1.0F);
+    }
+
+    public static void renderGuidanceHUD(double originX, double originY, double originZ, float partialTicks) {
         EntityClientPlayerMP player = Minecraft.getMinecraft().thePlayer;
         if (player == null) return;
         MCH_EntityAircraft ac = null;
@@ -34,123 +44,110 @@ public class MCH_RenderLockBox extends W_Render {
             ac = ((MCH_EntityUavStation) player.ridingEntity).getControlAircract();
         }
         if (ac == null) return;
-        MCH_IGuidanceSystem guidanceSystem = ac.getCurrentWeapon(player).getCurrentWeapon().getGuidanceSystem();
-        if (guidanceSystem == null) {
-            return;
-        }
+        MCH_WeaponSet weapons = ac.getCurrentWeapon(player);
+        if (weapons == null || weapons.getCurrentWeapon() == null) return;
+        MCH_IGuidanceSystem guidanceSystem = weapons.getCurrentWeapon().getGuidanceSystem();
+        if (!(guidanceSystem instanceof MCH_LaserGuidanceSystem)) return;
+        MCH_LaserGuidanceSystem laser = (MCH_LaserGuidanceSystem) guidanceSystem;
+        if (!laser.shouldDrawMarker(player)) return;
 
-        if (guidanceSystem instanceof MCH_LaserGuidanceSystem) {
+        boolean pending = !laser.targetConfirmed;
+        boolean thermal = MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION;
+        Vec3 vehiclePoint = laser.getGunnerTrackedPoint(player, partialTicks);
+        double lockPosX = vehiclePoint == null ? laser.getLockPosX() : vehiclePoint.xCoord;
+        double lockPosY = vehiclePoint == null ? laser.getLockPosY() : vehiclePoint.yCoord;
+        double lockPosZ = vehiclePoint == null ? laser.getLockPosZ() : vehiclePoint.zCoord;
+        double x = lockPosX - originX;
+        double y = lockPosY - originY;
+        double z = lockPosZ - originZ;
 
-            if (!((MCH_LaserGuidanceSystem) guidanceSystem).targeting) return;
+        modelview.clear();
+        projection.clear();
+        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, modelview);
+        GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, projection);
+        Vec3 offset = MCH_MarkerProjection.screenOffset(modelview, projection, x, y, z);
+        if (offset == null || !MCH_MarkerProjection.eye(modelview, eye)) return;
 
-            double lockPosX = guidanceSystem.getLockPosX();
-            double lockPosY = guidanceSystem.getLockPosY();
-            double lockPosZ = guidanceSystem.getLockPosZ();
+        Minecraft mc = Minecraft.getMinecraft();
+        ScaledResolution screen = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+        double halfWidth = screen.getScaledWidth_double() * 0.5D;
+        double halfHeight = screen.getScaledHeight_double() * 0.5D;
+        double screenX = offset.xCoord * halfWidth;
+        double screenY = offset.yCoord * halfHeight;
+        if (Math.abs(screenX) > halfWidth + BOX_HALF_SIZE || Math.abs(screenY) > halfHeight + BOX_HALF_SIZE) return;
 
-            double posX = RenderManager.renderPosX;
-            double posY = RenderManager.renderPosY;
-            double posZ = RenderManager.renderPosZ;
+        double dx = x - eye[0];
+        double dy = y - eye[1];
+        double dz = z - eye[2];
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        boolean jammed = !thermal && !pending && isJammed(player, lockPosX, lockPosY, lockPosZ);
+        int color = thermal ? 0xffffff : pending ? 0xffcc66 : jammed ? 0xff0000 : 0x00ff00;
+        String label = !thermal && pending ? "..." : jammed ? MCH_I18n.format("message.mcheli.jamming")
+            : String.format("%.1fm", distance);
 
-            RenderManager rm = RenderManager.instance;
-            double distance = Math.sqrt(Math.pow(lockPosX - posX, 2) + Math.pow(lockPosY - posY, 2) + Math.pow(lockPosZ - posZ, 2));
-
-            double x = lockPosX - posX;
-            double y = lockPosY - posY;
-            double z = lockPosZ - posZ;
-
-            if (distance > 1000) return;
-
-            boolean jammed = false;
-            {
-                double r = 6.0D;
-                AxisAlignedBB aabb = AxisAlignedBB.getBoundingBox(lockPosX - r, lockPosY - r, lockPosZ - r, lockPosX + r, lockPosY + r, lockPosZ + r);
-                List list = player.worldObj.getEntitiesWithinAABB(mcheli.aircraft.MCH_EntityAircraft.class, aabb);
-                for (Object o : list) {
-                    MCH_EntityAircraft veh = (MCH_EntityAircraft) o;
-                    if (veh != null && veh.getAcInfo() != null && (veh.getAcInfo().hasPhotoelectricJammer || veh.isECMJammerUsing())) {
-                        jammed = true;
-                        break;
-                    }
-                }
-            }
-
-            GL11.glPushMatrix();
-            GL11.glTranslatef((float) x, (float) y, (float) z);
-            GL11.glNormal3f(0.0F, 1.0F, 0.0F);
-            GL11.glRotatef(-rm.playerViewY, 0.0F, 1.0F, 0.0F);
-            GL11.glRotatef(rm.playerViewX, 1.0F, 0.0F, 0.0F);
-            GL11.glScalef(-0.02666667F, -0.02666667F, 0.02666667F);
-            GL11.glDisable(2896);
+        // Project only the designation point. Draw the box and its label in GUI pixels.
+        int matrixMode = GL11.glGetInteger(GL11.GL_MATRIX_MODE);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT
+            | GL11.GL_CURRENT_BIT | GL11.GL_LINE_BIT | GL11.GL_TEXTURE_BIT);
+        GL11.glMatrixMode(GL11.GL_PROJECTION);
+        GL11.glPushMatrix();
+        GL11.glLoadIdentity();
+        GL11.glOrtho(-halfWidth, halfWidth, halfHeight, -halfHeight, -1.0D, 1.0D);
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        GL11.glPushMatrix();
+        GL11.glLoadIdentity();
+        try {
+            GL11.glTranslated(screenX, screenY, 0.0D);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_FOG);
             GL11.glDepthMask(false);
-            GL11.glEnable(3042);
-            GL11.glBlendFunc(770, 771);
-            GL11.glDisable(3553);
-            GL11.glDisable(2929);
-            if (MCH_Camera.currentCameraMode == MCH_Camera.MODE_THERMALVISION) {
-                RenderHelper.disableStandardItemLighting();
-                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
-                GL11.glColor4f(1000F, 0F, 1000F, 1.0F);
-            }
-            int prevWidth = GL11.glGetInteger(2849);
-            float minDistance = 50.0F;
-            float size1 = 20.0F;
-            float maxDistance = 300.0F;
-            float maxSize = 100.0F;
-            float size = size1 + (float) ((distance - minDistance) / (maxDistance - minDistance)) * (maxSize - size1);
-            size = Math.max(size1, Math.min(maxSize, size));
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glLineWidth(screen.getScaleFactor() * 1.5F);
 
-            Tessellator tessellator = Tessellator.instance;
-            tessellator.startDrawing(2);
-            tessellator.setBrightness(240);
+            Tessellator tess = Tessellator.instance;
+            tess.startDrawing(GL11.GL_LINE_LOOP);
+            tess.setColorRGBA_I(color, pending ? 140 : 255);
+            tess.addVertex(-BOX_HALF_SIZE, -BOX_HALF_SIZE, 0.0D);
+            tess.addVertex(-BOX_HALF_SIZE, BOX_HALF_SIZE, 0.0D);
+            tess.addVertex(BOX_HALF_SIZE, BOX_HALF_SIZE, 0.0D);
+            tess.addVertex(BOX_HALF_SIZE, -BOX_HALF_SIZE, 0.0D);
+            tess.draw();
 
-            GL11.glLineWidth((float) MCH_Gui.scaleFactor * 1.5F);
-            if (jammed) {
-                tessellator.setColorRGBA_F(1.0F, 0.0F, 0.0F, 1.0F);
-            } else {
-                tessellator.setColorRGBA_F(0.0F, 1.0F, 0.0F, 1.0F);
-            }
-
-            tessellator.addVertex(-size - 1.0F, -size, 0.0D);
-            tessellator.addVertex(-size - 1.0F, size, 0.0D);
-            tessellator.addVertex(size + 1.0F, size, 0.0D);
-            tessellator.addVertex(size + 1.0F, -size, 0.0D);
-            tessellator.draw();
-
-            if (distance > 10) {
-                FontRenderer fontRenderer = Minecraft.getMinecraft().fontRenderer;
-                {
-                    GL11.glPushMatrix();
-                    GL11.glTranslatef(0.0F, size + 1.0F, 0.0F);
-                    float fontSize = 5.0F + (float) ((distance - 10.0D) / (300.0D - 10.0D)) * (40.0F - 5.0F);
-                    fontSize = Math.max(5.0F, Math.min(40.0F, fontSize));
-                    String text;
-                    int color;
-                    if (jammed) {
-                        text = MCH_I18n.format("message.mcheli.jamming");
-                        color = 0xff0000;
-                    } else {
-                        text = String.format("%.1f", distance);
-                        color = 0x00ff00;
-                    }
-                    GL11.glScalef(fontSize, fontSize, fontSize);
-                    fontRenderer.drawString(text, -fontRenderer.getStringWidth(text) / 2, 0, color);
-                    GL11.glPopMatrix();
-                }
-            }
-
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            FontRenderer font = mc.fontRenderer;
+            int textWidth = font.getStringWidth(label);
+            int gap = (int) BOX_HALF_SIZE + 4;
+            int labelX = screenX + gap + textWidth + 2 <= halfWidth ? gap : -gap - textWidth;
+            font.drawString(label, labelX, -font.FONT_HEIGHT / 2, color, thermal);
+        } finally {
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glPopMatrix();
-            GL11.glLineWidth((float) prevWidth);
-            GL11.glEnable(3553);
-            GL11.glDepthMask(true);
-            GL11.glEnable(2896);
-            GL11.glDisable(3042);
-            GL11.glEnable(2929);
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glPopMatrix();
+            GL11.glMatrixMode(matrixMode);
+            GL11.glPopAttrib();
         }
+    }
+
+    private static boolean isJammed(EntityClientPlayerMP player, double x, double y, double z) {
+        double radius = 6.0D;
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(x - radius, y - radius, z - radius,
+            x + radius, y + radius, z + radius);
+        List<?> nearby = player.worldObj.getEntitiesWithinAABB(MCH_EntityAircraft.class, area);
+        for (Object entity : nearby) {
+            MCH_EntityAircraft aircraft = (MCH_EntityAircraft) entity;
+            if (aircraft.getAcInfo() != null && (aircraft.getAcInfo().hasPhotoelectricJammer || aircraft.isUsingFlareType(10))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
     public void doRender(Entity entity, double posX, double posY, double posZ, float par8, float tickTime) {
-        renderGuidanceHUD();
+        // The HUD overlay draws once, independently of this entity's chunk/frustum culling.
     }
 }

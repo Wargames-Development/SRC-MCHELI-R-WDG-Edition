@@ -28,6 +28,8 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
     public Entity lastLockEntity;
     protected Entity user;
     private Entity targetEntity;
+    public boolean playDefaultLockSounds = true;
+    boolean groundVehicleOnly;
 
 
     public MCH_WeaponGuidanceSystem() {
@@ -77,7 +79,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
 
     public static boolean inLockAngle(Entity entity, float rotationYaw, float rotationPitch, Entity target, float lockAng) {
         double dx = target.posX - entity.posX;
-        double dy = target.posY + (double) (target.height / 2.0F) - entity.posY;
+        double dy = target.posY + (double) (target.height / 2.0F) - getLockOriginY(entity);
         double dz = target.posZ - entity.posZ;
         float entityYaw = (float) MCH_Lib.getRotate360((double) rotationYaw);
         float targetYaw = (float) MCH_Lib.getRotate360(Math.atan2(dz, dx) * 180.0D / 3.141592653589793D);
@@ -88,14 +90,54 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
         return (diffYaw < lockAng || diffYaw > 360.0F - lockAng) && Math.abs(diffPitch) < lockAng;
     }
 
+    private static double getLockOriginY(Entity entity) {
+        // A handheld seeker's sight starts at the player's eyes, not their feet.
+        return entity.posY + (entity instanceof EntityPlayer ? entity.getEyeHeight() : 0.0F);
+    }
+
+    static boolean hasLockLineOfSight(Entity origin, Entity target) {
+        World world = origin.worldObj;
+        Vec3 from = W_WorldFunc.getWorldVec3(world, origin.posX, getLockOriginY(origin), origin.posZ);
+        Vec3 to = W_WorldFunc.getWorldVec3(world, target.posX, target.posY + target.height * 0.5D, target.posZ);
+        MovingObjectPosition hit = W_WorldFunc.clip(world, from, to, false, true, false);
+        return hit == null || W_MovingObjectPosition.isHitTypeEntity(hit);
+    }
+
+    public static boolean inLockCone(Entity origin, float yaw, float pitch, Entity target, float angle) {
+        if (origin == null || target == null || angle < 0.0F) {
+            return false;
+        }
+        double dx = target.posX - origin.posX;
+        double dy = target.posY + (double)(target.height * 0.5F) - origin.posY;
+        double dz = target.posZ - origin.posZ;
+        double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (length <= 1.0E-6D) {
+            return true;
+        }
+        double yawRad = Math.toRadians(yaw);
+        double pitchRad = Math.toRadians(pitch);
+        double lookX = -Math.sin(yawRad) * Math.cos(pitchRad);
+        double lookY = -Math.sin(pitchRad);
+        double lookZ = Math.cos(yawRad) * Math.cos(pitchRad);
+        double dot = (dx * lookX + dy * lookY + dz * lookZ) / length;
+        dot = Math.max(-1.0D, Math.min(1.0D, dot));
+        return Math.toDegrees(Math.acos(dot)) <= angle;
+    }
+
     public void setWorld(World w) {
         this.worldObj = w;
     }
 
     @Override
     public int getLockCountMax() {
-        float stealth = getEntityStealth(this.targetEntity);
+        float stealth = getApplicableTargetStealth(this.targetEntity);
         return (int) ((float) this.lockCountMax + (float) this.lockCountMax * stealth);
+    }
+
+    private float getApplicableTargetStealth(Entity entity) {
+        // Aircraft Stealth is a radar-signature value. Applying it to heat seekers
+        // silently shortens configured IR range and can make high-stealth targets impossible to lock.
+        return this.isHeatSeekerMissile ? 0.0F : getEntityStealth(entity);
     }
 
     public void setLockCountMax(int i) {
@@ -143,9 +185,25 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
     }
 
     public boolean lock(Entity user, boolean isLockContinue) {
+        Entity cueOrigin = this.getLockEntity(user);
+        return this.lock(user, cueOrigin, user.rotationYaw, user.rotationPitch,
+            null, 0.0F, 0.0F, -1.0F, isLockContinue);
+    }
+
+    public boolean lock(Entity user, Entity cueOrigin, float cueYaw, float cuePitch,
+                        Entity constraintOrigin, float constraintYaw, float constraintPitch,
+                        float constraintAngle) {
+        this.user = user;
+        return this.lock(user, cueOrigin, cueYaw, cuePitch,
+            constraintOrigin, constraintYaw, constraintPitch, constraintAngle, true);
+    }
+
+    private boolean lock(Entity user, Entity cueOrigin, float cueYaw, float cuePitch,
+                         Entity constraintOrigin, float constraintYaw, float constraintPitch,
+                         float constraintAngle, boolean isLockContinue) {
 
         // 如果是服务器端，则直接返回
-        if (!this.worldObj.isRemote) {
+        if (user == null || cueOrigin == null || this.worldObj == null || !this.worldObj.isRemote) {
             return false;
         } else {
 
@@ -154,7 +212,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
 
             if (this.lockCount == 0) {  // 如果还没有锁定实体
                 // 获取范围内的所有实体
-                List canLock = this.worldObj.getEntitiesWithinAABBExcludingEntity(user, user.boundingBox.expand(this.lockRange, this.lockRange, this.lockRange));
+                List canLock = this.worldObj.getEntitiesWithinAABBExcludingEntity(cueOrigin, cueOrigin.boundingBox.expand(this.lockRange, this.lockRange, this.lockRange));
                 Entity potentialTarget = null;  // 潜在的锁定目标
                 double dist = this.lockRange * this.lockRange * 2.0D;  // 最大锁定距离
 
@@ -162,24 +220,23 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
                 for (int i = 0; i < canLock.size(); ++i) {
                     Entity currentEntity = (Entity) canLock.get(i);
                     // 检查实体是否可以锁定
-                    if (this.canLockEntity(currentEntity)) {
-                        dz = currentEntity.posX - user.posX;
-                        double dy = currentEntity.posY - user.posY;
-                        double dz1 = currentEntity.posZ - user.posZ;
+                    if (currentEntity != constraintOrigin && this.canLockEntity(currentEntity)) {
+                        dz = currentEntity.posX - cueOrigin.posX;
+                        double dy = currentEntity.posY - cueOrigin.posY;
+                        double dz1 = currentEntity.posZ - cueOrigin.posZ;
                         double distance = dz * dz + dy * dy + dz1 * dz1;
-                        Entity entityLocker1 = this.getLockEntity(user);
-                        float stealth1 = 1.0F - getEntityStealth(currentEntity);
+                        float stealth1 = 1.0F - getApplicableTargetStealth(currentEntity);
                         double range1 = this.lockRange;
                         // 计算锁定角度
                         float angle = (float) this.lockAngle * (stealth1 / 2.0F + 0.5F);
                         // 判断实体是否在锁定范围内
-                        if (distance < range1 * range1 && distance < dist && inLockAngle(entityLocker1, user.rotationYaw, user.rotationPitch, currentEntity, angle)) {
+                        if (distance <= range1 * range1 && distance < dist
+                            && inLockAngle(cueOrigin, cueYaw, cuePitch, currentEntity, angle)
+                            && inConstraintAngle(constraintOrigin, constraintYaw, constraintPitch, currentEntity, constraintAngle)) {
                             // 检测目标是否可见
-                            Vec3 v1 = W_WorldFunc.getWorldVec3(this.worldObj, entityLocker1.posX, entityLocker1.posY, entityLocker1.posZ);
-                            Vec3 v2 = W_WorldFunc.getWorldVec3(this.worldObj, currentEntity.posX, currentEntity.posY + (double) (currentEntity.height / 2.0F), currentEntity.posZ);
-                            MovingObjectPosition m = W_WorldFunc.clip(this.worldObj, v1, v2, false, true, false);
-                            if (m == null || W_MovingObjectPosition.isHitTypeEntity(m)) {
+                            if (hasLockLineOfSight(cueOrigin, currentEntity)) {
                                 potentialTarget = currentEntity;  // 设置锁定目标
+                                dist = distance;
                             }
                         }
                     }
@@ -190,7 +247,10 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
                     ++this.lockCount;  // 如果锁定了目标，增加锁定计数
                 }
             } else if (this.targetEntity != null && !this.targetEntity.isDead) {  // 如果已经有目标并且目标未死亡
-                boolean canLockTarget = true;  // 是否可以继续锁定目标
+                // Re-validate the current target every tick so stale locks on now-forbidden
+                // entity types (especially individual players) are dropped immediately.
+                boolean canLockTarget = this.canLockEntity(this.targetEntity)
+                    && (!this.groundVehicleOnly || hasLockLineOfSight(cueOrigin, this.targetEntity));
 
                 if (targetEntity instanceof MCH_EntityAircraft) {
                     if (isRadarMissile && ((MCH_EntityAircraft) targetEntity).chaffUseTime > 0) {
@@ -252,21 +312,21 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
 
                 // 如果可以继续锁定
                 if (canLockTarget) {
-                    double dx = this.targetEntity.posX - user.posX;
-                    double dy = this.targetEntity.posY - user.posY;
-                    dz = this.targetEntity.posZ - user.posZ;
-                    float stealth = 1.0F - getEntityStealth(this.targetEntity);
+                    double dx = this.targetEntity.posX - cueOrigin.posX;
+                    double dy = this.targetEntity.posY - cueOrigin.posY;
+                    dz = this.targetEntity.posZ - cueOrigin.posZ;
+                    float stealth = 1.0F - getApplicableTargetStealth(this.targetEntity);
                     double lockRange = this.lockRange * (double) stealth;
                     // 判断目标是否在锁定范围内
-                    if (dx * dx + dy * dy + dz * dz < lockRange * lockRange) {
+                    if (dx * dx + dy * dy + dz * dz <= lockRange * lockRange) {
                         if (this.worldObj.isRemote && this.lockSoundCount == 1) {
                             //MCH_PacketNotifyLock.send(this.getTargetEntity());
                         }
 
                         this.lockSoundCount = (this.lockSoundCount + 1) % 15;
-                        Entity entityLocker = this.getLockEntity(user);
                         // 判断目标是否处于锁定范围
-                        if (inLockAngle(entityLocker, user.rotationYaw, user.rotationPitch, this.targetEntity, (float) this.lockAngle)) {
+                        if (inLockAngle(cueOrigin, cueYaw, cuePitch, this.targetEntity, (float) this.lockAngle)
+                            && inConstraintAngle(constraintOrigin, constraintYaw, constraintPitch, this.targetEntity, constraintAngle)) {
                             if (this.lockCount < this.getLockCountMax()) {
                                 ++this.lockCount;  // 增加锁定计数
                             }
@@ -311,15 +371,19 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
 
             if (result) {
                 this.lastLockEntity = targetEntity;
-                // 播放锁定成功音效
-                this.worldObj.playSoundAtEntity(user, "mcheli:ir_basic_tone", 1.0f, 1.0f);
-            } else {
-                // 播放锁定失败音效
-                this.worldObj.playSoundAtEntity(user, "mcheli:ir_lock_tone", 1.0f, 1.0f);
+                if (this.playDefaultLockSounds) {
+                    this.worldObj.playSoundAtEntity(user, "mcheli:ir_basic_tone", 1.0F, 1.0F);
+                }
+            } else if (this.playDefaultLockSounds) {
+                this.worldObj.playSoundAtEntity(user, "mcheli:ir_lock_tone", 1.0F, 1.0F);
             }
 
             return result;  // 返回锁定结果
         }
+    }
+
+    private static boolean inConstraintAngle(Entity origin, float yaw, float pitch, Entity target, float angle) {
+        return origin == null || angle < 0.0F || inLockCone(origin, yaw, pitch, target, angle);
     }
 
     public void clearLock() {
@@ -339,68 +403,158 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
 
         return entity;
     }
+    private boolean isHarmGroundRadarTarget(Entity entity) {
+        // HARM should never target aircraft.
+        // Ground HARM seekers require an active radar or jammer on a ground vehicle.
+        MCH_EntityAircraft aircraft = getAircraftForEcmCheck(entity);
+        if (!(aircraft instanceof MCH_EntityTank) && !(aircraft instanceof MCH_EntityVehicle)) {
+            return false;
+        }
+
+        return aircraft.isArmEmitterRadiating();
+    }
+
+    private MCH_EntityAircraft getAircraftForEcmCheck(Entity entity) {
+        if (entity == null) {
+            return null;
+        }
+        if (entity instanceof MCH_EntityAircraft) {
+            return (MCH_EntityAircraft)entity;
+        }
+        if (entity instanceof MCH_EntitySeat) {
+            return ((MCH_EntitySeat)entity).getParent();
+        }
+        Entity riding = entity.ridingEntity;
+        if (riding instanceof MCH_EntityAircraft) {
+            return (MCH_EntityAircraft)riding;
+        }
+        if (riding instanceof MCH_EntitySeat) {
+            return ((MCH_EntitySeat)riding).getParent();
+        }
+        if (riding instanceof MCH_EntityUavStation) {
+            return ((MCH_EntityUavStation)riding).getControlAircract();
+        }
+        return null;
+    }
 
     public boolean canLockEntity(Entity entity) {
-        // 如果不允许锁定玩家，且实体为玩家，则返回false
-        if (this.ridableOnly && entity instanceof EntityPlayer && entity.ridingEntity == null) {
+        // Individual players are never valid guided-weapon targets. A player inside
+        // a vehicle is represented by the vehicle entity, which remains lockable.
+        if (entity == null || entity.isDead || entity instanceof EntityPlayer) {
             return false;
         } else {
+            // Ground-attack IR seekers are vehicle seekers. Reject every living
+            // entity before compatibility class-name checks can admit modded mobs.
+            if (this.isHeatSeekerMissile && this.canLockOnGround && W_Lib.isEntityLivingBase(entity)) {
+                return false;
+            }
             // 获取实体的类名
             String className = entity.getClass().getName();
+            if (this.groundVehicleOnly) {
+                if (entity instanceof MCH_EntityAircraft) {
+                    if (!(entity instanceof MCH_EntityTank || entity instanceof MCH_EntityVehicle)
+                        || ((MCH_EntityAircraft) entity).isDestroyed()) return false;
+                } else if (!className.contains("EntityVehicle") && !className.contains("EntityMecha")
+                    && !className.contains("EntityAAGun")) return false;
+            }
 
+            // HARM: only radiating ground vehicles/tanks are valid.
+            if (this.antiRadiationMissile) {
+                // Radar/IR countermeasure flags must not suppress a radiating ARM target.
+                return isHarmGroundRadarTarget(entity) && (this.checker == null || this.checker.canLockEntity(entity));
+            }
+            // IR-only restriction: only MCHELI vehicles or flares
+            if (this.isHeatSeekerMissile) {
+                boolean isMcheliVehicle =
+                        (entity instanceof MCH_EntityAircraft)
+                                || className.indexOf("mcheli.") >= 0
+                                || className.indexOf("EntityVehicle") >= 0
+                                || className.indexOf("EntityPlane")   >= 0
+                                || className.indexOf("EntityMecha")   >= 0
+                                || className.indexOf("EntityAAGun")   >= 0;
+
+                if (!isMcheliVehicle && !(entity instanceof MCH_EntityFlare)) {
+                    // 阻止红外弹锁定玩家、动物或其他普通实体
+                    return false; // block players/animals/vanilla mobs for IR seekers
+                }
+            }
+            // RADAR-only restriction: only MCHELI vehicles or chaff
+            if (this.isRadarMissile) {
+                boolean isMcheliVehicle =
+                        (entity instanceof MCH_EntityAircraft)
+                                || className.indexOf("mcheli.") >= 0
+                                || className.indexOf("EntityVehicle") >= 0
+                                || className.indexOf("EntityPlane")   >= 0
+                                || className.indexOf("EntityMecha")   >= 0
+                                || className.indexOf("EntityAAGun")   >= 0;
+
+                if (!isMcheliVehicle && !(entity instanceof MCH_EntityChaff)) {
+                    // 阻止雷达弹锁定玩家、动物或其他普通实体
+                    return false; // hide green box & stop consideration
+                }
+            }
             // 如果实体是 EntityCamera 类型的，返回false
             if (className.indexOf("EntityCamera") >= 0) {
                 return false;
             }
-            // 不会锁定位于载具上的玩家，而是只锁定载具
-            if (entity instanceof EntityPlayer && entity.ridingEntity != null) {
-                return false;
-            }
             // 红外弹可以锁定热焰弹
             if (this.isHeatSeekerMissile && entity instanceof MCH_EntityFlare) {
-                return true;
+                return true; // IR decoy
             }
             // 雷达弹可以锁定箔条
             if (this.isRadarMissile && entity instanceof MCH_EntityChaff) {
-                return true;
+                return true; // RADAR decoy
             }
-            if (targetEntity instanceof MCH_EntityAircraft) {
-                if (isRadarMissile && ((MCH_EntityAircraft) targetEntity).chaffUseTime > 0) {
+            if (this.isRadarMissile) {
+                MCH_EntityAircraft targetAc = getAircraftForEcmCheck(entity);
+                if (targetAc != null && targetAc.isECMJammerUsing()) {
                     return false;
                 }
             }
-            if (targetEntity instanceof MCH_EntityTank || targetEntity instanceof MCH_EntityVehicle) {
-                if (((MCH_EntityAircraft) targetEntity).isFlareUsing()) {
+            // Validate this candidate, not the seeker's previous lock.
+            if (entity instanceof MCH_EntityAircraft) {
+                if (isRadarMissile && ((MCH_EntityAircraft) entity).chaffUseTime > 0) {
+                    return false;
+                }
+            }
+            if (entity instanceof MCH_EntityTank || entity instanceof MCH_EntityVehicle) {
+                if (((MCH_EntityAircraft) entity).isFlareUsing()) {
                     return false;
                 }
             }
             // 锁定导弹
             if (this.canLockMissile &&
-                (entity instanceof MCH_EntityAAMissile || entity instanceof MCH_EntityATMissile
-                    || entity instanceof MCH_EntityASMissile || entity instanceof MCH_EntityTvMissile)) {
+                    (entity instanceof MCH_EntityAAMissile || entity instanceof MCH_EntityATMissile
+                            || entity instanceof MCH_EntityASMissile || entity instanceof MCH_EntityTvMissile)) {
                 if (!W_Entity.isEqual(user, ((MCH_EntityBaseBullet) entity).shootingEntity)) {
                     return true;
                 }
             }
             // 如果实体既不是生物实体，也不是飞机、车辆等特定类型，返回false
             if (!W_Lib.isEntityLivingBase(entity)
-                && !(entity instanceof MCH_EntityAircraft)
-                && !className.contains("EntityVehicle")
-                && !className.contains("EntityPlane")
-                && !className.contains("EntityMecha")
-                && !className.contains("EntityAAGun")) {
+                    && !(entity instanceof MCH_EntityAircraft)
+                    && !className.contains("EntityVehicle")
+                    && !className.contains("EntityPlane")
+                    && !className.contains("EntityMecha")
+                    && !className.contains("EntityAAGun")) {
                 return false;
             }
-            // 如果实体在水中，而不能锁定水中的实体，则返回false
-//         else if(!this.canLockInWater && entity.isInWater()) {
-//            return false;
-//         }
+//      else if (!this.canLockInWater && entity.isInWater()) {
+//          return false;
+//      }
             // 如果有自定义的实体锁定检查器，并且检查器返回false，则返回false
             else if (this.checker != null && !this.checker.canLockEntity(entity)) {
                 return false;
             } else {
                 // 判断实体是否在地面上
+                // 判断实体是否在地面上
                 boolean ong = isEntityOnGround(entity, lockMinHeight);
+
+                // HARM targets were already filtered above, so allow them through here.
+                if (this.antiRadiationMissile) {
+                    return true;
+                }
+
                 // 如果可以锁定地面上的实体或实体不在地面上，且可以锁定空中的实体，则返回true
                 return (this.canLockOnGround || !ong) && (this.canLockInAir || ong);
             }

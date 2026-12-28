@@ -3,6 +3,7 @@ package mcheli.particles;
 import mcheli.wrapper.W_EntityFX;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
 import net.minecraft.crash.CrashReport;
 import net.minecraft.crash.CrashReportCategory;
 import net.minecraft.entity.Entity;
@@ -23,10 +24,13 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
     public float particleMaxScale;
     public float gravity;
     public float moutionYUpAge;
+    boolean distantExplosion;
 
 
     public MCH_EntityParticleBase(World par1World, double x, double y, double z, double mx, double my, double mz) {
-        super(par1World, x, y, z, mx, my, mz);
+        // EntityFX's velocity constructor consumes shared random numbers for motion
+        // that these particles immediately replace. The position constructor keeps the same particle defaults.
+        super(par1World, x, y, z);
         super.motionX = mx;
         super.motionY = my;
         super.motionZ = mz;
@@ -52,8 +56,43 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
         return 2;
     }
 
+    void setDistantExplosion() {
+        distantExplosion = true;
+        noClip = true;
+        prevPosX = posX;
+        prevPosY = posY;
+        prevPosZ = posZ;
+        updateExplosionBounds();
+    }
+
+    void updateExplosionBounds() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.renderViewEntity != null) {
+            updateExplosionBounds(mc.renderViewEntity, mc.gameSettings.renderDistanceChunks);
+        }
+    }
+
+    // Angelica tests the box before renderParticle can project the billboard inside the far plane.
+    // Only collision-free impact particles can use a render box independent of their world position.
+    void updateExplosionBounds(Entity eye, int chunks) {
+        double dx = posX - eye.posX, dy = posY - eye.posY, dz = posZ - eye.posZ;
+        float scale = MCH_ParticlesUtil.projectionScale(dx * dx + dy * dy + dz * dz, chunks, true);
+        if (scale == 0) scale = 1;
+        double x = eye.posX + dx * scale, y = eye.posY + dy * scale, z = eye.posZ + dz * scale;
+        // Cover camera movement between ticks and the width of the flash/smoke quad.
+        double rx = 4 + Math.abs(eye.posX - eye.lastTickPosX);
+        double ry = 4 + Math.abs(eye.posY - eye.lastTickPosY);
+        double rz = 4 + Math.abs(eye.posZ - eye.lastTickPosZ);
+        boundingBox.setBounds(x - rx, y - ry, z - rz, x + rx, y + ry, z + rz);
+    }
+
     public void moveEntity(double par1, double par3, double par5) {
-        if (super.noClip) {
+        if (distantExplosion) {
+            posX += par1;
+            posY += par3;
+            posZ += par5;
+            updateExplosionBounds();
+        } else if (super.noClip) {
             super.boundingBox.offset(par1, par3, par5);
             super.posX = (super.boundingBox.minX + super.boundingBox.maxX) / 2.0D;
             super.posY = super.boundingBox.minY + (double) super.yOffset - (double) super.ySize;
@@ -61,55 +100,49 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
         } else {
             super.worldObj.theProfiler.startSection("move");
             super.ySize *= 0.4F;
-            double d3 = super.posX;
-            double d4 = super.posY;
-            double d5 = super.posZ;
             double d6 = par1;
             double d7 = par3;
             double d8 = par5;
-            AxisAlignedBB axisalignedbb = super.boundingBox.copy();
-            boolean flag = false;
-            List list = super.worldObj.getCollidingBoundingBoxes(this, super.boundingBox.addCoord(par1, par3, par5));
+            List<AxisAlignedBB> collisions = super.worldObj.getCollidingBoundingBoxes(
+                this, super.boundingBox.addCoord(par1, par3, par5));
+            int collisionCount = collisions.size();
 
-            for (int flag1 = 0; flag1 < list.size(); ++flag1) {
-                par3 = ((AxisAlignedBB) list.get(flag1)).calculateYOffset(super.boundingBox, par3);
-            }
-
-            super.boundingBox.offset(0.0D, par3, 0.0D);
-            if (!super.field_70135_K && d7 != par3) {
-                par5 = 0.0D;
-                par3 = 0.0D;
-                par1 = 0.0D;
-            }
-
-            boolean var10000;
-            if (!super.onGround && (d7 == par3 || d7 >= 0.0D)) {
-                var10000 = false;
+            if (collisionCount == 0 && (super.field_70135_K
+                    || !Double.isNaN(par1) && !Double.isNaN(par3) && !Double.isNaN(par5))) {
+                super.boundingBox.offset(par1, par3, par5);
             } else {
-                var10000 = true;
-            }
+                for (int i = 0; i < collisionCount; ++i) {
+                    par3 = collisions.get(i).calculateYOffset(super.boundingBox, par3);
+                }
 
-            int j;
-            for (j = 0; j < list.size(); ++j) {
-                par1 = ((AxisAlignedBB) list.get(j)).calculateXOffset(super.boundingBox, par1);
-            }
+                super.boundingBox.offset(0.0D, par3, 0.0D);
+                if (!super.field_70135_K && d7 != par3) {
+                    par5 = 0.0D;
+                    par3 = 0.0D;
+                    par1 = 0.0D;
+                }
 
-            super.boundingBox.offset(par1, 0.0D, 0.0D);
-            if (!super.field_70135_K && d6 != par1) {
-                par5 = 0.0D;
-                par3 = 0.0D;
-                par1 = 0.0D;
-            }
+                for (int i = 0; i < collisionCount; ++i) {
+                    par1 = collisions.get(i).calculateXOffset(super.boundingBox, par1);
+                }
 
-            for (j = 0; j < list.size(); ++j) {
-                par5 = ((AxisAlignedBB) list.get(j)).calculateZOffset(super.boundingBox, par5);
-            }
+                super.boundingBox.offset(par1, 0.0D, 0.0D);
+                if (!super.field_70135_K && d6 != par1) {
+                    par5 = 0.0D;
+                    par3 = 0.0D;
+                    par1 = 0.0D;
+                }
 
-            super.boundingBox.offset(0.0D, 0.0D, par5);
-            if (!super.field_70135_K && d8 != par5) {
-                par5 = 0.0D;
-                par3 = 0.0D;
-                par1 = 0.0D;
+                for (int i = 0; i < collisionCount; ++i) {
+                    par5 = collisions.get(i).calculateZOffset(super.boundingBox, par5);
+                }
+
+                super.boundingBox.offset(0.0D, 0.0D, par5);
+                if (!super.field_70135_K && d8 != par5) {
+                    par5 = 0.0D;
+                    par3 = 0.0D;
+                    par1 = 0.0D;
+                }
             }
 
             super.worldObj.theProfiler.endSection();
@@ -133,10 +166,6 @@ public abstract class MCH_EntityParticleBase extends W_EntityFX {
             if (d8 != par5) {
                 super.motionZ = 0.0D;
             }
-
-            double var35 = super.posX - d3;
-            var35 = super.posY - d4;
-            var35 = super.posZ - d5;
 
             try {
                 this.doBlockCollisions();

@@ -19,7 +19,7 @@ import net.minecraft.entity.player.EntityPlayer;
 public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
 
     public MCH_Key KeySwitchMode;
-    public MCH_Key KeyZoom;
+    public MCH_Key KeyHatch;
     public MCH_Key[] Keys;
 
 
@@ -31,8 +31,8 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
     public void updateKeybind(MCH_Config config) {
         super.updateKeybind(config);
         this.KeySwitchMode = new MCH_Key(MCH_Config.KeySwitchMode.prmInt);
-        this.KeyZoom = new MCH_Key(MCH_Config.KeyZoom.prmInt);
-        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyZoom, super.KeyCameraMode, super.KeyUnmount, super.KeyUnmountForce, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyAirburstDistReset, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyBrake, super.KeyPutToRack, super.KeyDownFromRack};
+        this.KeyHatch = new MCH_Key(MCH_Config.KeyVehicleHatch.prmInt);
+        this.Keys = new MCH_Key[]{super.KeyUp, super.KeyDown, super.KeyRight, super.KeyLeft, this.KeySwitchMode, super.KeyUseWeapon, super.KeyCurrentWeaponLock, super.KeySwWeaponMode, super.KeySwitchWeapon1, super.KeySwitchWeapon2, this.KeyHatch, super.KeyCameraMode, super.KeyUnmount, super.KeyFlare, super.KeyChaff, super.KeyMaintenance, super.KeyAPS, super.KeyECMJammer, super.KeyOpenGPSPanel, super.KeyFireControlLock, super.KeyRadarSwitch, super.KeyExtra, super.KeyFreeLook, super.KeyGUI, super.KeyGearUpDown, super.KeyBrake, super.KeyPutToRack, super.KeyDownFromRack};
     }
 
     protected void update(EntityPlayer player, MCH_EntityTank tank) {
@@ -90,7 +90,16 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
             }
 
             boolean hideHand = true;
-            if ((!var9 || !var8.isAlwaysCameraView()) && !var8.getIsGunnerMode(var7) && var8.getCameraId() <= 0) {
+            boolean ridingTankBody = var7.ridingEntity instanceof MCH_EntityTank;
+            boolean ridingTankSeatAsPilot = false;
+            if (var7.ridingEntity instanceof MCH_EntitySeat) {
+                MCH_EntitySeat seat = (MCH_EntitySeat)var7.ridingEntity;
+                ridingTankSeatAsPilot = seat.getParent() == var8 && (seat.seatID == 0 || var8.getSeatIdByEntity(var7) == 0);
+            }
+            boolean useBodyFollowCamera = (ridingTankBody || ridingTankSeatAsPilot) && !var8.getIsGunnerMode(var7);
+            if (useBodyFollowCamera) {
+                MCH_Lib.setRenderViewEntity(var12);
+            } else if ((!var9 || !var8.isAlwaysCameraView()) && !var8.getIsGunnerMode(var7) && var8.getCameraId() <= 0) {
                 MCH_Lib.setRenderViewEntity(var7);
                 if (!var9 && var8.getCurrentWeaponID(var7) < 0) {
                     hideHand = false;
@@ -109,10 +118,8 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
         }
 
         if (!this.isBeforeRiding && this.isRiding) {
-            W_Reflection.setThirdPersonDistance(var8.thirdPersonDist);
             MCH_ViewEntityDummy.getInstance(super.mc.theWorld).setPosition(var8.posX, var8.posY + 0.5D, var8.posZ);
         } else if (this.isBeforeRiding && !this.isRiding) {
-            W_Reflection.restoreDefaultThirdPersonDistance();
             MCH_Lib.enableFirstPersonItemRender();
             MCH_Lib.setRenderViewEntity(var7);
             W_Reflection.setCameraRoll(0.0F);
@@ -121,6 +128,13 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
     }
 
     protected void playerControlInGUI(EntityPlayer player, MCH_EntityTank tank, boolean isPilot) {
+        if (isPilot) {
+            MCH_TankPacketPlayerControl pc = new MCH_TankPacketPlayerControl();
+            pc.useBrake = true;
+            tank.throttleUp = tank.throttleDown = tank.moveLeft = tank.moveRight = false;
+            W_Network.sendToServer(pc);
+            return;
+        }
         this.commonPlayerControlInGUI(player, tank, isPilot, new MCH_TankPacketPlayerControl());
     }
 
@@ -164,7 +178,7 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
             }
         }
 
-        if (this.KeyZoom.isKeyDown()) {
+        if (this.KeyHatch.isKeyDown()) {
             boolean isUav = tank.isUAV() && !tank.getAcInfo().haveHatch();
             if (!tank.getIsGunnerMode(player) && !isUav) {
                 if (isPilot && tank.getAcInfo().haveHatch()) {
@@ -176,24 +190,18 @@ public class MCH_ClientTankTickHandler extends MCH_AircraftClientTickHandler {
                         send = true;
                     }
                 }
-            } else {
-                tank.zoomCamera();
-                playSound("zoom", 0.5F, 1.0F);
             }
         }
-        if (!tank.isDestroyed() && this.KeyAirburstDistReset.isKeyDown()) {
-            if (tank.getSeatIdByEntity(player) <= 1) {
-                if (tank.getCurrentWeapon(player) != null) {
-                    MCH_WeaponSet ws = tank.getCurrentWeapon(player);
-                    if (ws.getCurrentWeapon() != null) {
-                        MCH_WeaponBase wb = ws.getCurrentWeapon();
-                        if (wb.getInfo() != null && wb.getInfo().canAirburst) {
-                            tank.resetAirburstDistance(player, wb);
-                            playSoundOK();
-                        }
-                    }
-                }
+        if (isPilot) {
+            // Refresh the server's input lease, including releases and neutral input.
+            if (tank.isWheeledHandling()) {
+                pc.throttleUp = tank.throttleUp = this.KeyUp.isKeyPress();
+                pc.throttleDown = tank.throttleDown = this.KeyDown.isKeyPress();
             }
+            pc.moveLeft = tank.moveLeft = this.KeyLeft.isKeyPress();
+            pc.moveRight = tank.moveRight = this.KeyRight.isKeyPress();
+            pc.useBrake = this.KeyBrake.isKeyPress();
+            send |= player.ticksExisted % 5 == 0;
         }
         if (send) {
             W_Network.sendToServer(pc);

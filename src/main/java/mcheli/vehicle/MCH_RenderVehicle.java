@@ -6,10 +6,12 @@ import mcheli.MCH_Lib;
 import mcheli.MCH_ModelManager;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_RenderAircraft;
+import mcheli.mob.MCH_EntityGunner;
 import mcheli.weapon.MCH_WeaponSet;
 import mcheli.wrapper.W_Lib;
 import mcheli.wrapper.W_Render;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
@@ -28,9 +30,17 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
             MCH_EntityVehicle vehicle = (MCH_EntityVehicle) entity;
             vehicleInfo = vehicle.getVehicleInfo();
             if (vehicleInfo != null) {
-                if (vehicle.riddenByEntity != null && !vehicle.isDestroyed()) {
+                MCH_WeaponSet ws = vehicle.getFirstSeatWeapon();
+                boolean aaOperator = hasAAOperator(vehicle, ws);
+                if (aaOperator && !vehicle.isDestroyed()) {
                     vehicle.isUsedPlayer = true;
-                    vehicle.lastRiderYaw = vehicle.riddenByEntity.rotationYaw;
+                    vehicle.lastRiderYaw = vehicle.getRotYaw() + ws.rotationYaw;
+                    vehicle.lastRiderPitch = vehicle.getRotPitch() + ws.rotationPitch;
+                } else if (vehicle.riddenByEntity != null && !vehicle.isDestroyed()) {
+                    vehicle.isUsedPlayer = true;
+                    if (!(vehicle.riddenByEntity instanceof EntityPlayer && vehicle.hasGroundTurret())) {
+                        vehicle.lastRiderYaw = vehicle.riddenByEntity.rotationYaw;
+                    }
                     vehicle.lastRiderPitch = vehicle.riddenByEntity.rotationPitch;
                 } else if (!vehicle.isUsedPlayer) {
                     vehicle.lastRiderYaw = vehicle.rotationYaw;
@@ -44,7 +54,6 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
                 GL11.glRotatef(pitch, 1.0F, 0.0F, 0.0F);
                 this.bindTexture("textures/vehicles/" + vehicle.getTextureName() + ".png", vehicle);
                 renderBody(vehicleInfo.model);
-                MCH_WeaponSet ws = vehicle.getFirstSeatWeapon();
                 this.drawPart(vehicle, vehicleInfo, yaw, pitch, ws, tickTime);
             }
         }
@@ -61,6 +70,16 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
 
     }
 
+    private boolean hasAAOperator(MCH_EntityVehicle vehicle, MCH_WeaponSet ws) {
+        for (int seat = 0; seat <= vehicle.getSeatNum(); ++seat) {
+            Entity occupant = vehicle.getEntityBySeatId(seat);
+            if (occupant instanceof MCH_EntityGunner
+                && ((MCH_EntityGunner) occupant).getTargetType() == MCH_EntityGunner.TARGET_AA_AMMO
+                && vehicle.getCurrentWeapon(occupant) == ws) return true;
+        }
+        return false;
+    }
+
     int drawPart(MCH_VehicleInfo.VPart vp, MCH_EntityVehicle vehicle, MCH_VehicleInfo info, float yaw, float pitch, float rotBrl, float tickTime, MCH_WeaponSet ws, int index) {
         GL11.glPushMatrix();
         float recoilBuf = 0.0F;
@@ -71,13 +90,21 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
 
         if (vp.rotPitch || vp.rotYaw || vp.type == 1) {
             GL11.glTranslated(vp.pos.xCoord, vp.pos.yCoord, vp.pos.zCoord);
+            boolean aaOperator = hasAAOperator(vehicle, ws);
+            boolean playerTurret = vehicle.getRiddenByEntity() instanceof EntityPlayer
+                && ws.getCurrentWeapon() != null && ws.getCurrentWeapon().onTurret && !aaOperator;
             if (vp.rotYaw) {
-                GL11.glRotatef(-vehicle.lastRiderYaw + yaw, 0.0F, 1.0F, 0.0F);
+                float relativeYaw = playerTurret ? ws.getInterpolatedYaw(vehicle, tickTime)
+                    : vehicle.lastRiderYaw - yaw;
+                GL11.glRotatef(-relativeYaw, 0.0F, 1.0F, 0.0F);
             }
 
             if (vp.rotPitch) {
-                float i$ = MCH_Lib.RNG(vehicle.lastRiderPitch, info.minRotationPitch, info.maxRotationPitch);
-                GL11.glRotatef(i$ - pitch, 1.0F, 0.0F, 0.0F);
+                // The AA barrel already follows the native gun limits; body limits are a different axis.
+                float i$ = aaOperator ? vehicle.lastRiderPitch
+                    : MCH_Lib.RNG(vehicle.lastRiderPitch, info.minRotationPitch, info.maxRotationPitch);
+                float relativePitch = playerTurret ? MCH_Lib.smooth(ws.rotationPitch, ws.prevRotationPitch, tickTime) : i$ - pitch;
+                GL11.glRotatef(relativePitch, 1.0F, 0.0F, 0.0F);
             }
 
             if (vp.type == 1) {
@@ -102,7 +129,8 @@ public class MCH_RenderVehicle extends MCH_RenderAircraft {
             }
         }
 
-        if ((vp.drawFP || !W_Lib.isClientPlayer(vehicle.riddenByEntity) || !W_Lib.isFirstPerson()) && (vp.type != 3 || !vehicle.isWeaponNotCooldown(ws, index))) {
+        if ((vp.drawFP || !W_Lib.isClientPlayer(vehicle.riddenByEntity) || !shouldHideFirstPersonParts(vehicle))
+            && (vp.type != 3 || !vehicle.isWeaponNotCooldown(ws, index))) {
             renderPart(vp.model, info.model, vp.modelName);
             MCH_ModelManager.render("vehicles", vp.modelName);
         }
