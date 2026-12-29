@@ -209,6 +209,33 @@ public class MCH_ShipTest {
     }
 
     @Test
+    public void wrecksSettleGraduallyAndClearTheirTopBoxBeforeCleanup() {
+        for (float height : new float[]{1.0F, 3.4F, 20.3F, 27.8F, 33.7F}) {
+            double speed = 0.0D;
+            double drop = 0.0D;
+            int ticks = MCH_ShipMotion.wreckLifetime(100, height);
+            assertTrue(ticks >= 100 && ticks <= 500);
+            for (int tick = 1; tick < ticks - 1; tick++) {
+                double next = MCH_ShipMotion.sinkingSpeed(speed, height);
+                assertTrue(next < 0.0D && next >= -0.09D);
+                assertTrue(next <= speed && speed - next <= 0.005D);
+                speed = next;
+                drop -= speed;
+                if (tick == 20) assertTrue(drop < 0.75D);
+            }
+            assertTrue(drop > height);
+        }
+    }
+
+    @Test
+    public void sinkingDampsImpulsesAndPreservesLongerCleanupSettings() {
+        assertTrue(MCH_ShipMotion.sinkingSpeed(1.0D, 4) < 0);
+        assertEquals(-0.04D, MCH_ShipMotion.sinkingSpeed(-2.0D, 4), 0.00001D);
+        assertEquals(600, MCH_ShipMotion.wreckLifetime(600, 20));
+        assertEquals(500, MCH_ShipMotion.wreckLifetime(100, 1000));
+    }
+
+    @Test
     public void driveRequiresPowerAndUnambiguousInput() {
         assertFalse(MCH_ShipMotion.afloat(0.0D, false));
         assertFalse(MCH_ShipMotion.afloat(0.2D, false));

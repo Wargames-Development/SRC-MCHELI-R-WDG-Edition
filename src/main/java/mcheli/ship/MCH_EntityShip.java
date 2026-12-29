@@ -14,6 +14,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
@@ -381,9 +382,20 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         }
     }
 
+    @Override
+    public void destroyAircraft(DamageSource source) {
+        super.destroyAircraft(source);
+        MCH_ShipInfo info = getShipInfo();
+        if (!worldObj.isRemote && info != null && info.isFloat && !onGround && getWaterDepth() > 0.0D) {
+            setDespawnCount(MCH_ShipMotion.wreckLifetime(getDespawnCount(), info.markerHeight));
+        }
+    }
+
     private void updateHull(MCH_ShipInfo info) {
-        double depth = canFloatWater() ? getWaterDepth() : 0.0D;
-        boolean powered = helmActive && !isDestroyed() && MCH_ShipMotion.afloat(depth, onGround)
+        // canFloatWater() deliberately goes false on destruction. Wrecks still need water drag.
+        double depth = info.isFloat ? getWaterDepth() : 0.0D;
+        boolean wreck = isDestroyed();
+        boolean powered = helmActive && !wreck && MCH_ShipMotion.afloat(depth, onGround)
             && ridingEntity == null && riddenByEntity != null
             && canUseFuel() && getHP() * 100.0D / getMaxHP() >= info.engineShutdownThreshold;
         if (lastRiddenByEntity != riddenByEntity) {
@@ -402,13 +414,15 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         setThrottle(getCurrentThrottle());
         int steer = moveLeft == moveRight ? 0 : moveRight ? 1 : -1;
         rudder = powered ? MCH_ShipMotion.rudder(rudder, steer) : 0.0F;
-        motionY = MCH_ShipMotion.vertical(motionY, depth, isInWater() ? info.gravityInWater : info.gravity);
+        motionY = wreck && depth > 0.0D
+            ? MCH_ShipMotion.sinkingSpeed(motionY, info.markerHeight)
+            : MCH_ShipMotion.vertical(motionY, depth, isInWater() ? info.gravityInWater : info.gravity);
         if (depth > 0.0D && !onGround) {
             double yaw = Math.toRadians(rotationYaw);
             double sin = Math.sin(yaw);
             double cos = Math.cos(yaw);
             double forward = MCH_ShipMotion.forwardSpeed(motionZ * cos - motionX * sin, enginePower, info);
-            if (braking) forward = MCH_ShipMotion.brake(forward);
+            if (braking || wreck) forward = MCH_ShipMotion.brake(forward);
             double sideways = (motionX * cos + motionZ * sin) * 0.72D;
             rotationYaw = (rotationYaw + MCH_ShipMotion.turn(forward, rudder, info)) % 360.0F;
             yaw = Math.toRadians(rotationYaw);

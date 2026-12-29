@@ -1,7 +1,27 @@
 package mcheli.ship;
 
 final class MCH_ShipMotion {
+    private static final double FLOOD_TICKS = 20.0D;
+
     private MCH_ShipMotion() {}
+
+    // markerHeight is the top of the highest damage box. Aim for about fifteen
+    // seconds on tall ships, keeping both tiny and oversized hulls within bounds.
+    private static double sinkRate(float markerHeight) {
+        return Math.max(0.04D, Math.min(0.09D, markerHeight / 300.0D));
+    }
+
+    static double sinkingSpeed(double velocity, float markerHeight) {
+        double limit = sinkRate(markerHeight);
+        double speed = Math.max(-limit, Math.min(0.0D, velocity));
+        return speed + (-limit - speed) / FLOOD_TICKS;
+    }
+
+    static int wreckLifetime(int configuredTicks, float markerHeight) {
+        // Allow for the slow start and some clearance above the topmost box.
+        int ticks = (int) Math.ceil(FLOOD_TICKS + (markerHeight + 0.5D) / sinkRate(markerHeight));
+        return Math.max(configuredTicks, Math.min(ticks, 500));
+    }
 
     static double vertical(double velocity, double depth, float gravity) {
         if (depth <= 0.0D) return (velocity + gravity) * 0.98D;

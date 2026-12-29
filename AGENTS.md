@@ -168,8 +168,17 @@ After editing, report:
 5. validation commands run and their results,
 6. risks, assumptions, compatibility effects, or deferred work.
 
-Do not make git commits, push branches, publish releases, or upload artifacts
-unless the user explicitly asks.
+### Commit message drafts
+
+After editing, include a short, ready-to-copy commit message in the completion
+report. Base it on the changes in this repository.
+
+- **Summary** — one concise line describing the main change.
+- **Description** — one or two short sentences explaining what changed and why.
+
+**NEVER create or amend a Git commit.** Leave all commits to the user.
+Do not push branches, publish releases, or upload artifacts unless the user
+explicitly asks.
 
 If the requested task conflicts with these rules or with established project
 architecture, explain the conflict and choose the safest bounded implementation.
@@ -301,7 +310,8 @@ Every role must follow these boundaries:
 - Prefer the smallest correct patch.
 - Use `./gradlew compileJava` as the default Java validation, while allowing
   fuller build or packaging tasks when useful.
-- Do not commit, push, release, or publish unless explicitly requested.
+- Always provide the commit message draft after edits. Never create or amend
+  commits. Push, release, or publish only when explicitly requested.
 
 ### Sample workflow A — implementing a vehicle-mod feature
 
