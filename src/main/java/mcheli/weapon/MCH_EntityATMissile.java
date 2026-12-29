@@ -90,9 +90,7 @@ public class MCH_EntityATMissile extends MCH_EntityBaseBullet implements MCH_IEn
 
     public void onUpdate() {
         super.onUpdate();
-        if (this.getCountOnUpdate() > 4 && this.getInfo() != null && !this.getInfo().disableSmoke && this.isWithinTrajectoryParticleEndTick()) {
-            this.spawnExplosionParticle(this.getInfo().trajectoryParticleName, 3, 7.0F * this.getInfo().smokeSize * 0.5F);
-        }
+        spawnMissileTrail(4, 3.5F);
 
         if (!worldObj.isRemote && this.getInfo() != null) {
             if (this.getInfo().antiRadiationMissile) {

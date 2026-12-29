@@ -17,6 +17,7 @@ import mcheli.MCH_ModelManager;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_RenderAircraft;
+import mcheli.aircraft.MCH_VisualModelBounds;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.helicopter.MCH_HeliInfo;
 import mcheli.helicopter.MCH_HeliInfoManager;
@@ -27,6 +28,7 @@ import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
 import mcheli.plane.MCP_RenderPlane;
 import mcheli.ship.MCH_RenderShip;
+import mcheli.ship.MCH_ShipInfo;
 import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.tank.MCH_TankInfoManager;
@@ -52,6 +54,7 @@ import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
+import net.minecraftforge.client.model.IModelCustom;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL14;
@@ -451,9 +454,7 @@ public class MCH_RenderFarVehicle {
                         renderCandidate(mc, candidate, event.partialTicks, now, false, false, 0L);
                         continue;
                     }
-                    MCH_AircraftInfo info=candidate.definition.info;
-                    double bodyRadius=Math.max(64,2*Math.max(info.bodyWidth,Math.max(info.bodyHeight,Math.max(Math.abs(info.bbZmin),Math.abs(info.bbZmax)))));
-                    double radius=Math.max(bodyRadius,candidate.canopyRadius);
+                    double radius = Math.max(candidate.definition.distantBodyRadius(), candidate.canopyRadius);
                     final int brightness=candidate.brightness<0?resolveLightmapBrightness(mc,pose,null,event.partialTicks):candidate.brightness;
                     MCH_DistantVisuals.submit(mc.theWorld,pose.x,pose.y,pose.z,pose.y,radius,event.partialTicks,brightness,()-> {
                         physicalCapture=true;
@@ -1327,13 +1328,31 @@ public class MCH_RenderFarVehicle {
             || isVehicleClass(className, "mcheli.vehicle.MCH_EntityVehicle", ".vehicle.");
     }
 
-    private static final class RenderDefinition {
+    static final class RenderDefinition {
         private final MCH_AircraftInfo info;
         private final ResourceLocation texture;
+        private IModelCustom measuredHull;
+        private double hullRadius;
 
-        private RenderDefinition(MCH_AircraftInfo info) {
+        RenderDefinition(MCH_AircraftInfo info) {
             this.info = info;
             this.texture = new ResourceLocation("mcheli", info.getTexturePath(info.name));
+        }
+
+        double distantBodyRadius() {
+            double extent = Math.max(Math.max(info.bodyWidth, info.bodyHeight),
+                    Math.max(Math.abs(info.bbZmin), Math.abs(info.bbZmax)));
+            double padded = Math.max(64.0D, 2.0D * extent);
+            // DH rejects radii over 256. A long ship can fit even when the doubled
+            // hitbox extent does not. Measure the hull and moving parts once per model.
+            if (padded > 256.0D && info instanceof MCH_ShipInfo && info.model != null) {
+                if (measuredHull != info.model) {
+                    hullRadius = MCH_VisualModelBounds.radius(info);
+                    measuredHull = info.model;
+                }
+                return hullRadius;
+            }
+            return padded;
         }
     }
 

@@ -398,13 +398,10 @@ public class MCH_Explosion extends Explosion {
             return damage * param.damageVsPlayer;
         } else if (e instanceof EntityLivingBase) {
             return damage * param.damageVsLiving;
+        } else if (MCH_DamageFactor.isShip(e)) {
+            return damage * param.damageVsShip;
         } else if (e instanceof MCP_EntityPlane) {
-            MCP_EntityPlane plane = (MCP_EntityPlane) e;
-            if (plane.getAcInfo() != null && plane.getAcInfo().isFloat) {
-                return damage * param.damageVsShip;
-            } else {
-                return damage * param.damageVsPlane;
-            }
+            return damage * param.damageVsPlane;
         } else if (e instanceof MCH_EntityHeli) {
             return damage * param.damageVsHeli;
         } else if (e instanceof MCH_EntityTank) {

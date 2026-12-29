@@ -165,7 +165,7 @@ public class MCH_AircraftInventory implements IInventory {
     }
 
     public boolean isUseableByPlayer(EntityPlayer player) {
-        return player.getDistanceSqToEntity(this.aircraft) <= 144.0D;
+        return this.aircraft.isWithinInventoryReach(player);
     }
 
     public boolean isItemValidForSlot(int par1, ItemStack par2ItemStack) {

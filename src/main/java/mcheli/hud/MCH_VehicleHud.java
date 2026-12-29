@@ -6,6 +6,7 @@ import cpw.mods.fml.common.Loader;
 import mcheli.MCH_Camera;
 import mcheli.MCH_ClientCommonTickHandler;
 import mcheli.MCH_Config;
+import mcheli.MCH_EntityInfo;
 import mcheli.MCH_ViewEntityDummy;
 import mcheli.MCH_VehicleControls;
 import mcheli.MCH_CountermeasureProgram;
@@ -184,6 +185,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                 && mc.gameSettings.thirdPersonView != 2;
             WeaponHudProfile profile = WeaponHudProfile.reticleFor(weapon, flightHud && !helicopter,
                 helicopter ? VehicleHudProfile.HELICOPTER : vehicleProfile, !flying);
+            boolean radarCue = reticle && !missileView && !dummy && profile == WeaponHudProfile.RADAR;
             if (profile == WeaponHudProfile.RADAR && (aircraft.isAirToGroundGunnerMode(player) || thermalPalette)) profile = WeaponHudProfile.AUTO;
             if (missileView || dummy) profile = WeaponHudProfile.AUTO;
             if (profile == WeaponHudProfile.HELICOPTER_LASER && weapon.hudProfile == WeaponHudProfile.AUTO
@@ -199,7 +201,6 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             boolean groundIr = weapon != null && weapon.isInfraredGroundSeeker() && activeWeapon instanceof MCH_WeaponATMissile;
             boolean irCue = reticle && profile == WeaponHudProfile.INFRARED
                 && (activeWeapon instanceof MCH_WeaponAAMissile || groundIr);
-            boolean radarCue = reticle && profile == WeaponHudProfile.RADAR;
             boolean unguidedCcip = reticle && !missileView && WeaponHudProfile.usesUnguidedCcip(weapon);
             boolean gpsCue = reticle && !missileView && weapon != null && weapon.isGPSMissile && profile == WeaponHudProfile.GPS;
             MCH_WeaponAAMissile seeker = irCue && activeWeapon instanceof MCH_WeaponAAMissile ? (MCH_WeaponAAMissile) activeWeapon : null;
@@ -296,8 +297,19 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
                     int belowSeeker = centerY + Math.round(IR_SEEKER_RADIUS + IR_LOCK_TICK) + 7;
                     centered(state, centerX, Math.max(belowSeeker, Math.min(belowBoundary, height - (showHints ? 86 : 62))), GREEN);
                 } else if (radarCue) {
-                    String state = MCH_RenderRWR.getRadarTrackingTargetId(aircraft) > 0 ? "TRACK" : "SEARCH";
-                    centered(state, centerX, centerY + Math.round(lockCircleRadius(weapon.maxLockOnAngle)) + 7, GREEN);
+                    MCH_EntityInfo target = MCH_RenderRWR.getRadarHudTarget(aircraft, player);
+                    int y = centerY + Math.round(lockCircleRadius(weapon.maxLockOnAngle)) + 7;
+                    if (target != null) {
+                        boolean tracking = MCH_RenderRWR.isRadarTargetTracking(aircraft, target.entityId);
+                        int bearing = Math.floorMod((int)Math.round(Math.toDegrees(
+                            Math.atan2(target.posX - aircraft.posX, aircraft.posZ - target.posZ))), 360);
+                        long range = Math.round(Math.sqrt(target.getDistanceSqToEntity(aircraft)));
+                        String label = (tracking ? "TRACK " : "SELECT ") + MCH_RenderRWR.radarContactName(aircraft, target)
+                            + "   BRG " + HEADINGS[bearing] + "   " + range + " m";
+                        centered(label, centerX, y, tracking ? GREEN : WARNING);
+                    } else if (profile == WeaponHudProfile.RADAR) {
+                        centered("SEARCH", centerX, y, GREEN);
+                    }
                 } else if (gpsCue && activeSet != null) {
                     drawGpsHud(aircraft, activeSet.getAmmoNum(), gunnerCompass && !thermalPalette);
                 } else if (tankCue && !mbtOptic && activeSet != null) {

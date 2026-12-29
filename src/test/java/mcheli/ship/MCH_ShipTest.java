@@ -20,6 +20,25 @@ import static org.junit.Assert.*;
 
 public class MCH_ShipTest {
     @Test
+    public void radarAndPropellersUseDistinctModelsIndependentOfThrottles() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("test_destroyer");
+        ship.loadItemData("addpartthrottle", "0,0,0,1,0,0,30");
+        ship.loadItemData("addpartrotation", "0,13,-50,0,-1,0,3.6,true");
+        ship.loadItemData("addpartrotation", "4,-5,-93,0,0,1,15,true");
+        ship.loadItemData("addpartrotation", "-4,-5,-93,0,0,1,15,true");
+
+        assertEquals(3, ship.partRotPart.size());
+        for (int i = 0; i < 3; i++) {
+            MCH_AircraftInfo.RotPart part = (MCH_AircraftInfo.RotPart) ship.partRotPart.get(i);
+            assertEquals("rotpart" + i, part.modelName);
+        }
+        ship.preReload();
+        ship.loadItemData("addpartrotation", "0,13,-50,0,-1,0,3.6,true");
+        assertEquals(1, ship.partRotPart.size());
+        assertEquals("rotpart0", ((MCH_AircraftInfo.RotPart) ship.partRotPart.get(0)).modelName);
+    }
+
+    @Test
     public void shipGunnerCamerasAreOptInAndResetOnReload() {
         MCH_ShipInfo ship = new MCH_ShipInfo("camera_test");
         assertFalse(ship.useGunnerCameras);
@@ -53,6 +72,34 @@ public class MCH_ShipTest {
         ship.preReload();
         assertFalse(deck.enabled());
         assertFalse(deck.onPad(0, -80));
+    }
+
+    @Test
+    public void runwayUsesDeckEdgesIndependentlyOfTheHelipad() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("carrier");
+        ship.loadItemData("adddecksection", "-128, 12, 18.6");
+        ship.loadItemData("adddecksection", "0, 18, 18.6");
+        ship.loadItemData("adddecksection", "128, 10, 18.6");
+        ship.loadItemData("planerunway", "-125, 126");
+        ship.deck.validate();
+        assertFalse(ship.deck.onPad(0, 0));
+        assertTrue(ship.deck.onRunway(15, 0));
+        assertFalse(ship.deck.onRunway(15, 120));
+        assertFalse(ship.deck.onRunway(0, -126));
+        assertFalse(ship.deck.onRunway(0, 127));
+        ship.preReload();
+        ship.loadItemData("adddecksection", "-128, 18, 18.6");
+        ship.loadItemData("adddecksection", "128, 18, 18.6");
+        assertFalse(ship.deck.onRunway(0, 0));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void runwayMustFitOnTheShip() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("test");
+        ship.loadItemData("adddecksection", "-10, 8, 4");
+        ship.loadItemData("adddecksection", "10, 8, 4");
+        ship.loadItemData("planerunway", "-11, 10");
+        ship.deck.validate();
     }
 
     @Test
@@ -227,9 +274,17 @@ public class MCH_ShipTest {
     public void engineIdlesQuietlyAndRisesWithThrottle() {
         assertEquals(0, MCH_ShipMotion.engineVolume(false, 1), 0);
         float idle = MCH_ShipMotion.engineVolume(true, 0);
-        float cruise = MCH_ShipMotion.engineVolume(true, 0.5);
+        float cruise = MCH_ShipMotion.engineVolume(true, MCH_ShipMotion.soundLoad(0.5, 10, 0.78F));
         assertTrue(idle > 0 && idle < cruise && cruise < 1);
-        assertEquals(1, MCH_ShipMotion.engineVolume(true, -1), 0);
+        assertEquals(1, MCH_ShipMotion.engineVolume(true, MCH_ShipMotion.soundLoad(-1, 12, 0.78F)), 0);
+    }
+
+    @Test
+    public void shipSoundFollowsHeadwayInNeutralAndClampsTrackerJumps() {
+        assertEquals(0, MCH_ShipMotion.soundLoad(0, 0, 0.78F), 0);
+        assertEquals(0.65F, MCH_ShipMotion.soundLoad(0, 0.78 * 72000 / 1852, 0.78F), 0.001F);
+        assertEquals(1, MCH_ShipMotion.soundLoad(0, 500, 0.78F), 0);
+        assertEquals(0, MCH_ShipMotion.soundLoad(0, 1, 0), 0);
     }
 
     @Test

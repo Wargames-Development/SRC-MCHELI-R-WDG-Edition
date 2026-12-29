@@ -669,6 +669,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return this.inventory;
     }
 
+    protected boolean isWithinInventoryReach(EntityPlayer player) {
+        return player.getDistanceSqToEntity(this) <= 144.0D;
+    }
+
     public void openGui(EntityPlayer player) {
         if (!super.worldObj.isRemote) {
             player.openGui(MCH_MOD.instance, 1, super.worldObj, (int) super.posX, (int) super.posY, (int) super.posZ);
@@ -3297,6 +3301,10 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (this.isDead || this.isDestroyed() || !this.isStationaryForReload()) {
             return false;
         }
+        return hasReloadSupport();
+    }
+
+    protected boolean hasReloadSupport() {
         if (this.isInWater()) {
             return this.canFloatWater();
         }
@@ -3347,7 +3355,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public boolean canPlayerSupplyAmmo(EntityPlayer player, int weaponId) {
         if (player == null || player.isDead || player.worldObj != this.worldObj
-            || this.getRiddenByEntity() != player || player.getDistanceSqToEntity(this) > 144.0D
+            || this.getRiddenByEntity() != player || !this.isWithinInventoryReach(player)
             || weaponId < 0 || weaponId >= this.getWeaponNum() || this.isDead || this.isDestroyed()
             || !this.isStationaryForReload()) {
             return false;
@@ -4139,7 +4147,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public boolean canPlayerRearmCountermeasures(EntityPlayer player) {
         if (player == null || player.isDead || this.isDead || this.isDestroyed()
-            || player.worldObj != this.worldObj || player.getDistanceSqToEntity(this) > 144.0D
+            || player.worldObj != this.worldObj || !this.isWithinInventoryReach(player)
             || !W_Entity.isEqual(this.getRiddenByEntity(), player)) {
             return false;
         }
@@ -6628,7 +6636,8 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                             entity = this.getEntityBySeatId(0);
                         }
 
-                        if (groundTurrets && wi.turret && entity instanceof EntityPlayer) {
+                        if (entity instanceof EntityPlayer && ((groundTurrets && wi.turret)
+                            || MCH_WeaponSet.usesShipTurretAim(this, w.getFirstWeapon()))) {
                             w.updateGroundTurretAim(this, wi, (EntityPlayer) entity);
                         } else if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
                             w.rotationTurretYaw = this.getLastRiderYaw() - this.getRotYaw();
@@ -6709,8 +6718,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                                 entity = this.getEntityBySeatId(0);
                             }
 
-                            // Player-operated ground turrets advance once in the simulation tick.
-                            if (groundTurrets && wi.turret && entity instanceof EntityPlayer) continue;
+                            // Player-operated turrets advance once in the simulation tick.
+                            if (entity instanceof EntityPlayer && ((groundTurrets && wi.turret)
+                                || MCH_WeaponSet.usesShipTurretAim(this, w.getFirstWeapon()))) continue;
                             if (!(entity instanceof EntityPlayer) && !(entity instanceof MCH_EntityGunner)) {
                                 w.rotationTurretYaw = this.getLastRiderYaw() - hullYaw;
                             } else {

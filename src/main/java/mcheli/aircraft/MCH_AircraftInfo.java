@@ -1482,7 +1482,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
                                                                                 s = data.split("\\s*,\\s*");
                                                                                 if (s.length >= 7) {
                                                                                     var28 = s.length >= 8 ? this.toBool(s[7]) : true;
-                                                                                    MCH_AircraftInfo.RotPart var46 = new MCH_AircraftInfo.RotPart(this.toFloat(s[0]), this.toFloat(s[1]), this.toFloat(s[2]), this.toFloat(s[3]), this.toFloat(s[4]), this.toFloat(s[5]), this.toFloat(s[6]), var28, "rotpart" + this.partThrottle.size());
+                                                                                    MCH_AircraftInfo.RotPart var46 = new MCH_AircraftInfo.RotPart(this.toFloat(s[0]), this.toFloat(s[1]), this.toFloat(s[2]), this.toFloat(s[3]), this.toFloat(s[4]), this.toFloat(s[5]), this.toFloat(s[6]), var28, "rotpart" + this.partRotPart.size());
                                                                                     this.partRotPart.add(var46);
                                                                                 }
                                                                             } else if (item.equalsIgnoreCase("AddPartTurretRotation")) {

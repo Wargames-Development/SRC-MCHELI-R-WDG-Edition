@@ -3,6 +3,7 @@ package mcheli;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.network.packets.PacketLockTarget;
 import mcheli.network.packets.PacketLockTargetBVR;
+import mcheli.network.packets.PacketRadarLockState;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.plane.MCP_PlaneInfo;
 import mcheli.plane.MCP_PlaneInfoManager;
@@ -102,6 +103,66 @@ public class MCH_RadarSignatureTest {
         MCH_RadarSignatureTest tws = new MCH_RadarSignatureTest();
         tws.setup();
         tws.selectedAirContactSupportsActiveDatalink();
+        MCH_RadarSignatureTest sam = new MCH_RadarSignatureTest();
+        sam.setup();
+        sam.shipSamAcquiresAndRequiresFireControlTrack();
+    }
+
+    private void shipSamAcquiresAndRequiresFireControlTrack() throws Exception {
+        world.time = 600;
+        ship.worldObj = world;
+        ship.setEntityId(8401);
+        ship.riddenByEntity = pilot;
+        pilot.ridingEntity = ship;
+        emitter.riddenByEntity = null;
+        world.loadedEntityList.add(ship);
+        ship.type = new MCH_ShipInfo("test_sam_ship");
+        ship.type.enableRadar = ship.type.enableBVR = true;
+        ship.type.radarSearchType = "MULTI_TWS";
+        ship.type.radarScanAzimuthDeg = ship.type.radarTrackAzimuthDeg = 360;
+        ship.type.radarScanElevationDeg = ship.type.radarTrackElevationDeg = 180;
+        ship.type.radarElevationCoverage = "FULL";
+        ship.type.radarDetectChanceBase = 1;
+        ship.type.radarMaxTargetRange = 2400;
+        target.posZ = 250;
+        target.rotationYaw = 180;
+        assertTrue(MCH_RenderRWR.isRadarContactVisible(ship, pilot, publish(250, 180), 1));
+        assertEquals(1, MCH_RenderRWR.cycleRadarSelection(pilot, ship, 1, true));
+        MCH_WeaponInfo info = new MCH_WeaponInfo("test_ship_sarh");
+        info.type = "aamissile";
+        info.semiActiveRadar = info.isRadarMissile = info.enableBVR = true;
+        info.onlyDataLink = info.enableDataLink = true;
+        info.isHeatSeekerMissile = false;
+        info.maxDegreeOfMissile = 180;
+        info.maxLockOnRange = 200;
+        assertEquals(-1, MCH_RenderRWR.acquireShipSamTrack(pilot, ship, info));
+        info.maxLockOnRange = 1400;
+        ship.jammingTick = 5;
+        assertEquals(-1, MCH_RenderRWR.acquireShipSamTrack(pilot, ship, info));
+        ship.jammingTick = 0;
+        // Exercise the lock and its packet separately without starting a Netty channel.
+        assertEquals(8102, MCH_RenderRWR.acquireShipSamTrack(pilot, ship, info));
+        MCH_WeaponAAMissile missile = new MCH_WeaponAAMissile(world, Vec3.createVectorHelper(0, 0, 0),
+            0, -90, info.name, info);
+        ship.weapon = new MCH_WeaponSet(missile);
+        MCH_WeaponParam aim = new MCH_WeaponParam();
+        aim.entity = ship;
+        aim.user = pilot;
+        world.isRemote = true;
+        assertTrue(missile.shot(aim));
+        aim.option1 = missile.optionParameter1;
+        aim.option2 = missile.optionParameter2;
+        assertEquals(8102, aim.option1);
+        assertEquals(0x100, aim.option2);
+        world.isRemote = false;
+        world.loadedEntityList.add(target);
+        Method valid = MCH_WeaponAAMissile.class.getDeclaredMethod("isValidServerTarget", MCH_WeaponParam.class, Entity.class);
+        valid.setAccessible(true);
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        new PacketRadarLockState(8401, 8102).handleServerSide(pilot);
+        assertEquals(Boolean.TRUE, valid.invoke(missile, aim, target));
+        new PacketRadarLockState(8401, -1).handleServerSide(pilot);
+        assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
     }
 
     private void selectedAirContactSupportsActiveDatalink() throws Exception {
@@ -119,6 +180,7 @@ public class MCH_RadarSignatureTest {
         assertTrue(MCH_RenderRWR.getRadarTrackingTargetId(emitter) <= 0);
         MCH_WeaponInfo info = new MCH_WeaponInfo("test_tws");
         info.type = "aamissile";
+        info.loadItemData("airtargetsonly", "true");
         info.activeRadar = info.isRadarMissile = info.enableDataLink = info.enableBVR = true;
         info.isHeatSeekerMissile = false;
         info.maxDegreeOfMissile = 39;
@@ -180,6 +242,7 @@ public class MCH_RadarSignatureTest {
     }
 
     private void surfaceRadarTracksAndLocksSilentShip() {
+        emitter.setEntityId(8301); // Isolate this radar's track-toggle cooldown from the preceding ACM scenario.
         world.ocean = true;
         world.rand.setSeed(42L);
         emitter.posY = 160;
@@ -207,10 +270,53 @@ public class MCH_RadarSignatureTest {
         }
         assertTrue(detected);
         assertEquals("DDG", emitter.getNameOnMyRadar(contact));
+        MCH_WeaponInfo sam = new MCH_WeaponInfo("test_essm");
+        sam.type = "aamissile";
+        sam.activeRadar = sam.isRadarMissile = sam.enableBVR = sam.onlyDataLink = sam.enableDataLink = true;
+        sam.isHeatSeekerMissile = false;
+        sam.lockMinHeight = 0;
+        sam.maxLockOnRange = 1200;
+        sam.maxDegreeOfMissile = 180;
+        sam.loadItemData("AirTargetsOnly", "true");
+        assertTrue(sam.airTargetsOnly);
+        MCH_WeaponAAMissile launcher = new MCH_WeaponAAMissile(world,
+            Vec3.createVectorHelper(0, 0, 0), 0, -90, sam.name, sam);
+        MCH_WeaponSet airOnly = new MCH_WeaponSet(launcher);
+        emitter.weapon = airOnly;
+        assertEquals(2, MCH_RenderRWR.cycleRadarSelection(pilot, emitter, 1, true));
+        assertTrue(MCH_RenderRWR.isRadarContactVisible(emitter, pilot, contact, 1));
+        assertFalse(launcher.guidanceSystem.canLockEntity(ship));
+        emitter.weapon = null;
+        // A valid ship snapshot should identify the target before its model is locally loaded.
+        assertEquals(1, MCH_RenderRWR.cycleRadarSelection(pilot, emitter, 1, true));
+        assertSame(contact, MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        assertEquals("DDG", MCH_RenderRWR.radarContactName(emitter, contact));
+        assertEquals(1, MCH_RenderRWR.handleRadarTrackToggleKey(true, pilot, emitter));
+        for (int yaw = 0; yaw < 360; yaw += 45) {
+            contact.rotationYaw = yaw;
+            assertTrue(MCH_RenderRWR.isRadarTargetTracking(emitter, contact.entityId));
+            assertSame(contact, MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        }
+        // Expire the last search sweep while the ship remains under continuous track.
+        world.time += 2 * radar.radarScanTick;
+        MCH_EntityInfoClientTracker.updateEntities(Collections.singletonList(contact), world.time);
+        MCH_RenderRWR.tickWarnings(emitter, false);
+        assertSame(contact, MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        contact.destroyed = true;
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        contact.destroyed = false;
+        emitter.jammingTick = 5;
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        emitter.jammingTick = 0;
+        MCH_EntityInfoClientTracker.updateEntities(Collections.singletonList(contact), ++world.time,
+            emitter.getEntityId(), Collections.singletonList(contact.entityId));
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        MCH_EntityInfoClientTracker.updateEntities(Collections.singletonList(contact), ++world.time);
+        assertSame(contact, MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
         world.loadedEntityList.add(ship);
         MCH_RWRThreatManager manager = new MCH_RWRThreatManager();
-        manager.reportRadarTracking(pilot, 8101, 8103);
-        assertTrue(manager.isEmitterTrackingTarget(8101, 8103, 0));
+        manager.reportRadarTracking(pilot, emitter.getEntityId(), ship.getEntityId());
+        assertTrue(manager.isEmitterTrackingTarget(emitter.getEntityId(), ship.getEntityId(), 0));
         MCH_WeaponInfo info = new MCH_WeaponInfo("test_surface");
         info.type = "atmissile";
         info.activeRadar = true;
@@ -222,6 +328,31 @@ public class MCH_RadarSignatureTest {
         MCH_WeaponATMissile missile = new MCH_WeaponATMissile(world,
             Vec3.createVectorHelper(0, 0, 0), 0, 0, info.name, info);
         assertTrue(missile.guidanceSystem.canLockEntity(ship));
+        // Switching to the SAM must not inherit the anti-ship weapon's lock, even on the same tick.
+        emitter.weapon = airOnly;
+        radar.enableBVR = true;
+        MCH_WeaponParam aim = new MCH_WeaponParam();
+        aim.entity = emitter;
+        aim.user = pilot;
+        aim.option1 = ship.getEntityId();
+        aim.option2 = 0x100;
+        world.isRemote = true;
+        assertFalse(launcher.shot(aim));
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        world.isRemote = false;
+        MCH_MOD.rwrThreatManager.reportRadarTracking(pilot, emitter.getEntityId(), ship.getEntityId());
+        assertTrue(MCH_MOD.rwrThreatManager.isEmitterTrackingTarget(emitter.getEntityId(), ship.getEntityId(), 0));
+        assertFalse(launcher.shot(aim));
+        assertEquals(-1, MCH_RenderRWR.buildRadarDisplayFrame(emitter, pilot, 1).trackingTargetId);
+        assertEquals(-1, MCH_RenderRWR.getRadarSelectedTargetId(emitter));
+        MCH_EntityAAMissile launched = new MCH_EntityAAMissile(world);
+        launched.setInfo(sam.name, sam);
+        launched.shootingEntity = pilot;
+        launched.shootingAircraft = emitter;
+        launched.setTargetEntity(target);
+        world.loadedEntityList.add(launched);
+        new PacketLockTarget(ship.getEntityId(), launched.getEntityId()).handleServerSide(pilot);
+        assertSame(target, launched.targetEntity);
         ship.chaffUseTime = 10;
         assertFalse(missile.guidanceSystem.canLockEntity(ship));
     }
@@ -586,6 +717,11 @@ public class MCH_RadarSignatureTest {
 
     private static class TestShip extends MCH_EntityShip {
         MCH_ShipInfo type;
+        MCH_WeaponSet weapon;
+        @Override public MCH_WeaponSet getCurrentWeapon(Entity user) { return weapon; }
+        @Override public boolean isRadarEnabledRuntime() { return true; }
+        @Override public int getSeatNum() { return 0; }
+        @Override public Entity getRiddenByEntity() { return riddenByEntity; }
         TestShip(World world) { super(world); }
         @Override public MCH_ShipInfo getAcInfo() { return type; }
     }

@@ -3,8 +3,11 @@ package mcheli.ship;
 import mcheli.MCH_Config;
 import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.aircraft.MCH_PacketStatusRequest;
 import mcheli.aircraft.MCH_SeatInfo;
+import mcheli.mob.MCH_EntityGunner;
+import mcheli.mob.MCH_ItemSpawnGunner;
 import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -24,6 +27,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
     private float rudder;
     private double enginePower;
     private double speedKnots;
+    private float soundLoad;
 
     @Override
     protected void entityInit() {
@@ -75,6 +79,27 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
     }
 
     @Override
+    protected boolean isWithinInventoryReach(EntityPlayer player) {
+        // Large ships place the helm well outside the hull origin's interaction radius.
+        if (player == null || player.isDead || isDead || isDestroyed() || player.worldObj != worldObj
+            || riddenByEntity != player || player.ridingEntity != this) return false;
+        MCH_SeatInfo helm = getSeatInfo(0);
+        if (helm == null || helm.pos == null) return false;
+        Vec3 pos = getTransformedPosition(helm.pos.xCoord, helm.pos.yCoord + player.yOffset - 0.5D,
+            helm.pos.zCoord, posX, posY, posZ, helm.rotSeat);
+        return player.getDistanceSq(pos.xCoord, pos.yCoord, pos.zCoord) <= 144.0D;
+    }
+
+    @Override
+    protected boolean hasReloadSupport() {
+        // Use the same waterline as the helm if vanilla hasn't flagged the hull as wet.
+        if (!onGround && !isInWater() && canFloatWater() && MCH_ShipMotion.afloat(getWaterDepth(), onGround)) {
+            return true;
+        }
+        return super.hasReloadSupport();
+    }
+
+    @Override
     public Item getItem() {
         return getShipInfo() == null ? null : getShipInfo().item;
     }
@@ -118,7 +143,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
 
     @Override
     public float getSoundVolume() {
-        return MCH_ShipMotion.engineVolume(getCommonStatus(ENGINE_RUNNING), getCurrentThrottle());
+        return MCH_ShipMotion.engineVolume(getCommonStatus(ENGINE_RUNNING) && !isDestroyed(), soundLoad);
     }
 
     public boolean isReversing() {
@@ -127,7 +152,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
 
     @Override
     public float getSoundPitch() {
-        return 0.8F + 0.4F * (float) getCurrentThrottle();
+        return 0.8F + 0.4F * soundLoad;
     }
 
     @Override
@@ -205,6 +230,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
             rotationYaw = (heading + (Math.abs(delta) < 0.02F ? delta : delta / 3.0F)) % 360.0F;
             double knots = Math.hypot(posX - prevPosX, posZ - prevPosZ) * 20.0D * 3600.0D / 1852.0D;
             speedKnots += (knots - speedKnots) * 0.25D;
+            soundLoad = MCH_ShipMotion.soundLoad(getCurrentThrottle(), speedKnots, getShipInfo().speed);
             updateCamera(posX, posY, posZ);
             if (!isDestroyed() && !getAcInfo().particleSplashs.isEmpty()) MCH_MOD.proxy.spawnShipWake(this);
         } else {
@@ -217,31 +243,64 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         return !isDead && !isDestroyed() && getShipInfo() != null && getShipInfo().deck.enabled();
     }
 
-    boolean canReachDeck(EntityPlayer player) {
+    @Override
+    public boolean interactFirst(EntityPlayer player) {
+        // A hull or seat click must leave the gunner item free to handle placement.
+        if (player.getHeldItem() != null && player.getHeldItem().getItem() instanceof MCH_ItemSpawnGunner) return false;
+        return super.interactFirst(player);
+    }
+
+    private boolean withinBoardingReach(EntityPlayer player) {
         if (!hasDeck() || player.worldObj != worldObj || !player.isEntityAlive() || player.ridingEntity != null
-            || player.isSneaking() || player.getHeldItem() != null || !getShipInfo().canRide) return false;
+            || !getShipInfo().canRide) return false;
         Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
         MCH_ShipDeck deck = getShipInfo().deck;
         if (player.isInWater()) return deck.rail(p) != null;
         return Math.abs(p.xCoord) <= deck.width(p.zCoord) && Math.abs(p.yCoord - deck.height(p.zCoord)) <= 0.6D;
     }
 
+    public MCH_EntitySeat nearbyDeckStation(EntityPlayer player, double range) {
+        if (!withinBoardingReach(player) || player.isInWater()) return null;
+        return getSeat(nearestStation(player, Math.min(5.0D, range)) - 1);
+    }
+
+    boolean canReachDeck(EntityPlayer player) {
+        if (player.getHeldItem() != null) return false;
+        if (!player.isSneaking()) return withinBoardingReach(player);
+        MCH_EntitySeat seat = nearbyDeckStation(player, 5.0D);
+        return seat != null && seat.riddenByEntity instanceof MCH_EntityGunner;
+    }
+
     void board(EntityPlayer player) {
-        if (worldObj.isRemote || !canReachDeck(player)) return;
+        if (worldObj.isRemote || player.getHeldItem() != null) return;
+        if (player.isSneaking()) {
+            // The operator may be several blocks above the walkable deck.
+            MCH_EntitySeat seat = nearbyDeckStation(player, 5.0D);
+            if (seat != null && seat.riddenByEntity instanceof MCH_EntityGunner) seat.riddenByEntity.interactFirst(player);
+            return;
+        }
+        if (!withinBoardingReach(player)) return;
         if (!checkTeam(player)) {
             showBoardingMessage(player, "Boarding denied. You must be in the same faction or team.");
             return;
         }
-        Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
         if (player.isInWater()) {
+            Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
             Vec3 rail = getShipInfo().deck.rail(p);
             if (rail != null && placeOnDeck(player, rail.xCoord, rail.zCoord)) {
                 showBoardingMessage(player, "Right-click with an empty hand\nNear a weapon to crew it   |   Elsewhere for the helm");
             }
             return;
         }
+        int station = nearestStation(player, 5.0D);
+        if (station == 0) super.interactFirst(player);
+        else if (!tryMountSeat(player, station)) showBoardingMessage(player, "Weapon station unavailable");
+    }
+
+    private int nearestStation(EntityPlayer player, double range) {
+        Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
         int station = 0;
-        double nearest = 25.0D;
+        double nearest = range * range;
         for (int i = 1; i < getShipInfo().getNumSeat(); i++) {
             MCH_SeatInfo seat = getSeatInfo(i);
             if (seat == null || !seat.gunner) continue;
@@ -252,8 +311,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
                 nearest = distance;
             }
         }
-        if (station == 0) super.interactFirst(player);
-        else if (!tryMountSeat(player, station)) showBoardingMessage(player, "Weapon station unavailable");
+        return station;
     }
 
     private boolean placeOnDeck(EntityPlayer player, double x, double z) {
@@ -281,12 +339,28 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         super.setUnmountPosition(rider, seat);
     }
 
+    public boolean supportsPlane(Entity plane, double dx, double dz) {
+        if (!hasDeck() || plane.worldObj != worldObj || plane.ridingEntity != null) return false;
+        double angle = Math.toRadians(rotationYaw), c = Math.cos(angle), s = Math.sin(angle);
+        double x = plane.posX + dx - posX, z = plane.posZ + dz - posZ;
+        double localZ = z * c - x * s;
+        MCH_ShipDeck deck = getShipInfo().deck;
+        return deck.onRunway(x * c + z * s, localZ)
+            && Math.abs(plane.boundingBox.minY - posY - deck.height(localZ)) <= (worldObj.isRemote ? 0.5D : 0.08D);
+    }
+
     public boolean dismountHelicopter(Entity heli, Entity rider) {
+        return dismountAircraft(heli, rider);
+    }
+
+    public boolean dismountAircraft(Entity aircraft, Entity rider) {
         if (!hasDeck() || worldObj.isRemote || !(rider instanceof EntityPlayer) || rider.ridingEntity != null
-            || heli.worldObj != worldObj || rider.worldObj != worldObj) return false;
-        Vec3 p = MCH_ShipDeck.local(heli, posX, posY, posZ, rotationYaw);
-        if (!getShipInfo().deck.onPad(p.xCoord, p.zCoord)
-            || Math.abs(p.yCoord - getShipInfo().deck.height(p.zCoord)) > 0.25D) return false;
+            || aircraft.worldObj != worldObj || rider.worldObj != worldObj) return false;
+        Vec3 p = MCH_ShipDeck.local(aircraft, posX, posY, posZ, rotationYaw);
+        MCH_ShipDeck deck = getShipInfo().deck;
+        boolean supported = aircraft instanceof mcheli.plane.MCP_EntityPlane
+            ? deck.onRunway(p.xCoord, p.zCoord) : deck.onPad(p.xCoord, p.zCoord);
+        if (!supported || Math.abs(p.yCoord - deck.height(p.zCoord)) > 0.25D) return false;
         double side = p.xCoord > 0 ? -3.5D : 3.5D;
         return placeOnDeck((EntityPlayer) rider, p.xCoord + side, p.zCoord)
             || placeOnDeck((EntityPlayer) rider, p.xCoord - side, p.zCoord);

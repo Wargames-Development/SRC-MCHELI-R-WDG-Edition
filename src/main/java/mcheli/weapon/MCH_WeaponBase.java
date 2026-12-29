@@ -50,6 +50,7 @@ public abstract class MCH_WeaponBase {
     public int optionParameter1;
     public int optionParameter2;
     public boolean canPlaySound;
+    private Entity burstOperator;
     public int airburstDist = 0;
     public List<MCH_EntityBaseBullet> shootBullets = new ArrayList<>();
     private int currentMode;
@@ -210,6 +211,11 @@ public abstract class MCH_WeaponBase {
             if (mount != null) {
                 // The pivot rotates with the hull. Only the tube beyond it follows the gunner.
                 Vec3 pivot = MCH_Lib.RotVec3(position, -ship.getRotYaw(), -ship.getRotPitch(), -ship.getRotRoll());
+                if (MCH_WeaponSet.usesShipTurretAim(ship, this)) {
+                    Vec3 direction = mount.getTurretDirection(ship, this, 1.0F);
+                    double length = getInfo().shipBarrelLength;
+                    return pivot.addVector(direction.xCoord * length, direction.yCoord * length, direction.zCoord * length);
+                }
                 return shipMuzzle(pivot, getInfo().shipBarrelLength,
                     ship.getRotYaw() + mount.rotationYaw + fixRotationYaw,
                     ship.getRotPitch() + mount.rotationPitch + fixRotationPitch);
@@ -255,28 +261,64 @@ public abstract class MCH_WeaponBase {
         }
     }
 
+    private boolean usesBurstSound(Entity source) {
+        return source instanceof MCH_EntityAircraft && weaponInfo.burstSound && weaponInfo.soundDelay > 0;
+    }
+
     protected void playMachineGunSound(MCH_WeaponParam prm) {
         if (!this.canPlaySound) return;
         Entity source = prm.entity;
         MCH_WeaponInfo info = this.getInfo();
+        if (prm.user != null && usesBurstSound(source)) {
+            String name = burstOperator == null ? info.soundFileName + "_start" : info.soundFileName;
+            burstOperator = prm.user;
+            playGunSample(source, prm.user, name, prm.posX, prm.posY, prm.posZ);
+            return;
+        }
         if (!(source instanceof MCH_EntityAircraft) || !(prm.user instanceof EntityPlayer) || info.delay > 4
             || (!source.worldObj.isRemote && !(prm.user instanceof EntityPlayerMP))) {
             this.playSound(source);
             return;
         }
+        playGunSample(source, prm.user, info.soundFileName, prm.posX, prm.posY, prm.posZ);
+    }
 
+    void finishGunBurst(Entity source) {
+        if (burstOperator == null) return;
+        Entity operator = burstOperator;
+        burstOperator = null;
+        if (source == null || source.isDead) return;
+        Vec3 offset = getShotPos(source);
+        playGunSample(source, operator, getInfo().soundFileName + "_stop",
+            source.posX + offset.xCoord, source.posY + offset.yCoord, source.posZ + offset.zCoord);
+    }
+
+    void playGunSample(Entity source, Entity user, String name, double x, double y, double z) {
+        MCH_WeaponInfo info = this.getInfo();
         // The operator already predicts recoil and flash. Waiting for S29 batches the sound
-        // behind chunk traffic. Keep the vanilla broadcast origin and radius for everyone else.
-        String sound = W_MOD.DOMAIN + ":" + info.soundFileName;
+        // behind chunk traffic. For burst weapons, position the world mix at the firing mount.
+        String sound = W_MOD.DOMAIN + ":" + name;
         float volume = info.soundVolume;
         float pitch = info.soundPitch * (1.0F - info.soundPitchRandom) + rand.nextFloat() * info.soundPitchRandom;
+        boolean mountedSound = usesBurstSound(source) || hasShipBarrel(source);
         if (source.worldObj.isRemote) {
-            source.worldObj.playSound(source.posX, source.posY, source.posZ, sound, volume, pitch, false);
-        } else {
-            EntityPlayerMP operator = (EntityPlayerMP)prm.user;
+            if (mountedSound) {
+                W_McClient.playMountedGunSound(sound, volume, pitch);
+            } else {
+                source.worldObj.playSound(source.posX, source.posY, source.posZ, sound, volume, pitch, false);
+            }
+        } else if (user instanceof EntityPlayerMP) {
+            EntityPlayerMP operator = (EntityPlayerMP)user;
+            if (!mountedSound) {
+                x = source.posX;
+                y = source.posY;
+                z = source.posZ;
+            }
             operator.mcServer.getConfigurationManager().sendToAllNearExcept(operator,
-                source.posX, source.posY, source.posZ, 16.0D * Math.max(1.0F, volume), source.dimension,
-                new S29PacketSoundEffect(sound, source.posX, source.posY, source.posZ, volume, pitch));
+                x, y, z, 16.0D * Math.max(1.0F, volume), source.dimension,
+                new S29PacketSoundEffect(sound, x, y, z, volume, pitch));
+        } else {
+            W_WorldFunc.MOD_playSoundEffect(source.worldObj, x, y, z, name, volume, pitch);
         }
     }
 

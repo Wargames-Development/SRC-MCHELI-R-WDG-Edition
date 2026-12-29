@@ -5,6 +5,7 @@ import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.flare.MCH_EntityChaff;
 import mcheli.flare.MCH_EntityFlare;
+import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.uav.MCH_EntityUavStation;
@@ -30,6 +31,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
     private Entity targetEntity;
     public boolean playDefaultLockSounds = true;
     boolean groundVehicleOnly;
+    boolean airTargetsOnly;
 
 
     public MCH_WeaponGuidanceSystem() {
@@ -437,10 +439,19 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
         return null;
     }
 
+    // A floating ship also extends MCH_EntityAircraft and can pass a zero-height ground check.
+    static boolean isAirTargetType(Entity entity, boolean canLockMissile) {
+        return entity instanceof MCP_EntityPlane || entity instanceof MCH_EntityHeli
+            || entity instanceof MCH_EntityChaff || entity instanceof MCH_EntityFlare
+            || (canLockMissile && (entity instanceof MCH_EntityAAMissile || entity instanceof MCH_EntityATMissile
+                || entity instanceof MCH_EntityASMissile || entity instanceof MCH_EntityTvMissile));
+    }
+
     public boolean canLockEntity(Entity entity) {
         // Individual players are never valid guided-weapon targets. A player inside
         // a vehicle is represented by the vehicle entity, which remains lockable.
-        if (entity == null || entity.isDead || entity instanceof EntityPlayer) {
+        if (entity == null || entity.isDead || entity instanceof EntityPlayer
+            || (airTargetsOnly && !isAirTargetType(entity, canLockMissile))) {
             return false;
         } else {
             // Ground-attack IR seekers are vehicle seekers. Reject every living

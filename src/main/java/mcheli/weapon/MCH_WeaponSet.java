@@ -5,6 +5,7 @@ import mcheli.MCH_Math;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.mob.MCH_EntityGunner;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.wrapper.W_McClient;
 import mcheli.wrapper.W_EntityPlayer;
@@ -388,6 +389,8 @@ public class MCH_WeaponSet {
                 for (int i$ = 0; i$ < len$; ++i$) {
                     MCH_WeaponBase w = var8[i$];
                     if (w != null) {
+                        // The next successful shot renews soundWait. A missed interval ends the burst once.
+                        if (this.soundWait == 0) w.finishGunBurst(shooter);
                         w.update(this.countWait);
                     }
                 }
@@ -579,7 +582,14 @@ public class MCH_WeaponSet {
         return prm.result;
     }
 
+    public static boolean usesShipTurretAim(MCH_EntityAircraft aircraft, MCH_WeaponBase weapon) {
+        if (!(aircraft instanceof MCH_EntityShip) || weapon == null) return false;
+        MCH_WeaponInfo info = weapon.getInfo();
+        return info != null && info.shipBarrelLength > 0 && info.isGun();
+    }
+
     public static boolean usesGroundTurretAim(MCH_EntityAircraft ground, MCH_WeaponBase weapon) {
+        if (usesShipTurretAim(ground, weapon)) return true;
         return weapon != null && weapon.onTurret
             && (weapon.getInfo().isGun() || weapon.getInfo().isTosUnguidedRocket()) && ground.hasGroundTurret();
     }
@@ -618,8 +628,15 @@ public class MCH_WeaponSet {
         Vec3 local = localAim(ground, operator);
         float baseYaw = MathHelper.wrapAngleTo180_float(ground.getLastRiderYaw() - ground.getRotYaw());
         float speed = ground.getAcInfo().turretRotationSpeed;
-        this.rotationYaw = ground.getRiddenByEntity() == operator
-            ? baseYaw : slewTurretYaw(this.rotationYaw, aimYaw(local), baseYaw + mount.defaultYaw, mount.minYaw, mount.maxYaw, speed);
+        if (ground instanceof MCH_EntityShip) {
+            // Ship stations traverse independently of the helm. Centre each arc to keep the stern wrap inside it.
+            float half = (mount.maxYaw - mount.minYaw) * 0.5F;
+            float centre = mount.defaultYaw + mount.minYaw + half;
+            this.rotationYaw = slewTurretYaw(rotationYaw, aimYaw(local), centre, -half, half, speed);
+        } else {
+            this.rotationYaw = ground.getRiddenByEntity() == operator
+                ? baseYaw : slewTurretYaw(this.rotationYaw, aimYaw(local), baseYaw + mount.defaultYaw, mount.minYaw, mount.maxYaw, speed);
+        }
         float targetPitch = MathHelper.clamp_float(aimPitch(local), mount.minPitch, mount.maxPitch);
         float pitchStep = speed / TICKS_PER_SECOND * TURRET_PITCH_RATIO;
         this.rotationPitch += MathHelper.clamp_float(targetPitch - this.rotationPitch, -pitchStep, pitchStep);

@@ -7,6 +7,7 @@ import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.weapon.*;
 import net.minecraft.entity.Entity;
@@ -15,6 +16,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.scoreboard.Team;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.IChatComponent;
@@ -116,8 +118,19 @@ public class MCH_EntityGunner extends EntityLivingBase {
     }
 
     public static boolean canOperate(MCH_EntityAircraft ac) {
-        // The first replacement operator controls CIWS; it must never drive a tank or aircraft.
-        return ac instanceof MCH_EntityVehicle && ac.getAcInfo() != null && !ac.isDead && !ac.isDestroyed();
+        return (ac instanceof MCH_EntityVehicle || ac instanceof MCH_EntityShip)
+            && ac.getAcInfo() != null && !ac.isDead && !ac.isDestroyed();
+    }
+
+    private static boolean isShipCiws(MCH_EntityAircraft ac, int seatId, int id) {
+        MCH_AircraftInfo.Weapon gun = ac.getAcInfo().getWeaponById(id);
+        if (gun == null || gun.seatID != seatId || (gun.minYaw == 0 && gun.maxYaw == 0)) return false;
+        MCH_WeaponInfo weapon = ac.getWeaponInfoById(id);
+        MCH_GunnerInfo profile = MCH_GunnerInfoManager.get("gunner_aa_default");
+        // Ship guns use AddWeapon. The main gun and autocannons also have moving barrels.
+        return profile != null && weapon != null && weapon.shipBarrelLength > 0
+            && ("machinegun1".equalsIgnoreCase(weapon.type) || "machinegun2".equalsIgnoreCase(weapon.type))
+            && profile.weaponProfiles.containsKey(weapon.name);
     }
 
     public static boolean canMount(Entity mount) {
@@ -125,6 +138,17 @@ public class MCH_EntityGunner extends EntityLivingBase {
             : mount instanceof MCH_EntitySeat ? ((MCH_EntitySeat) mount).getParent() : null;
         if (!canOperate(ac)) return false;
         int seatId = mount instanceof MCH_EntitySeat ? ((MCH_EntitySeat) mount).seatID + 1 : 0;
+        if (ac instanceof MCH_EntityShip) {
+            if (seatId <= 0 || mount.isDead || !ac.getAcInfo().canRide || ac.getSeat(seatId - 1) != mount
+                || ac.getSeatInfo(seatId) == null || !ac.getSeatInfo(seatId).gunner) return false;
+            if (mount.riddenByEntity instanceof MCH_EntityGunner) {
+                return isShipCiws(ac, seatId, ac.getCurrentWeaponID(mount.riddenByEntity));
+            }
+            for (int id = 0; id < ac.getWeaponNum(); ++id) {
+                if (isShipCiws(ac, seatId, id)) return true;
+            }
+            return false;
+        }
         for (int id = 0; id < ac.getWeaponNum(); ++id) {
             MCH_AircraftInfo.Weapon gun = ac.getAcInfo().getWeaponById(id);
             MCH_WeaponInfo weapon = ac.getWeaponInfoById(id);
@@ -182,7 +206,10 @@ public class MCH_EntityGunner extends EntityLivingBase {
         unmountedTicks = 0;
         // Old non-AA entities remain removable, but their broken combat/navigation AI is retired.
         if (targetType != TARGET_AA_AMMO) { stopGunner("inactive: non-AA type"); return; }
-        if (!canMount(ridingEntity)) { stopGunner("inactive: no compatible turret control"); return; }
+        if (ridingEntity.riddenByEntity != this || !canMount(ridingEntity)) {
+            stopGunner("inactive: no compatible turret control");
+            return;
+        }
         if (!ac.getGunnerStatus()) { stopGunner("inactive: GunnerStatus disabled"); return; }
         if (!MCH_GunnerTeams.validTeam(worldObj, getTeamName())) { stopGunner("inactive: missing or invalid team"); return; }
         MCH_WeaponSet ws = ac.getCurrentWeapon(this);
@@ -196,13 +223,19 @@ public class MCH_EntityGunner extends EntityLivingBase {
             return;
         }
         MCH_GunnerInfo info = profile();
-        Vec3 muzzle = getGunnerWeaponPos(ac, ws);
         if (mountedId != ridingEntity.getEntityId() || weaponId != ac.getCurrentWeaponID(this)) {
+            if (ac instanceof MCH_EntityShip && ac.getSeatInfo(0) != null) {
+                // Stations behind the bridge start facing astern to cover both approaches.
+                boolean aft = ac.getSeatInfo(this).pos.zCoord < ac.getSeatInfo(0).pos.zCoord;
+                rotationYawHead = rotationYaw = ac.getRotYaw() + (aft ? 180.0F : 0.0F);
+                ac.updateWeaponsRotation();
+            }
             mountedId = ridingEntity.getEntityId();
             weaponId = ac.getCurrentWeaponID(this);
             setTarget(null, info);
             nextScan = 0;
         }
+        Vec3 muzzle = getGunnerWeaponPos(ac, ws);
         if (targetEntity != null && rejectTarget(targetEntity, ac, ws, muzzle, info) != null) setTarget(null, info);
         if (--nextScan <= 0) {
             nextScan = info.scanInterval;
@@ -342,8 +375,13 @@ public class MCH_EntityGunner extends EntityLivingBase {
         rejectedTeam = rejectedSight = rejectedTraverse = rejectedIntercept = 0;
         rejectedTargetId = -1;
         rejectedTargetReason = "none";
-        List<Entity> nearby = worldObj.getEntitiesWithinAABBExcludingEntity(ac,
-            ac.boundingBox.expand(info.detectionRange, info.detectionRange, info.detectionRange));
+        // An aft station can be several chunks away from the ship origin.
+        double r = info.detectionRange;
+        AxisAlignedBB bounds = ac instanceof MCH_EntityShip
+            ? AxisAlignedBB.getBoundingBox(muzzle.xCoord - r, muzzle.yCoord - r, muzzle.zCoord - r,
+                muzzle.xCoord + r, muzzle.yCoord + r, muzzle.zCoord + r)
+            : ac.boundingBox.expand(r, r, r);
+        List<Entity> nearby = worldObj.getEntitiesWithinAABBExcludingEntity(ac, bounds);
         for (Entity entity : nearby) {
             if (!isMissile(entity) && !(entity instanceof MCH_EntityHeli) && !(entity instanceof MCP_EntityPlane)) continue;
             if (isMissile(entity)) {
@@ -405,15 +443,16 @@ public class MCH_EntityGunner extends EntityLivingBase {
         if (ws.getInfo().speedDependsAircraft)
             speed += Math.sqrt(ac.motionX * ac.motionX + ac.motionY * ac.motionY + ac.motionZ * ac.motionZ);
         double factor = Math.max(1.0D, ws.getInfo().acceleration / 4.0D);
-        // Match MG muzzle advance and discrete projectile movement, including opted-in falling bombs.
+        // Measured ship barrels already end at the muzzle (see advanceGunRound).
+        double advance = ac instanceof MCH_EntityShip ? 0.0D : baseSpeed * 0.5D;
         Vec3 solution = MCH_AAGunnerMath.interceptPoint(x, y, z,
             vx * info.leadFactor, vy * info.leadFactor, vz * info.leadFactor,
-            speed * factor, baseSpeed * 0.5D, targetGravity * info.leadFactor,
+            speed * factor, advance, targetGravity * info.leadFactor,
             ws.getInfo().gravity * factor, moved);
         if (solution != null && ws.getInfo().timeFuse > 0) {
             double distance = Math.sqrt(solution.xCoord * solution.xCoord + solution.yCoord * solution.yCoord
                 + solution.zCoord * solution.zCoord);
-            if (distance > speed * factor * ws.getInfo().timeFuse + baseSpeed * 0.5D) return null;
+            if (distance > speed * factor * ws.getInfo().timeFuse + advance) return null;
         }
         return solution == null ? null : solution.addVector(muzzle.xCoord, muzzle.yCoord, muzzle.zCoord);
     }

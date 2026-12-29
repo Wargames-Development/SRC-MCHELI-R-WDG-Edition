@@ -8,6 +8,7 @@ import java.util.Locale;
 
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.wrapper.W_Item;
 import mcheli.wrapper.W_WorldFunc;
 import net.minecraft.client.renderer.texture.IIconRegister;
@@ -39,14 +40,10 @@ public class MCH_ItemSpawnGunner extends W_Item {
         setCreativeTab(CreativeTabs.tabTransport);
     }
 
-    public ItemStack onItemRightClick(ItemStack itemStack, World world, EntityPlayer player) {
-        MCH_GunnerInfo profile = this.resolveProfile();
-        int spawnTargetType = profile != null ? profile.targetType : this.targetType;
-        if (spawnTargetType != MCH_EntityGunner.TARGET_AA_AMMO) {
-            if (!world.isRemote) player.addChatMessage(new ChatComponentText("The old gunner AI has been retired. Use the AA gunner."));
-            return itemStack;
-        }
-
+    // Both the placement preview and the server resolve the target from the player's position.
+    Entity findTarget(EntityPlayer player) {
+        World world = player.worldObj;
+        MCH_GunnerInfo profile = resolveProfile();
         float searchRange = profile != null ? profile.mountSearchRange : 5.0F;
         boolean allowMountAircraft = profile == null || profile.allowMountAircraft;
         boolean allowMountSeat = profile == null || profile.allowMountSeat;
@@ -83,10 +80,18 @@ public class MCH_ItemSpawnGunner extends W_Item {
         }
 
         if (hitGunner == null && allowMountSeat) {
-            List<MCH_EntitySeat> seatList = world.getEntitiesWithinAABB(MCH_EntitySeat.class, player.boundingBox.expand(searchRange, searchRange, searchRange));
+            // Look up elevated stations above the deck without extending the normal click ray.
+            MCH_EntitySeat deckSeat = null;
+            List<MCH_EntitySeat> seatList = world.getEntitiesWithinAABB(MCH_EntitySeat.class,
+                player.boundingBox.expand(searchRange, Math.max(searchRange, 12.0D), searchRange));
             for (i = 0; i < seatList.size(); i++) {
                 MCH_EntitySeat seat = seatList.get(i);
-                if (MCH_EntityGunner.canMount(seat) && seat.boundingBox.calculateIntercept(vec3, vec31) != null) {
+                if (!MCH_EntityGunner.canMount(seat)) continue;
+                if (seat.getParent() instanceof MCH_EntityShip
+                    && ((MCH_EntityShip) seat.getParent()).nearbyDeckStation(player, searchRange) == seat) {
+                    deckSeat = seat;
+                }
+                if (seat.boundingBox.calculateIntercept(vec3, vec31) != null) {
                     if (hitSeat != null && player.getDistanceSqToEntity((Entity) seat) >= player.getDistanceSqToEntity((Entity) hitSeat)) {
                         continue;
                     }
@@ -96,6 +101,10 @@ public class MCH_ItemSpawnGunner extends W_Item {
                     hitSeat = seat;
                     mountTarget = seat;
                 }
+            }
+            if (hitSeat == null && deckSeat != null) {
+                if (!allowReplace && deckSeat.riddenByEntity instanceof MCH_EntityGunner) return deckSeat.riddenByEntity;
+                return deckSeat;
             }
         }
 
@@ -115,13 +124,25 @@ public class MCH_ItemSpawnGunner extends W_Item {
             }
         }
 
+        return mountTarget;
+    }
+
+    public ItemStack onItemRightClick(ItemStack itemStack, World world, EntityPlayer player) {
+        MCH_GunnerInfo profile = resolveProfile();
+        int spawnTargetType = profile != null ? profile.targetType : this.targetType;
+        if (spawnTargetType != MCH_EntityGunner.TARGET_AA_AMMO) {
+            if (!world.isRemote) player.addChatMessage(new ChatComponentText("The old gunner AI has been retired. Use the AA gunner."));
+            return itemStack;
+        }
+        boolean allowReplace = profile != null && profile.allowReplaceExistingGunner;
+        Entity mountTarget = findTarget(player);
         if (mountTarget instanceof MCH_EntityGunner) {
             mountTarget.interactFirst(player);
             return itemStack;
         }
         if (mountTarget == null) {
             if (!world.isRemote) {
-                player.addChatMessage((IChatComponent) new ChatComponentText("Right click to seat."));
+                player.addChatMessage(new ChatComponentText("Aim at a CIWS or stand by its station on deck."));
             }
             return itemStack;
         }

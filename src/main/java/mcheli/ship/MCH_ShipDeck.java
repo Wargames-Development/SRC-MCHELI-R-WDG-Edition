@@ -2,6 +2,7 @@ package mcheli.ship;
 
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.helicopter.MCH_EntityHeli;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.wrapper.W_Lib;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -15,11 +16,11 @@ import java.util.List;
 /** Cross sections run from stern to bow in model coordinates. Damage boxes are independent. */
 final class MCH_ShipDeck {
     private final List<Vec3> sections = new ArrayList<>();
-    private double aft, forward, maxWidth;
+    private double aft, forward, runwayAft, runwayForward, maxWidth, maxHeight;
 
     void clear() {
         sections.clear();
-        aft = forward = maxWidth = 0;
+        aft = forward = runwayAft = runwayForward = maxWidth = maxHeight = 0;
     }
 
     void add(double z, double halfWidth, double height) {
@@ -29,6 +30,7 @@ final class MCH_ShipDeck {
         }
         sections.add(Vec3.createVectorHelper(halfWidth, height, z));
         maxWidth = Math.max(maxWidth, halfWidth);
+        maxHeight = Math.max(maxHeight, height);
     }
 
     void setHelipad(double start, double end) {
@@ -37,9 +39,18 @@ final class MCH_ShipDeck {
         forward = end;
     }
 
+    void setRunway(double start, double end) {
+        if (!(start < end)) throw new IllegalArgumentException("Invalid runway limits");
+        runwayAft = start;
+        runwayForward = end;
+    }
+
     void validate() {
         if (sections.size() == 1 || (aft < forward && (!enabled() || aft < firstZ() || forward > lastZ()))) {
             throw new IllegalArgumentException("Deck needs two or more sections covering the helipad");
+        }
+        if (runwayAft < runwayForward && (!enabled() || runwayAft < firstZ() || runwayForward > lastZ())) {
+            throw new IllegalArgumentException("Deck needs two or more sections covering the runway");
         }
     }
 
@@ -68,6 +79,10 @@ final class MCH_ShipDeck {
         return aft < forward && z >= aft && z <= forward && Math.abs(x) <= width(z) - 1.0D;
     }
 
+    boolean onRunway(double x, double z) {
+        return runwayAft < runwayForward && z >= runwayAft && z <= runwayForward && Math.abs(x) <= width(z) - 1.0D;
+    }
+
     Vec3 rail(Vec3 p) {
         if (!enabled() || Math.abs(p.yCoord) > 3) return null;
         double z = Math.max(firstZ(), Math.min(lastZ(), p.zCoord));
@@ -88,9 +103,9 @@ final class MCH_ShipDeck {
         return Vec3.createVectorHelper(dx * c + dz * s, entity.boundingBox.minY - y, dz * c - dx * s);
     }
 
-    static boolean touches(double gap, double previousGap, double motionY, boolean helicopter) {
-        if (motionY > (helicopter ? 0.0D : 0.08D)) return false;
-        double tolerance = helicopter ? 0.08D : 0.32D;
+    static boolean touches(double gap, double previousGap, double motionY, boolean aircraft) {
+        if (motionY > (aircraft ? 0.0D : 0.08D)) return false;
+        double tolerance = aircraft ? 0.08D : 0.32D;
         return gap <= tolerance && (gap >= -tolerance || previousGap >= 0.0D);
     }
 
@@ -99,13 +114,17 @@ final class MCH_ShipDeck {
         double reach = Math.max(-firstZ(), lastZ()) + maxWidth + 4;
         for (Object entry : ship.worldObj.playerEntities) {
             EntityPlayer player = (EntityPlayer) entry;
-            if (player.isDead || player.capabilities.isFlying || player.noClip
+            if (player.isDead || player.noClip
                 || (ship.worldObj.isRemote && !W_Lib.isClientPlayer(player))
                 || player.getDistanceSqToEntity(ship) > reach * reach) continue;
             if (player.ridingEntity != null) {
                 if (ship.worldObj.isRemote) {
                     MCH_EntityAircraft mount = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
-                    if (mount instanceof MCH_EntityHeli) {
+                    if (mount instanceof MCP_EntityPlane && runwayAft < runwayForward) {
+                        if (ship.supportsPlane(mount, 0, 0)) {
+                            ((MCP_EntityPlane) mount).landedOn(ship, oldYaw, 0, 0);
+                        }
+                    } else if (!player.capabilities.isFlying && mount instanceof MCH_EntityHeli) {
                         Vec3 pos = local(mount, ship.posX, ship.posY, ship.posZ, ship.rotationYaw);
                         if (onPad(pos.xCoord, pos.zCoord) && Math.abs(pos.yCoord - height(pos.zCoord)) < 0.5D) {
                             ((MCH_EntityHeli) mount).landedOn(ship);
@@ -114,6 +133,7 @@ final class MCH_ShipDeck {
                 }
                 continue;
             }
+            if (player.capabilities.isFlying) continue;
             Vec3 p = local(player, ship.prevPosX, ship.prevPosY, ship.prevPosZ, oldYaw);
             double h = height(p.zCoord);
             if (Math.abs(p.xCoord) <= width(p.zCoord)
@@ -124,24 +144,42 @@ final class MCH_ShipDeck {
                 MCH_PacketBoardShip.offer(ship, player);
             }
         }
-        if (ship.worldObj.isRemote || aft >= forward) return;
-        Vec3 center = ship.getTransformedPosition(0, 0, (aft + forward) * 0.5D);
-        double radius = (forward - aft) * 0.5D + maxWidth + 2;
-        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(center.xCoord - radius, center.yCoord - 1,
-            center.zCoord - radius, center.xCoord + radius, center.yCoord + Math.max(height(aft), height(forward)) + 3,
-            center.zCoord + radius);
-        for (Object entry : ship.worldObj.getEntitiesWithinAABB(MCH_EntityHeli.class, area)) {
-            MCH_EntityHeli heli = (MCH_EntityHeli) entry;
-            if (heli.isDead || heli.ridingEntity != null || heli.isDestroyed() || heli.getAcInfo() == null) continue;
-            Vec3 p = local(heli, ship.prevPosX, ship.prevPosY, ship.prevPosZ, oldYaw);
-            if (!onPad(p.xCoord, p.zCoord)) continue;
+        boolean runway = runwayAft < runwayForward;
+        if (ship.worldObj.isRemote || (!runway && aft >= forward)) return;
+        // One oriented deck footprint for both aircraft types, including the gear approach band.
+        double start = runway ? runwayAft : aft, end = runway ? runwayForward : forward;
+        if (aft < forward) {
+            start = Math.min(start, aft);
+            end = Math.max(end, forward);
+        }
+        double half = (end - start) * 0.5D, mid = (start + end) * 0.5D;
+        double angle = Math.toRadians(oldYaw), c = Math.cos(angle), s = Math.sin(angle);
+        double x = ship.prevPosX - mid * s, z = ship.prevPosZ + mid * c;
+        double rx = Math.abs(s) * half + Math.abs(c) * maxWidth + 2;
+        double rz = Math.abs(c) * half + Math.abs(s) * maxWidth + 2;
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(x - rx, ship.prevPosY - 1, z - rz,
+            x + rx, ship.prevPosY + maxHeight + (runway ? 16 : 3), z + rz);
+        Class<?> type = runway ? MCH_EntityAircraft.class : MCH_EntityHeli.class;
+        for (Object entry : ship.worldObj.getEntitiesWithinAABB(type, area)) {
+            boolean plane = entry instanceof MCP_EntityPlane;
+            if (!plane && !(entry instanceof MCH_EntityHeli)) continue;
+            MCH_EntityAircraft aircraft = (MCH_EntityAircraft) entry;
+            if (aircraft.isDead || aircraft.ridingEntity != null || aircraft.isDestroyed() || aircraft.getAcInfo() == null) continue;
+            Vec3 p = local(aircraft, ship.prevPosX, ship.prevPosY, ship.prevPosZ, oldYaw);
+            if (plane ? !onRunway(p.xCoord, p.zCoord) : !onPad(p.xCoord, p.zCoord)) continue;
             double h = height(p.zCoord);
             double gap = p.yCoord - h;
-            if (!touches(gap, gap + heli.prevPosY - heli.posY, heli.motionY, true)) continue;
-            if (!carry(ship, heli, p, h)) continue;
-            heli.motionX = heli.motionZ = 0;
-            heli.setRotYaw(heli.getRotYaw() + MathHelper.wrapAngleTo180_float(ship.rotationYaw - oldYaw));
-            heli.landedOn(ship);
+            if (plane && gap >= -0.08D && gap <= 15) ((MCP_EntityPlane) aircraft).nearRunway(gap);
+            if (!touches(gap, gap + aircraft.prevPosY - aircraft.posY, aircraft.motionY, true)) continue;
+            double beforeX = aircraft.posX, beforeZ = aircraft.posZ;
+            if (!carry(ship, aircraft, p, h)) continue;
+            if (plane) {
+                ((MCP_EntityPlane) aircraft).landedOn(ship, oldYaw, aircraft.posX - beforeX, aircraft.posZ - beforeZ);
+            } else {
+                aircraft.motionX = aircraft.motionZ = 0;
+                aircraft.setRotYaw(aircraft.getRotYaw() + MathHelper.wrapAngleTo180_float(ship.rotationYaw - oldYaw));
+                ((MCH_EntityHeli) aircraft).landedOn(ship);
+            }
         }
     }
 

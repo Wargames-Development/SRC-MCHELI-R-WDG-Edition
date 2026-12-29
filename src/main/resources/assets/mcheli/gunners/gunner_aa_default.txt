@@ -11,6 +11,10 @@ MountSearchRange = 5
 ; One spawn egg selects model-specific tuning from the currently controlled weapon.
 WeaponProfile = ac_cram_m61a1, gunner_aa_cram
 WeaponProfile = ac_hpj1130_30mm, gunner_aa_hpj1130
+; Ship stations must explicitly opt into a CIWS profile.
+WeaponProfile = ac_ddg51_mk15_f, gunner_aa_cram
+WeaponProfile = ac_ddg51_mk15_a, gunner_aa_cram
+WeaponProfile = ac_type052d_hpj12, gunner_aa_hpj1130
 
 ; Conservative point-defense fallback for other compatible guns or missing model profiles.
 DetectionRange = 180

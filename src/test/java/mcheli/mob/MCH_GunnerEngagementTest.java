@@ -853,6 +853,124 @@ public class MCH_GunnerEngagementTest {
         }
     }
 
+    @Test public void deckGunnersUseOnlyProfiledShipStationsAndFireAtHostileMissiles() throws Exception {
+        for (String name : new String[]{"ac_ddg51_mk15_f", "ac_ddg51_mk15_a", "ac_type052d_hpj12", "ac_ddg51_m242_l"}) {
+            Fixture f = new Fixture(name, "0,3,0,0,0,true,1,0,-360,360,-85,10");
+            boolean aft = name.endsWith("_a");
+            int station = aft ? 5 : 8;
+            double z = aft ? -58.5 : 0;
+            Object weapon = f.call(f.turret, "getWeaponInfoById", new Class[]{int.class}, 0);
+            f.load(weapon, "shipbarrellength", "2.74");
+            f.load(weapon, "power", "7");
+            f.load(weapon, "accuracy", "0");
+            f.load(weapon, "timefuse", "22");
+            f.load(weapon, "roundspershot", "4");
+            f.loadProfile("gunner_aa_default");
+            f.loadProfile("gunner_aa_cram");
+            f.loadProfile("gunner_aa_hpj1130");
+            Object info = f.type("mcheli.ship.MCH_ShipInfo").getConstructor(String.class).newInstance("test_ship");
+            f.load(info, "adddecksection", "-80,9,6.7");
+            f.load(info, "adddecksection", "40,9,6.7");
+            for (int i = 1; i < station; ++i) f.load(info, "addseat", "0,17,-5");
+            f.load(info, "addgunnerseat", "0,15," + z + ",0,18," + z + ",false,-85,10,false");
+            f.field(info, "mobSeatNum").setInt(info, station);
+            f.load(info, "addweapon", name + ",0,15," + z + ",0,0,false," + station + ",0,-360,360,-85,10");
+            Entity ship = (Entity) f.type("mcheli.ship.MCH_EntityShip").getConstructor(World.class).newInstance(f.world);
+            ship.setPosition(0, 64, 0);
+            Class<?> aircraft = f.type("mcheli.aircraft.MCH_EntityAircraft");
+            f.call(ship, "setAcInfo", new Class[]{f.type("mcheli.aircraft.MCH_AircraftInfo")}, info);
+            f.field(ship, "weapons").set(ship, f.call(ship, "createWeapon", new Class[]{int.class}, station));
+            Class<?> seatType = f.type("mcheli.aircraft.MCH_EntitySeat");
+            Entity[] seats = (Entity[]) java.lang.reflect.Array.newInstance(seatType, station - 1);
+            Entity seat = seats[station - 2] = (Entity) seatType.getConstructor(World.class).newInstance(f.world);
+            f.field(seat, "seatID").setInt(seat, station - 2);
+            f.call(seat, "setParent", new Class[]{aircraft}, ship);
+            f.field(ship, "seats").set(ship, seats);
+            seat.setPosition(0, 79, z);
+            f.world.loadedEntityList.add(seat);
+            Method canMount = f.gunner.getClass().getMethod("canMount", Entity.class);
+            assertFalse("Never take the helm", (Boolean) canMount.invoke(null, ship));
+            if (name.contains("m242")) {
+                assertFalse("An unprofiled machine gun must stay manual", (Boolean) canMount.invoke(null, seat));
+                continue;
+            }
+            assertTrue(name, (Boolean) canMount.invoke(null, seat));
+            TestPlayer player = TestPlayer.create(f.world);
+            f.field(player, "boundingBox").set(player, AxisAlignedBB.getBoundingBox(0, 0, 0, 0, 0, 0));
+            f.field(player, "dataWatcher").set(player, new net.minecraft.entity.DataWatcher(player));
+            player.getDataWatcher().addObject(6, 20F);
+            f.world.getScoreboard().func_151392_a(player.getCommandSenderName(), "wge_t1");
+            Item egg = (Item) f.type("mcheli.mob.MCH_ItemSpawnGunner").newInstance();
+            f.field(egg, "gunnerProfileName").set(egg, "gunner_aa_default");
+            player.held = new ItemStack(egg);
+            player.setPosition(4, 64, z);
+            egg.onItemRightClick(player.held, f.world, player);
+            assertNull("No placement from below deck", seat.riddenByEntity);
+            player.setPosition(4, 70.7, z);
+            assertFalse(ship.interactFirst(player));
+            seat.riddenByEntity = TestPlayer.create(f.world);
+            egg.onItemRightClick(player.held, f.world, player);
+            assertEquals(1, player.held.stackSize);
+            assertTrue(seat.riddenByEntity instanceof EntityPlayer);
+            seat.riddenByEntity = null;
+            ship.riddenByEntity = (Entity) f.newGunner("wge_t2");
+            egg.onItemRightClick(player.held, f.world, player);
+            assertNull("An enemy crew blocks placement", seat.riddenByEntity);
+            assertEquals(1, player.held.stackSize);
+            ship.riddenByEntity = null;
+            egg.onItemRightClick(player.held, f.world, player);
+            Entity operator = seat.riddenByEntity;
+            assertNotNull(name, operator);
+            ((Random) f.value(operator, "rand")).setSeed(51L);
+            assertEquals(0, player.held.stackSize);
+            assertNull(ship.riddenByEntity);
+            f.call(ship, "onMountPlayerSeat", new Class[]{seatType, Entity.class}, seat, operator);
+            Object ws = f.call(ship, "getCurrentWeapon", new Class[]{Entity.class}, operator);
+            f.call(ws, "setAmmoNum", new Class[]{int.class}, 100);
+            Object gun = f.call(ws, "getFirstWeapon", new Class[0]);
+            f.field(gun, "canPlaySound").setBoolean(gun, false);
+            Method profile = operator.getClass().getDeclaredMethod("profile");
+            profile.setAccessible(true);
+            assertEquals(name.contains("hpj") ? "gunner_aa_hpj1130" : "gunner_aa_cram", f.value(profile.invoke(operator), "name"));
+            Entity friendly = f.projectile("mcheli.weapon.MCH_EntityASMissile", "wge_t1", 0, 80, z + 40);
+            Entity incoming = f.projectile("mcheli.weapon.MCH_EntityASMissile", "wge_t2", 0, 80, z + (aft ? -300 : 300));
+            incoming.motionZ = aft ? 12 : -12;
+            Method update = operator.getClass().getDeclaredMethod("updateAAGunner");
+            update.setAccessible(true);
+            f.world.spawned.clear();
+            for (int t = 0; t < 15 && f.world.spawned.isEmpty(); ++t) {
+                f.call(ship, "updateWeapons", new Class[0]);
+                update.invoke(operator);
+                assertSame(name, incoming, f.value(operator, "targetEntity"));
+                incoming.setPosition(0, 80, incoming.posZ + incoming.motionZ);
+            }
+            assertEquals(name + " " + f.value(operator, "status"), 4, f.world.spawned.size());
+            assertEquals(96, f.call(ws, "getAmmoNum", new Class[0]));
+            for (Entity bullet : f.world.spawned) assertTrue(aft ? bullet.motionZ < 0 : bullet.motionZ > 0);
+            Entity round = f.world.spawned.get(0);
+            assertTrue((Boolean) f.call(round, "canBeCollidedEntity", new Class[]{Entity.class}, incoming));
+            assertFalse((Boolean) f.call(round, "canBeCollidedEntity", new Class[]{Entity.class}, friendly));
+            // Fly the real rounds through the collision solver against a straight inbound missile.
+            while (!incoming.isDead && Math.abs(incoming.posZ - z) > 12) {
+                for (Entity bullet : new ArrayList<>(f.world.spawned)) {
+                    if (!bullet.isDead) bullet.onUpdate();
+                    if (incoming.isDead) break;
+                }
+                incoming.setPosition(0, 80, incoming.posZ + incoming.motionZ);
+                f.call(ship, "updateWeapons", new Class[0]);
+                update.invoke(operator);
+            }
+            assertTrue(name + " failed to intercept before impact", incoming.isDead);
+            assertFalse(friendly.isDead);
+            player.held = null;
+            player.setSneaking(true);
+            Method board = ship.getClass().getDeclaredMethod("board", EntityPlayer.class);
+            board.setAccessible(true);
+            board.invoke(ship, player);
+            assertNull(seat.riddenByEntity);
+        }
+    }
+
     @Test public void explicitCustomProfileAndMissingModelProfilesKeepTheirOwnTuning() throws Exception {
         Fixture f = new Fixture("ac_cram_m61a1", "0,3,0.5,0,0,true,1,0,-360,360,-80,25");
         Object base = f.loadProfile("gunner_aa_default");
@@ -1609,9 +1727,22 @@ public class MCH_GunnerEngagementTest {
             for (Entity entity : loadedEntityList()) if (entity != except && entity.boundingBox.intersectsWith(bounds)) result.add(entity);
             return result;
         }
+        @Override public List getEntitiesWithinAABB(Class type, AxisAlignedBB bounds) {
+            List<Entity> result = new ArrayList<>();
+            for (Entity e : loadedEntityList()) if (type.isInstance(e) && e.boundingBox.intersectsWith(bounds)) result.add(e);
+            return result;
+        }
         @Override public MovingObjectPosition rayTraceBlocks(Vec3 from, Vec3 to) {
             return blocked ? new MovingObjectPosition(0, 0, 0, 0, from) : super.rayTraceBlocks(from, to);
         }
+    }
+
+    public static ClassLoader newAircraftTestLoader() {
+        return new HeadlessLoader();
+    }
+
+    public static EntityPlayer newAircraftTestPilot(World world) throws Exception {
+        return TestPlayer.create(world);
     }
 
     /** Isolates Forge's event-bus startup and substitutes mod discovery; production methods stay intact. */

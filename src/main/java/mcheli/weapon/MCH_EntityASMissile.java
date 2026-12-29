@@ -63,9 +63,7 @@ public class MCH_EntityASMissile extends MCH_EntityBaseBullet implements MCH_IEn
             this.ballisticLaunchSlope = getLaunchSlope();
         }
         this.onUpdateBomblet();
-        if (this.getInfo() != null && !this.getInfo().disableSmoke && this.isWithinTrajectoryParticleEndTick()) {
-            this.spawnExplosionParticle(this.getInfo().trajectoryParticleName, 3, 5.0F * this.getInfo().smokeSize * 0.5F);
-        }
+        spawnMissileTrail(0, 2.5F);
 
         if (super.shootingEntity != null) {
             double x = super.posX - super.shootingEntity.posX;

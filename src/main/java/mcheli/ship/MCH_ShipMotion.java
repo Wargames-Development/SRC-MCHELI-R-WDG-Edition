@@ -27,8 +27,14 @@ final class MCH_ShipMotion {
         return Math.max(info.enableBack ? -1.0D : 0.0D, Math.min(1.0D, next));
     }
 
-    static float engineVolume(boolean running, double throttle) {
-        return running ? 0.12F + 0.88F * (float) Math.abs(throttle) : 0.0F;
+    static float soundLoad(double throttle, double knots, float maxSpeed) {
+        // Ease down with the wake when the helm returns to neutral.
+        double headway = maxSpeed > 0 ? knots * 1852.0D / (72000.0D * maxSpeed) : 0;
+        return (float) Math.min(1, Math.max(Math.abs(throttle), 0.65D * headway));
+    }
+
+    static float engineVolume(boolean running, float load) {
+        return running ? 0.12F + 0.88F * load : 0.0F;
     }
 
     static double forwardSpeed(double speed, double drive, MCH_ShipInfo info) {

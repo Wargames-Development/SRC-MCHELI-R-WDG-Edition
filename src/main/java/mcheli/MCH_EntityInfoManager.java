@@ -4,10 +4,12 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import mcheli.aircraft.MCH_BoundingBox;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.flare.MCH_EntityChaff;
 import mcheli.network.packets.PacketEntityInfoSync;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.weapon.MCH_IEntityLockChecker;
 import mcheli.weapon.MCH_IMissile;
@@ -16,7 +18,9 @@ import net.minecraft.entity.EntityTracker;
 import net.minecraft.entity.EntityTrackerEntry;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.IntHashMap;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
 import java.util.ArrayList;
@@ -44,6 +48,7 @@ public class MCH_EntityInfoManager {
 
     // 服务器侧仅用于收集/去重，不再依赖“删除发包”
     public static final Map<Integer, MCH_EntityInfo> serverEntities = new ConcurrentHashMap<>();
+    private final List<Integer> shipIds = new ArrayList<>();
 
     private long tickCounter;
     private long snapshotSeq = 0L; // 递增的全局快照序号
@@ -302,8 +307,24 @@ public class MCH_EntityInfoManager {
         }
     }
 
+    // Vanilla searches chunks by entity origin. A long hull can reach a projectile
+    // even when its origin is well outside the chunks searched for that shot.
+    public void includeShipParts(World world, AxisAlignedBB path, List<Entity> candidates) {
+        for (int i = 0; i < shipIds.size(); i++) {
+            Entity entity = world.getEntityByID(shipIds.get(i));
+            if (!(entity instanceof MCH_EntityShip) || entity.isDead) continue;
+            for (MCH_BoundingBox part : ((MCH_EntityShip) entity).extraBoundingBox) {
+                if (part.boundingBox.intersectsWith(path)) {
+                    if (!candidates.contains(entity)) candidates.add(entity);
+                    break;
+                }
+            }
+        }
+    }
+
     public void serverTick() {
         serverEntities.clear();
+        shipIds.clear();
         for (WorldServer world : MinecraftServer.getServer().worldServers) {
             List<MCH_EntityInfo> worldEntities = new ArrayList<MCH_EntityInfo>();
             @SuppressWarnings("unchecked")
@@ -311,6 +332,7 @@ public class MCH_EntityInfoManager {
             Set<Integer> riders = null;
             for (Entity entity : loaded) {
                 if (entity.isDead) continue;
+                if (entity instanceof MCH_EntityShip) shipIds.add(entity.getEntityId());
                 if (entity instanceof EntityPlayerMP) {
                     if (entity.ridingEntity instanceof MCH_EntityAircraft
                             || entity.ridingEntity instanceof MCH_EntitySeat

@@ -14,6 +14,7 @@ import mcheli.flare.MCH_EntityChaff;
 import mcheli.flare.MCH_EntityFlare;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.weapon.MCH_WeaponGuidanceSystem;
 import mcheli.wrapper.W_Block;
@@ -51,6 +52,9 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     private double runwayHeight;
     private float runwayYaw;
     private boolean taxiing;
+    private MCH_EntityShip landingShip;
+    private long deckTick = -10, runwayTick = -10;
+    private double deckMotionX, deckMotionZ;
     private MCP_PlaneInterpolation pilotInterpolation;
     private int lastFlightCatchTraceTick = -20;
 
@@ -175,6 +179,8 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public void onUpdateAircraft() {
+        // Position interpolation on the client skips movePlane, including its takeoff cleanup.
+        if (landingShip != null && !onRunway(0, 0)) landingShip = null;
         if (this.planeInfo == null) {
             this.changeType(this.getTypeName());
             super.prevPosX = super.posX;
@@ -239,7 +245,49 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         }
     }
 
+    public void nearRunway(double gap) {
+        runwayTick = worldObj.getTotalWorldTime();
+        if (motionY <= 0 && gap <= 10 && (gap <= 0.08D || getCurrentThrottle() < getUnfoldLandingGearThrottle())) {
+            unfoldLandingGear();
+        }
+    }
+
+    public void landedOn(MCH_EntityShip ship, float oldYaw, double dx, double dz) {
+        float turn = MathHelper.wrapAngleTo180_float(ship.rotationYaw - oldYaw);
+        if (!worldObj.isRemote) {
+            // Deck travel is applied by the ship. Keep only wheel travel in plane physics.
+            if (landingShip != ship && getDirectRiddenByEntity() != null) {
+                motionX -= dx;
+                motionZ -= dz;
+            }
+            double angle = Math.toRadians(turn), c = Math.cos(angle), s = Math.sin(angle);
+            double x = motionX, z = motionZ;
+            motionX = x * c - z * s;
+            motionZ = z * c + x * s;
+            deckMotionX = dx;
+            deckMotionZ = dz;
+        }
+        if (!worldObj.isRemote || W_Lib.isClientPlayer(getDirectRiddenByEntity())) {
+            setRotYaw(getRotYaw() + turn);
+        }
+        landingShip = ship;
+        deckTick = worldObj.getTotalWorldTime();
+    }
+
+    private boolean onRunway(double dx, double dz) {
+        return landingShip != null && worldObj.getTotalWorldTime() - deckTick <= 1
+            && !isDestroyed() && landingShip.supportsPlane(this, dx, dz);
+    }
+
+    @Override
+    public void setUnmountPosition(Entity rider, Vec3 seat) {
+        if (worldObj.isRemote && worldObj.getTotalWorldTime() - deckTick <= 2) return;
+        if (onRunway(0, 0) && landingShip.dismountAircraft(this, rider)) return;
+        super.setUnmountPosition(rider, seat);
+    }
+
     public boolean canUpdateYaw(Entity player) {
+        if (onRunway(0, 0)) return false;
         if (this.isPilotedFixedWingAirborne()) {
             return this.getCountOnUpdate() >= 30;
         }
@@ -247,7 +295,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public boolean canUpdatePitch(Entity player) {
-        if (this.isHovering()) {
+        if (this.isHovering() || onRunway(0, 0)) {
             return false;
         }
 
@@ -262,6 +310,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public boolean canUpdateRoll(Entity player) {
+        if (onRunway(0, 0)) return false;
         if (this.isPilotedFixedWingAirborne()) {
             return this.getCountOnUpdate() >= 30;
         }
@@ -372,7 +421,19 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         float configuredStep = super.stepHeight;
         super.stepHeight = Math.min(configuredStep, MAX_TAXI_STEP);
         try {
-            super.moveEntity(x, y, z, taxiing ? RUNWAY_TOLERANCE : 0.0D);
+            boolean supported = onRunway(0, 0);
+            super.moveEntity(x, supported && y < 0 ? 0 : y, z, taxiing ? RUNWAY_TOLERANCE : 0.0D);
+            if (supported && y <= 0 && onRunway(0, 0)) {
+                motionY = 0;
+                onGround = true;
+                fallDistance = 0;
+            } else if (landingShip != null) {
+                if (supported && !worldObj.isRemote) {
+                    motionX += deckMotionX;
+                    motionZ += deckMotionZ;
+                }
+                landingShip = null;
+            }
         } finally {
             super.stepHeight = configuredStep;
         }
@@ -387,6 +448,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
         double yaw = Math.toRadians(getRotYaw());
         double x = posX - 0.5D * Math.sin(yaw);
         double z = posZ + 0.5D * Math.cos(yaw);
+        if (onRunway(x - posX, z - posZ)) return true;
         double y = boundingBox.minY;
         // Touching faces alone do not intersect in 1.7.10.
         double reach = RUNWAY_TOLERANCE + TERRAIN_CONTACT_MARGIN;
@@ -399,6 +461,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     private boolean hasGroundBelow(double x, double z, double clearance) {
+        if (onRunway(x, z)) return true;
         AxisAlignedBB box = super.boundingBox;
         AxisAlignedBB below = AxisAlignedBB.getBoundingBox(box.minX + x,
             box.minY - clearance - TERRAIN_CONTACT_MARGIN, box.minZ + z,
@@ -976,7 +1039,8 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     private void onUpdate_Server() {
         boolean pilotedFixedWing = this.usesPilotedFixedWingFlight();
         // Leaving the seat must not release stored thrust when the taxi restrictions end.
-        if (taxiing && getDirectRiddenByEntity() == null) {
+        if ((taxiing || landingShip != null) && getDirectRiddenByEntity() == null) {
+            if (landingShip != null) motionX = motionZ = 0;
             setCurrentThrottle(0.0D);
             setThrottle(0.0D);
             throttleBack = 0.0F;
@@ -1117,7 +1181,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             }
         }
 
-        if(!MCH_WeaponGuidanceSystem.isEntityOnGround(this, 15)) {
+        if (worldObj.getTotalWorldTime() - runwayTick > 1 && !MCH_WeaponGuidanceSystem.isEntityOnGround(this, 15)) {
             if (this.canFoldLandingGear()) {
                 this.foldLandingGear();
             }

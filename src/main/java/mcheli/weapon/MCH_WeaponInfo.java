@@ -63,6 +63,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     public boolean spawnWithAmmo;
     public List roundItems;
     public int soundDelay;
+    public boolean burstSound;
     public float soundVolume;
     public float soundPitch;
     public float soundPitchRandom;
@@ -312,6 +313,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
      * 是否可以锁定导弹实体
      */
     public boolean canLockMissile = false;
+    public boolean airTargetsOnly;
     /**
      * 允许超视距索敌
      */
@@ -394,6 +396,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
      * 是否有尾焰
      */
     public boolean enableExhaustFlare = false;
+    public int verticalLaunchExhaustTicks = 0;
 
     /**
      * 子弹在飞行途中生成其他的子弹，适用于航空布撒器
@@ -893,6 +896,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
             this.fmurBulletDamage = Float.parseFloat(data.trim());
         } else if (item.equalsIgnoreCase("sound")) {
             this.soundFileName = data.toLowerCase().trim();
+        } else if (item.equalsIgnoreCase("BurstSound")) {
+            this.burstSound = this.toBool(data);
         } else if (item.compareTo("acceleration") == 0) {
             this.acceleration = this.toFloat(data, 0.0F, 100.0F);
         } else if (item.compareTo("accelerationinwater") == 0) {
@@ -1071,6 +1076,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
                 this.ccipFactor = this.toFloat(data, 0.1F, 10.0F);
             } else if (item.equalsIgnoreCase("CanLockMissile")) {
                 this.canLockMissile = this.toBool(data);
+            } else if (item.equalsIgnoreCase("AirTargetsOnly")) {
+                this.airTargetsOnly = this.toBool(data);
             } else if (item.equalsIgnoreCase("EnableBVR")) {
                 this.enableBVR = this.toBool(data);
             } else if (item.equalsIgnoreCase("MinRangeBVR")) {
@@ -1146,6 +1153,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
                 this.markerRocketSpawnSpeed = this.toInt(data);
             } else if (item.equalsIgnoreCase("EnableExhaustFlare")) {
                 this.enableExhaustFlare = this.toBool(data);
+            } else if (item.equalsIgnoreCase("VerticalLaunchExhaustTicks")) {
+                this.verticalLaunchExhaustTicks = this.toInt(data, 0, 10000);
             } else if (item.equalsIgnoreCase("SpawnBulletInAir")) {
                 this.spawnBulletInAir = this.toBool(data);
             } else if (item.equalsIgnoreCase("SpawnBulletMaxNum")) {
@@ -1505,6 +1514,17 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
 
     public float getDamageFactor(Entity e) {
         return this.damageFactor != null ? this.damageFactor.getDamageFactor(e) : 1.0F;
+    }
+
+    public float getExhaustScale(float age, double dx, double dy, double dz) {
+        if (verticalLaunchExhaustTicks <= 0) return 1.0F;
+        if (age >= verticalLaunchExhaustTicks || dy <= 0.0D) return 0.0F;
+
+        // Tracking can start in cruise. Fade with the climb angle as well as the last third of the burn.
+        double verticalFraction = dy * dy / (dx * dx + dy * dy + dz * dz);
+        float climb = (float) Math.max(0.0D, Math.min(1.0D, (verticalFraction - 0.1D) * 2.0D));
+        float remaining = (verticalLaunchExhaustTicks - age) / verticalLaunchExhaustTicks;
+        return Math.min(climb, remaining * 3.0F);
     }
 
     public double getEffectiveMaxDegreeOfMissile(int missileTick) {

@@ -19,6 +19,34 @@ public abstract class MCH_RenderBulletBase extends W_Render {
     public static final ResourceLocation TEX_FLAME_1 = new ResourceLocation(W_MOD.DOMAIN, "textures/exhaust_flame_1.png");
     public static final ResourceLocation TEX_DELAY_FUSE_MARKER = new ResourceLocation(W_MOD.DOMAIN, "textures/delayfuse_bomb.png");
 
+    protected static void drawExhaustQuad(float size, float opacity) {
+        Tessellator tess = Tessellator.instance;
+        tess.startDrawingQuads();
+        tess.setBrightness(15728880);
+        if (opacity > 0.0F) tess.setColorRGBA_F(1.0F, 1.0F, 1.0F, opacity);
+        tess.setNormal(0.0F, 1.0F, 0.0F);
+        tess.addVertexWithUV(-size, -size, 0.0D, 0.0F, 1.0F);
+        tess.addVertexWithUV(size, -size, 0.0D, 1.0F, 1.0F);
+        tess.addVertexWithUV(size, size, 0.0D, 1.0F, 0.0F);
+        tess.addVertexWithUV(-size, size, 0.0D, 0.0F, 0.0F);
+        tess.draw();
+    }
+
+    protected static void drawMissileExhaust(MCH_EntityBaseBullet missile, float plume, float partialTicks) {
+        int burn = missile.getInfo().verticalLaunchExhaustTicks;
+        if (burn <= 0) {
+            drawExhaustQuad(4.0F * plume, 0.0F);
+            return;
+        }
+        float ignition = Math.max(0.0F, 1.0F - 2.0F * (missile.getCountOnUpdate() + partialTicks) / burn);
+        float size = (4.0F + 1.5F * ignition) * plume;
+        GL11.glPushAttrib(GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        drawExhaustQuad(size, plume);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        drawExhaustQuad(size * 0.72F, (0.6F + 0.4F * ignition) * plume);
+        GL11.glPopAttrib();
+    }
+
     public void doRender(Entity e, double var2, double var4, double var6, float var8, float var9) {
         int dstBlend;
         if (e instanceof MCH_EntityBaseBullet && ((MCH_EntityBaseBullet) e).getInfo() != null) {

@@ -30,6 +30,13 @@ public class W_McClient {
         W_McClient.DEF_playSoundFX(W_MOD.DOMAIN + ":" + name, volume, pitch);
     }
 
+    public static void playMountedGunSound(String name, float volume, float pitch) {
+        // The optional stereo mix stays centered in OpenAL. The world event remains positional mono.
+        String local = name + "_local";
+        boolean hasLocal = Minecraft.getMinecraft().getSoundHandler().getSound(new ResourceLocation(local)) != null;
+        DEF_playSoundFX(hasLocal ? local : name, volume, pitch);
+    }
+
     public static void addSound(String name) {
         Minecraft mc = Minecraft.getMinecraft();
     }

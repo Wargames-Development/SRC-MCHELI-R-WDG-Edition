@@ -693,7 +693,14 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         return true;
     }
 
+    private boolean rejectsTargetType(Entity entity) {
+        MCH_WeaponInfo info = getInfo();
+        return entity != null && info != null && info.airTargetsOnly
+            && !MCH_WeaponGuidanceSystem.isAirTargetType(entity, info.canLockMissile);
+    }
+
     public void setTargetEntity(Entity entity) {
+        if (rejectsTargetType(entity)) return;
         // Datalink packets express intent; they cannot restore a suppressed seeker.
         if (entity != null && ((!this.worldObj.isRemote && this.radarNotchTarget != null)
             || this.isTargetJammingRadar(entity))) {
@@ -735,6 +742,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
     public void clientSetTargetEntity(Entity entity) {
         if (super.worldObj.isRemote) {
+            if (rejectsTargetType(entity)) return;
             if (entity instanceof EntityPlayer || this.isForbiddenAirToGroundIrTarget(entity)) {
                 entity = null;
             }
@@ -886,6 +894,19 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     public abstract MCH_BulletModel getDefaultBulletModel();
 
     public void sprinkleBomblet() {
+    }
+
+    protected void spawnMissileTrail(int delayTicks, float sizeScale) {
+        MCH_WeaponInfo info = getInfo();
+        if (!worldObj.isRemote || info == null || info.disableSmoke || !isWithinTrajectoryParticleEndTick()) return;
+        if (info.verticalLaunchExhaustTicks > 0) {
+            float plume = info.getExhaustScale(getCountOnUpdate(), motionX, motionY, motionZ);
+            if (plume <= 0.0F) return;
+            sizeScale = 3.0F * plume;
+        } else if (getCountOnUpdate() <= delayTicks) {
+            return;
+        }
+        spawnExplosionParticle(info.trajectoryParticleName, 3, sizeScale * info.smokeSize);
     }
 
     public void spawnExplosionParticle(String name, int num, float size) {
@@ -1769,7 +1790,11 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             }
 
             Entity hitEntity = null;
-            List entities = super.worldObj.getEntitiesWithinAABBExcludingEntity(this, super.boundingBox.addCoord(mx, my, mz).expand(96.0D, 96.0D, 96.0D));
+            AxisAlignedBB path = super.boundingBox.addCoord(mx, my, mz);
+            List<Entity> entities = super.worldObj.getEntitiesWithinAABBExcludingEntity(this, path.expand(96.0D, 96.0D, 96.0D));
+            if (!worldObj.isRemote && MCH_MOD.entityInfoManager != null) {
+                MCH_MOD.entityInfoManager.includeShipParts(worldObj, path, entities);
+            }
             double d2 = 0.0D;
             MovingObjectPosition result = m;
             for (Object o : entities) {
@@ -2711,7 +2736,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             Entity closestArmTarget = null;
 
             for (Entity entity : list) {
-                if (this.isTargetNotching(entity) || this.isTargetJammingRadar(entity)) continue;
+                if (rejectsTargetType(entity) || this.isTargetNotching(entity) || this.isTargetJammingRadar(entity)) continue;
                 // Active seekers may reacquire after launch, so keep the same
                 // no-player rule here as the launch-time guidance system.
                 if (entity instanceof EntityPlayer) {

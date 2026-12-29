@@ -2,6 +2,7 @@ package mcheli.aircraft;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.wrapper.W_SoundUpdater;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
@@ -114,7 +115,10 @@ public class MCH_SoundUpdater extends W_SoundUpdater {
             boolean var24 = false;
             var24 = true;
             if (var24 && this.aircraftVolume > 0.0F) {
-                if (isRide) {
+                if (isRide && this.theAircraft instanceof MCH_EntityShip) {
+                    // The bridge and stern seats can be well outside the 16-block sound radius.
+                    this.updateSoundLocation(this.thePlayer);
+                } else if (isRide) {
                     this.updateSoundLocation(this.theAircraft);
                 } else {
                     double px = this.thePlayer.posX;

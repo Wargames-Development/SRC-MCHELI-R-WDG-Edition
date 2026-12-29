@@ -3,7 +3,10 @@ package mcheli.weapon;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_EntityShip;
+import mcheli.vehicle.MCH_EntityVehicle;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
@@ -79,6 +82,61 @@ public class MCH_WeaponCadenceTest {
         weapon.getInfo().delay = 10;
         weapon.playMachineGunSound(shot);
         assertEquals(1, world.sounds);
+    }
+
+    @Test public void shipBurstStartsOnceSustainsAndStopsAtTheMovingMuzzle() throws Exception {
+        checkBurstPlayback(allocate(MCH_EntityShip.class), 4);
+    }
+
+    @Test public void landCiwsBurstsUseTheSameSoundCadenceForBothCalibers() throws Exception {
+        checkBurstPlayback(allocate(MCH_EntityVehicle.class), 4);
+        checkBurstPlayback(allocate(MCH_EntityVehicle.class), 8);
+    }
+
+    private static void checkBurstPlayback(Entity mount, int roundsPerShot) throws Exception {
+        World world = allocateWorld();
+        mount.worldObj = world;
+        EntityPlayerMP gunner = allocate(EntityPlayerMP.class);
+        MCH_WeaponInfo info = new MCH_WeaponInfo("test_ciws");
+        info.type = "machinegun2";
+        info.roundsPerShot = roundsPerShot;
+        if (mount instanceof MCH_EntityShip) info.shipBarrelLength = 2;
+        info.soundDelay = 4;
+        info.loadItemData("Sound", "test_snd");
+        info.loadItemData("BurstSound", "true");
+        Queue<String> events = new ArrayDeque<>();
+        MCH_WeaponBase weapon = new MCH_WeaponMachineGun2(world, Vec3.createVectorHelper(0, 0, 0),
+                0, 0, info.name, info) {
+            @Override public Vec3 getShotPos(Entity source) { return Vec3.createVectorHelper(3, 0, 0); }
+            @Override public boolean shot(MCH_WeaponParam shot) {
+                playMachineGunSound(shot);
+                return true;
+            }
+            @Override void playGunSample(Entity source, Entity user, String name, double x, double y, double z) {
+                assertSame(gunner, user);
+                assertEquals(mount.posX + 3, x, 0);
+                events.add(name);
+            }
+        };
+        MCH_WeaponSet set = new MCH_WeaponSet(weapon);
+        for (int tick = 0; tick < 30; tick++) {
+            mount.posX = tick;
+            boolean firing = tick < 12 || tick == 18;
+            if (firing) {
+                MCH_WeaponParam shot = new MCH_WeaponParam();
+                shot.entity = mount;
+                shot.user = gunner;
+                shot.posX = mount.posX;
+                shot.isInfinity = true;
+                assertTrue(set.use(shot));
+                assertEquals(roundsPerShot, shot.roundsFired);
+            }
+            set.update(mount, false, firing);
+            if (tick == 11) assertEquals(3, events.size());
+            if (tick == 12) assertEquals(4, events.size());
+        }
+        assertArrayEquals(new String[]{"test_snd_start", "test_snd", "test_snd", "test_snd_stop",
+            "test_snd_start", "test_snd_stop"}, events.toArray());
     }
 
     private static class SoundWorld extends WorldClient {

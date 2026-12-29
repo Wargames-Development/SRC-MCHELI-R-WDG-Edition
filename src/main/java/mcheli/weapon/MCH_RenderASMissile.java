@@ -3,7 +3,6 @@ package mcheli.weapon;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.wrapper.W_Render;
-import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
@@ -28,6 +27,8 @@ public class MCH_RenderASMissile extends MCH_RenderBulletBase {
                 double mx = aam.prevMotionX + (aam.motionX - aam.prevMotionX) * partialTicks;
                 double my = aam.prevMotionY + (aam.motionY - aam.prevMotionY) * partialTicks;
                 double mz = aam.prevMotionZ + (aam.motionZ - aam.prevMotionZ) * partialTicks;
+                float plume = aam.getInfo().getExhaustScale(aam.getCountOnUpdate() + partialTicks, mx, my, mz);
+                if (plume <= 0.0F) return;
                 double motionLen = Math.sqrt(mx * mx + my * my + mz * mz);
 
                 GL11.glPushMatrix();
@@ -54,16 +55,7 @@ public class MCH_RenderASMissile extends MCH_RenderBulletBase {
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                 GL11.glDepthMask(false);
 
-                Tessellator tess = Tessellator.instance;
-                float size = 4F;
-                tess.startDrawingQuads();
-                tess.setBrightness(15728880);
-                tess.setNormal(0.0F, 1.0F, 0.0F);
-                tess.addVertexWithUV(-size, -size, 0.0D, 0.0F, 1.0F);
-                tess.addVertexWithUV(size, -size, 0.0D, 1.0F, 1.0F);
-                tess.addVertexWithUV(size, size, 0.0D, 1.0F, 0.0F);
-                tess.addVertexWithUV(-size, size, 0.0D, 0.0F, 0.0F);
-                tess.draw();
+                drawMissileExhaust(aam, plume, partialTicks);
 
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                 GL11.glDisable(GL11.GL_BLEND);

@@ -20,6 +20,10 @@ public class MCH_ShipInfo extends MCH_AircraftInfo {
             String[] values = data.split(",", -1);
             if (values.length != 2) throw new IllegalArgumentException("Expected helipad aft Z, forward Z");
             deck.setHelipad(toDouble(values[0]), toDouble(values[1]));
+        } else if ("PlaneRunway".equalsIgnoreCase(item)) {
+            String[] values = data.split(",", -1);
+            if (values.length != 2) throw new IllegalArgumentException("Expected runway aft Z, forward Z");
+            deck.setRunway(toDouble(values[0]), toDouble(values[1]));
         } else if ("BreakLilyPads".equalsIgnoreCase(item)) {
             breakLilyPads = toBool(data);
         } else if ("UseGunnerCameras".equalsIgnoreCase(item)) {

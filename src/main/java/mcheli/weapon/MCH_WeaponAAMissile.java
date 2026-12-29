@@ -11,6 +11,7 @@ import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.network.packets.PacketLockTargetBVR;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.render.MCH_RenderRWR;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.wrapper.W_Entity;
 import net.minecraft.entity.Entity;
@@ -37,6 +38,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         super.explosionPower = 4;
         super.interval = 5;
         super.guidanceSystem.canLockInAir = true;
+        super.guidanceSystem.airTargetsOnly = wi.airTargetsOnly;
         super.guidanceSystem.ridableOnly = wi.ridableOnly;
         super.guidanceSystem.playDefaultLockSounds = !("aamissile".equals(wi.type)
             && wi.isHeatSeekerMissile && !wi.activeRadar && !wi.passiveRadar
@@ -107,12 +109,9 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                 pitch = MCH_Lib.RNG(pitch, playerPitch + minPitch, playerPitch + maxPitch);
             }
             pitch = MCH_Lib.RNG(pitch, -90.0F, 90.0F);
-        } else if (getInfo().enableOffAxis) {
-            yaw = prm.user.rotationYaw + super.fixRotationYaw;
-            pitch = prm.user.rotationPitch + super.fixRotationPitch;
         } else {
-            yaw = prm.entity.rotationYaw + super.fixRotationYaw;
-            pitch = prm.entity.rotationPitch + super.fixRotationPitch;
+            yaw = getLaunchYaw(prm);
+            pitch = getLaunchPitch(prm);
         }
         if (!super.worldObj.isRemote) {
             if (getInfo().passiveRadar || getInfo().activeRadar || getInfo().semiActiveRadar) {
@@ -353,6 +352,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
 
     private boolean isValidServerHeatSeekerTarget(MCH_WeaponParam prm, Entity target) {
         if (!isValidServerTarget(prm, target)
+            || isOwnMissile(prm, target)
             || MCH_WeaponGuidanceSystem.isEntityOnGround(target, getInfo().lockMinHeight)) {
             return false;
         }
@@ -375,8 +375,14 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         return true;
     }
 
+    private boolean usesMountRotation(MCH_WeaponParam prm) {
+        // The weapon set already applied the launcher's traverse and elevation limits.
+        return prm.entity instanceof MCH_EntityTank
+            || (prm.entity instanceof MCH_EntityShip && getInfo().shipBarrelLength > 0 && !getInfo().enableOffAxis);
+    }
+
     private float getLaunchYaw(MCH_WeaponParam prm) {
-        if (prm.entity instanceof MCH_EntityTank) {
+        if (usesMountRotation(prm)) {
             return prm.rotYaw;
         }
         return getInfo().enableOffAxis
@@ -385,7 +391,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
     }
 
     private float getLaunchPitch(MCH_WeaponParam prm) {
-        if (prm.entity instanceof MCH_EntityTank) {
+        if (usesMountRotation(prm)) {
             return prm.rotPitch;
         }
         return getInfo().enableOffAxis
@@ -626,7 +632,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             || now - snapshot.lastUpdateTime > SNAPSHOT_TARGET_STALE_MS) {
             return false;
         }
-        if (!isSnapshotAirTarget(snapshot) || Double.isNaN(snapshot.altitudeAboveGround)
+        if (!isSnapshotAirTarget(prm, snapshot) || Double.isNaN(snapshot.altitudeAboveGround)
             || Double.isInfinite(snapshot.altitudeAboveGround)
             || snapshot.altitudeAboveGround <= (double)getInfo().lockMinHeight) {
             return false;
@@ -645,12 +651,22 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         return range > 0.0D && snapshot.getDistanceSqToEntity(prm.entity) <= range * range;
     }
 
-    private boolean isSnapshotAirTarget(MCH_EntityInfo snapshot) {
+    private boolean isSnapshotAirTarget(MCH_WeaponParam prm, MCH_EntityInfo snapshot) {
         if (snapshot == null || snapshot.entityClassName == null) {
             return false;
         }
-        return snapshot.entityClassName.contains("MCP_EntityPlane")
-            || snapshot.entityClassName.contains("MCH_EntityHeli");
+        if (snapshot.entityClassName.contains("MCP_EntityPlane")
+            || snapshot.entityClassName.contains("MCH_EntityHeli")) return true;
+        // Beyond the local seeker scan, use the same missile classes as the air radar.
+        return getInfo().airTargetsOnly && getInfo().canLockMissile
+            && MCH_RenderRWR.isAirRadarTargetEntity(snapshot)
+            && !isOwnMissile(prm, worldObj.getEntityByID(snapshot.entityId));
+    }
+
+    private boolean isOwnMissile(MCH_WeaponParam prm, Entity target) {
+        if (!getInfo().airTargetsOnly || !(target instanceof MCH_EntityBaseBullet)) return false;
+        MCH_EntityBaseBullet missile = (MCH_EntityBaseBullet)target;
+        return missile.shootingAircraft == prm.entity || (prm.user != null && missile.shootingEntity == prm.user);
     }
 
     private boolean isSnapshotVelocityGateValid(MCH_WeaponParam prm, MCH_EntityInfo snapshot) {
@@ -775,6 +791,9 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         int targetId = -1;
         boolean twsSelectedOnlyLaunch = false;
         if (getInfo().passiveRadar || getInfo().semiActiveRadar) {
+            if (trackingId <= 0 && selectedId > 0 && prm.user instanceof EntityPlayer && requiresBvrRadarTrack(prm)) {
+                trackingId = MCH_RenderRWR.acquireShipSamTrack((EntityPlayer)prm.user, ac, getInfo());
+            }
             targetId = trackingId;
             if (targetId <= 0) {
                 sendDenyMessage(prm.user, "weapon.deny.lock_first");
@@ -792,6 +811,11 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                 sendDenyMessage(prm.user, "weapon.deny.select_or_lock");
                 return true;
             }
+        }
+        // A weapon switch and fire can arrive before the next radar update clears a surface track.
+        if (getInfo().airTargetsOnly && !MCH_RenderRWR.isAirRadarTargetEntity(MCH_EntityInfoClientTracker.getEntityInfo(targetId))) {
+            sendDenyMessage(prm.user, "weapon.deny.select_or_lock");
+            return true;
         }
         boolean maintainedFireControlTrack = targetId > 0 && targetId == trackingId
             && requiresBvrRadarTrack(prm);

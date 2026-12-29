@@ -5,6 +5,7 @@ import mcheli.aircraft.MCH_BoundingBox;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.network.packets.PacketAirburstDistReset;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.weapon.*;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -83,6 +84,7 @@ public class MCH_AirburstTest {
         for (String name : new String[]{"rangeFindsNearestVehicleAndStopsAtTerrain",
             "rangeIntersectsOffsetPartAndPreservesDamageMetadata",
             "blastBesideDistantWingDamagesParentOnceEvenWhenNativeQueryMissesIt",
+            "distantShipSectionReceivesShipImpactAndBlastOnce",
             "blastRespectsCoverTypeMultiplierRadiusAndInactiveParts",
             "rotatedPartUsesOrientedSurfaceRatherThanItsEnvelope",
             "rotatedPartRayHitsOnlyItsActualShape",
@@ -178,6 +180,46 @@ public class MCH_AirburstTest {
         world.query.add(plane);
         blast(72, 3, 1);
         assertEquals(1, plane.hits);
+    }
+
+    public void distantShipSectionReceivesShipImpactAndBlastOnce() throws Exception {
+        TestShip ship = allocate(TestShip.class);
+        ship.worldObj = world;
+        ship.setEntityId(nextEntityId++);
+        Field bounds = Entity.class.getDeclaredField("boundingBox");
+        bounds.setAccessible(true);
+        bounds.set(ship, AxisAlignedBB.getBoundingBox(-1, -1, -1, 1, 1, 1));
+        bounds.set(ship, new TestBounds(ship));
+        MCH_BoundingBox stern = new MCH_BoundingBox(0, 0, -116, 26, 10, 24, 1);
+        stern.setBoundingBoxName("STERN");
+        ship.extraBoundingBox = new MCH_BoundingBox[]{stern};
+        world.loadedEntityList.add(ship);
+        MCH_EntityInfoManager index = allocate(MCH_EntityInfoManager.class);
+        Field ids = MCH_EntityInfoManager.class.getDeclaredField("shipIds");
+        ids.setAccessible(true);
+        ids.set(index, Collections.singletonList(ship.getEntityId()));
+        AxisAlignedBB path = AxisAlignedBB.getBoundingBox(-20, -1, -121, -10, 1, -119);
+        index.includeShipParts(world, path.getOffsetBoundingBox(0, 15, 0), world.query);
+        assertTrue(world.query.isEmpty());
+        index.includeShipParts(world, path, world.query);
+        index.includeShipParts(world, path, world.query);
+        assertEquals(Collections.singletonList(ship), world.query);
+        assertNotNull(ship.boundingBox.calculateIntercept(vec(-20, 0, -120), vec(-10, 0, -120)));
+        assertEquals("STERN", ship.lastBBName);
+        MCH_WeaponInfo missile = new MCH_WeaponInfo("test_ship_missile");
+        missile.loadItemData("damagefactor", "ship, 1.1");
+        missile.loadItemData("explosiondamagevsship", "5");
+        assertEquals(440F, 400F * missile.getDamageFactor(ship), 0.001F);
+        assertEquals(1F, missile.getDamageFactor(plane(200)), 0F);
+        new MCH_Explosion(world, MCH_ExplosionParam.builder().x(-13).y(0).z(-120)
+            .size(20).sizeBlock(0).damageVsShip(missile.explosionDamageVsShip)
+            .directAttackEntity(ship).build()).doExplosionA();
+        assertEquals(1, ship.hits);
+        assertEquals(1605F, ship.damage, 0F);
+        world.loadedEntityList.remove(ship);
+        world.query.clear();
+        index.includeShipParts(world, path, world.query);
+        assertTrue(world.query.isEmpty());
     }
 
     public void blastRespectsCoverTypeMultiplierRadiusAndInactiveParts() throws Exception {
@@ -288,6 +330,15 @@ public class MCH_AirburstTest {
 
     private static final class TestBounds extends MCH_AircraftBoundingBox {
         TestBounds(MCH_EntityAircraft aircraft) { super(aircraft); }
+    }
+
+    private static final class TestShip extends MCH_EntityShip {
+        int hits;
+        float damage;
+        TestShip(World world) { super(world); }
+        @Override public boolean attackEntityFrom(DamageSource source, float damage) {
+            hits++; this.damage = damage; return true;
+        }
     }
 
     private static final class TestPlane extends MCP_EntityPlane {

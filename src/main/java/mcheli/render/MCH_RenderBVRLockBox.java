@@ -10,8 +10,11 @@ import mcheli.MCH_RWRThreatEvent;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_ShipInfo;
+import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.uav.MCH_EntityUavStation;
 import mcheli.vehicle.MCH_EntityVehicle;
@@ -39,7 +42,6 @@ import org.lwjgl.opengl.GL14;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -52,7 +54,6 @@ public class MCH_RenderBVRLockBox {
     private static final int SELECTED_BOX_SIZE = 16;
     private static final int LOCKED_BOX_SIZE = 20;
     private static final double HUD_EDGE_MARGIN = 26.0D;
-    private static final int HUD_OVERLAP_STEP = 12;
     public static Map<Integer, MCH_EntityInfo> currentLockedEntities = new HashMap<>();
     private final float[] activeModelView = new float[16];
     private final float[] activeProjection = new float[16];
@@ -277,8 +278,9 @@ public class MCH_RenderBVRLockBox {
             MCH_DhMarkerOverlay.beginFrame(ac.getEntityId());
         }
         this.captureActiveProjection(mc);
+        List<HudMarker> markers = new ArrayList<>();
         if (wi.antiRadiationMissile) {
-            renderArmNarrowBandBoxes(mc, player, ac, event.partialTicks);
+            renderArmNarrowBandBoxes(mc, player, ac, event.partialTicks, markers);
         }
         RenderManager rm = RenderManager.instance;
         final double camX = rm.viewerPosX;
@@ -291,8 +293,6 @@ public class MCH_RenderBVRLockBox {
         int fireControlLockedId = MCH_RenderLeadCircle.getLeadLockedTargetId(ac);
         int radarTrackingId = MCH_RenderRWR.getRadarTrackingTargetId(ac);
         int radarSelectedId = MCH_RenderRWR.getRadarSelectedTargetId(ac);
-        sortTargetsByDisplayPriority(entities, radarTrackingId, radarSelectedId, fireControlLockedId);
-        List<HudRect> occupiedHudRects = new ArrayList<HudRect>();
         int renderedTargetCount = 0;
         int highlightedTargetCount = 0;
         int selectedHitCount = 0;
@@ -352,7 +352,8 @@ public class MCH_RenderBVRLockBox {
                 continue;
             }
             double gx = interpolate(entity.posX, entity.lastTickPosX, partialTicks);
-            double gy = interpolate(entity.posY, entity.lastTickPosY, partialTicks) + 1;
+            double baseY = interpolate(entity.posY, entity.lastTickPosY, partialTicks);
+            double gy = baseY + 1;
             double gz = interpolate(entity.posZ, entity.lastTickPosZ, partialTicks);
             double x = gx - camX;
             double y = gy - camY;
@@ -411,7 +412,6 @@ public class MCH_RenderBVRLockBox {
                 detailText = String.format("ALT %+.0fm  VC %+.0fm/s", altitudeDifference, closureRate);
             }
             color = isMSL ? 0xFF4040 : 0x00FF00;
-            boolean drawText = true;
             MCH_WeaponSet currentWs = ac.getCurrentWeapon(player);
             MCH_WeaponInfo currentWi = currentWs != null ? currentWs.getInfo() : null;
             boolean dataLinkMode = currentWi != null && !currentWi.antiRadiationMissile && (
@@ -428,14 +428,21 @@ public class MCH_RenderBVRLockBox {
             int markerColor = hardLock ? 0xFF2020 : (selected ? 0xFFC000 : (isMSL ? 0xFF4040 : 0x00FF00));
             int markerSize = hardLock ? LOCKED_BOX_SIZE : (selected ? SELECTED_BOX_SIZE : DEFAULT_BOX_SIZE);
             color = highlight ? markerColor : color;
-            HudProjection projection = projectRelativeToHud((float)gx, (float)(gy + 0.2D), (float)gz, sc, partialTicks);
+            boolean ship = entity.entityClassName != null && entity.entityClassName.contains("MCH_EntityShip");
+            double markerY = baseY + (ship ? shipMarkerHeight(MCH_ShipInfoManager.get(entity.entityName)) : 1.2D);
+            HudProjection projection = projectRelativeToHud((float)gx, (float)markerY, (float)gz, sc, partialTicks);
             float effectiveHudAlpha = alpha;
             if (projection != null && effectiveHudAlpha > 0.01F) {
                 int heatSeekerRingColor = isHeatSeekerDatalink ? (dist <= 350.0D ? 0xFF0000 : 0xFFFFFF) : 0;
-                projection = avoidHudOverlap(projection, occupiedHudRects, mc, markerSize, stateText, text, detailText, drawText);
-                drawHudMarker(entity.entityId,gx,gy+0.2D,gz,MCH_DhMarkerOverlay.radius(entity),mc, projection, isMSL, markerColor, highlight, hardLock, markerSize, showDataLinkRings, isHeatSeekerDatalink, heatSeekerRingColor, stateText, text, detailText, color, drawText, effectiveHudAlpha);
+                // A ship's own hull can obscure its waterline. Keep the acquired return visible.
+                queueHudMarker(markers, dist, ship && isRadarSelectedOrTracking, ship ? -1 : entity.entityId,
+                    gx, markerY, gz, MCH_DhMarkerOverlay.radius(entity), mc, projection, isMSL, markerColor,
+                    highlight, hardLock, markerSize, showDataLinkRings, isHeatSeekerDatalink, heatSeekerRingColor,
+                    stateText, text, detailText, color, effectiveHudAlpha);
             }
         }
+        HudMarker.group(markers);
+        for (HudMarker marker : markers) marker.submit.run();
         if (MCH_RadarDebug.isEnabled() && MCH_RadarDebug.isVerbose() && ac.worldObj != null && ac.worldObj.getTotalWorldTime() % 10L == 0L) {
             MCH_RadarDebug.traceVerbose(ac.worldObj, ac,
                 "bvr acId=%d radarOn=%s selectedId=%d trackingId=%d fireLockId=%d rendered=%d hl=%d selHit=%d trkHit=%d",
@@ -451,7 +458,14 @@ public class MCH_RenderBVRLockBox {
         }
     }
 
-    private void renderArmNarrowBandBoxes(Minecraft mc, EntityPlayer player, MCH_EntityAircraft ac, float partialTicks) {
+    static double shipMarkerHeight(MCH_ShipInfo ship) {
+        if (ship == null || ship.seatList.isEmpty()) return 1.2D;
+        MCH_SeatInfo bridge = (MCH_SeatInfo) ship.seatList.get(0);
+        return bridge.pos == null ? 1.2D : Math.max(1.2D, bridge.pos.yCoord);
+    }
+
+    private void renderArmNarrowBandBoxes(Minecraft mc, EntityPlayer player, MCH_EntityAircraft ac, float partialTicks,
+                                          List<HudMarker> markers) {
         VehicleHudViewport sc = new VehicleHudViewport(mc.displayWidth, mc.displayHeight, 1);
         RenderManager rm = RenderManager.instance;
         MCH_WeaponSet ws = ac.getCurrentWeapon(player);
@@ -461,7 +475,6 @@ public class MCH_RenderBVRLockBox {
         }
         boolean armNarrowBandMode = MCH_RenderRWR.isArmNarrowBandCurrentWeapon(ac, player);
         List<MCH_RenderRWR.ArmBvrDisplayContact> contacts = MCH_RenderRWR.getArmBvrDisplayContacts(ac, player);
-        List<HudRect> occupiedHudRects = new ArrayList<HudRect>();
         for (MCH_RenderRWR.ArmBvrDisplayContact contact : contacts) {
             MCH_EntityInfo targetInfo = MCH_EntityInfoClientTracker.getEntityInfo(contact.emitterId);
             if (targetInfo == null || targetInfo.entityClassName == null) {
@@ -513,8 +526,9 @@ public class MCH_RenderBVRLockBox {
             HudProjection projection = projectRelativeToHud((float)gx, (float)(gy + 0.2D), (float)gz, sc, partialTicks);
             float effectiveHudAlpha = alpha;
             if (projection != null && effectiveHudAlpha > 0.01F) {
-                projection = avoidHudOverlap(projection, occupiedHudRects, mc, markerSize, stateText, text, detailText, true);
-                drawHudMarker(-1,gx,gy+0.2D,gz,MCH_DhMarkerOverlay.radius(targetInfo),mc, projection, false, markerColor, highlight, hardLock, markerSize, showArmLockRings, false, 0, stateText, text, detailText, textColor, true, effectiveHudAlpha);
+                queueHudMarker(markers, dist, false, -1, gx, gy + 0.2D, gz, MCH_DhMarkerOverlay.radius(targetInfo),
+                    mc, projection, false, markerColor, highlight, hardLock, markerSize, showArmLockRings,
+                    false, 0, stateText, text, detailText, textColor, effectiveHudAlpha);
             }
         }
     }
@@ -533,15 +547,41 @@ public class MCH_RenderBVRLockBox {
         return true;
     }
 
-    private void drawHudMarker(int targetId,double worldX,double worldY,double worldZ,double radius,Minecraft mc, HudProjection projection, boolean isMSL, int markerColor, boolean highlight, boolean hardLock, int markerSize, boolean showDataLinkRings, boolean isHeatSeekerDatalink, int heatSeekerRingColor,
-                               String stateText, String text, String detailText, int textColor, boolean drawText, float alpha) {
-        Runnable draw=()->drawHudMarkerNow(mc,projection,isMSL,markerColor,highlight,hardLock,markerSize,showDataLinkRings,isHeatSeekerDatalink,heatSeekerRingColor,stateText,text,detailText,textColor,drawText,alpha);
-        HudRect rect=buildHudRect(projection,mc,markerSize,stateText,text,detailText,drawText);
-        double sx=mc.displayWidth/projection.screenW,sy=mc.displayHeight/projection.screenH;
-        int left=(int)Math.floor((rect.left-16)*sx),right=(int)Math.ceil((rect.right+16)*sx);
-        int bottom=(int)Math.floor((projection.screenH-rect.bottom-16)*sy),top=(int)Math.ceil((projection.screenH-rect.top+16)*sy);
-        if(!projection.edgeClamped && MCH_DhMarkerOverlay.enqueue(targetId,worldX,worldY,worldZ,radius,left,bottom,right,top,draw)) return;
-        draw.run();
+    private void queueHudMarker(List<HudMarker> markers, double range, boolean alwaysVisible, int targetId,
+                                double worldX, double worldY, double worldZ, double radius, Minecraft mc,
+                                HudProjection projection, boolean isMSL, int markerColor, boolean highlight,
+                                boolean hardLock, int markerSize, boolean showDataLinkRings, boolean isHeatSeekerDatalink,
+                                int heatSeekerRingColor, String stateText, String text, String detailText, int textColor, float alpha) {
+        // Reserve the count before grouping so a new neighbour cannot grow into another label.
+        int width = mc.fontRenderer.getStringWidth(text) + mc.fontRenderer.getStringWidth(" +999");
+        if (detailText != null) width = Math.max(width, mc.fontRenderer.getStringWidth(detailText));
+        double halfWidth = width * 0.5D + 3.0D;
+        double above = markerSize * 0.5D + (stateText != null || projection.edgeClamped ? 13 : 3);
+        double below = markerSize * 0.5D + (detailText == null ? 19 : 29);
+        double x = Math.max(halfWidth + 3, Math.min(projection.screenW - halfWidth - 3, projection.x));
+        double y = Math.max(above + 3, Math.min(projection.screenH - below - 3, projection.y));
+        HudProjection fitted = projection.withPosition(x, y);
+        HudMarker marker = new HudMarker(x, y, halfWidth, above, below, hardLock, highlight, isMSL, range);
+        marker.submit = () -> {
+            // Grouped contacts still need their individual DH visibility queries on the radar scope.
+            if (marker.grouped && (targetId < 0 || fitted.edgeClamped)) return;
+            Runnable draw = () -> {
+                if (!marker.grouped) {
+                    drawHudMarkerNow(mc, fitted, isMSL, markerColor, highlight, hardLock, markerSize,
+                        showDataLinkRings, isHeatSeekerDatalink, heatSeekerRingColor, stateText,
+                        marker.label(text), detailText, textColor, true, alpha);
+                }
+            };
+            if (!alwaysVisible && !fitted.edgeClamped) {
+                double sx = mc.displayWidth / fitted.screenW, sy = mc.displayHeight / fitted.screenH;
+                int left = (int)Math.floor((marker.left - 16) * sx), right = (int)Math.ceil((marker.right + 16) * sx);
+                int bottom = (int)Math.floor((fitted.screenH - marker.bottom - 16) * sy);
+                int top = (int)Math.ceil((fitted.screenH - marker.top + 16) * sy);
+                if (MCH_DhMarkerOverlay.enqueue(targetId, worldX, worldY, worldZ, radius, left, bottom, right, top, draw)) return;
+            }
+            draw.run();
+        };
+        markers.add(marker);
     }
 
     private void drawHudMarkerNow(Minecraft mc, HudProjection projection, boolean isMSL, int markerColor, boolean highlight, boolean hardLock, int markerSize, boolean showDataLinkRings, boolean isHeatSeekerDatalink, int heatSeekerRingColor,
@@ -708,91 +748,47 @@ public class MCH_RenderBVRLockBox {
         }
     }
 
-    private static class HudRect {
-        final double left;
-        final double top;
-        final double right;
-        final double bottom;
+    static final class HudMarker {
+        final double left, top, right, bottom, range;
+        final int priority;
+        boolean grouped;
+        boolean hasMissile;
+        int extra;
+        Runnable submit;
 
-        HudRect(double left, double top, double right, double bottom) {
-            this.left = left;
-            this.top = top;
-            this.right = right;
-            this.bottom = bottom;
+        HudMarker(double x, double y, double halfWidth, double above, double below,
+                  boolean locked, boolean selected, boolean missile, double range) {
+            this.left = x - halfWidth;
+            this.right = x + halfWidth;
+            this.top = y - above;
+            this.bottom = y + below;
+            this.range = range;
+            this.priority = locked ? 0 : selected ? 1 : missile ? 2 : 3;
+            this.hasMissile = missile;
         }
 
-        boolean intersects(HudRect other) {
-            return this.left < other.right && this.right > other.left
-                && this.top < other.bottom && this.bottom > other.top;
-        }
-    }
-
-    private void sortTargetsByDisplayPriority(List<MCH_EntityInfo> entities, final int trackingId, final int selectedId, final int fireControlId) {
-        Collections.sort(entities, new Comparator<MCH_EntityInfo>() {
-            @Override
-            public int compare(MCH_EntityInfo a, MCH_EntityInfo b) {
-                int ap = getDisplayPriority(a.entityId, trackingId, selectedId, fireControlId);
-                int bp = getDisplayPriority(b.entityId, trackingId, selectedId, fireControlId);
-                if (ap != bp) {
-                    return ap - bp;
+        static void group(List<HudMarker> markers) {
+            if (markers.size() < 2) return;
+            markers.sort(Comparator.comparingInt((HudMarker m) -> m.priority).thenComparingDouble(m -> m.range));
+            List<HudMarker> visible = new ArrayList<>();
+            for (HudMarker marker : markers) {
+                for (HudMarker other : visible) {
+                    if (marker.left < other.right && marker.right > other.left
+                        && marker.top < other.bottom && marker.bottom > other.top) {
+                        other.extra++;
+                        other.hasMissile |= marker.hasMissile;
+                        marker.grouped = true;
+                        break;
+                    }
                 }
-                return a.entityId - b.entityId;
-            }
-        });
-    }
-
-    private int getDisplayPriority(int entityId, int trackingId, int selectedId, int fireControlId) {
-        if (entityId == trackingId || entityId == fireControlId) {
-            return 0;
-        }
-        if (entityId == selectedId) {
-            return 1;
-        }
-        return 2;
-    }
-
-    private HudProjection avoidHudOverlap(HudProjection projection, List<HudRect> occupied, Minecraft mc, int markerSize, String stateText, String text, String detailText, boolean drawText) {
-        if (projection.edgeClamped) {
-            HudRect edgeRect = buildHudRect(projection, mc, markerSize, stateText, text, detailText, drawText);
-            double shiftX = 0.0D;
-            double shiftY = 0.0D;
-            if (edgeRect.left < 3.0D) shiftX = 3.0D - edgeRect.left;
-            if (edgeRect.right > projection.screenW - 3.0D) shiftX = projection.screenW - 3.0D - edgeRect.right;
-            if (edgeRect.top < 3.0D) shiftY = 3.0D - edgeRect.top;
-            if (edgeRect.bottom > projection.screenH - 3.0D) shiftY = projection.screenH - 3.0D - edgeRect.bottom;
-            HudProjection fitted = projection.withPosition(projection.x + shiftX, projection.y + shiftY);
-            occupied.add(buildHudRect(fitted, mc, markerSize, stateText, text, detailText, drawText));
-            return fitted;
-        }
-        for (int attempt = 0; attempt <= 10; attempt++) {
-            int offsetSteps = attempt == 0 ? 0 : ((attempt + 1) / 2) * (attempt % 2 == 1 ? 1 : -1);
-            double candidateY = projection.y + offsetSteps * HUD_OVERLAP_STEP;
-            candidateY = Math.max(HUD_EDGE_MARGIN, Math.min(projection.screenH - HUD_EDGE_MARGIN, candidateY));
-            HudProjection candidate = projection.withPosition(projection.x, candidateY);
-            HudRect rect = buildHudRect(candidate, mc, markerSize, stateText, text, detailText, drawText);
-            boolean clear = true;
-            for (HudRect used : occupied) {
-                if (rect.intersects(used)) {
-                    clear = false;
-                    break;
-                }
-            }
-            if (clear || attempt == 10) {
-                occupied.add(rect);
-                return candidate;
+                if (!marker.grouped) visible.add(marker);
             }
         }
-        return projection;
-    }
 
-    private HudRect buildHudRect(HudProjection projection, Minecraft mc, int markerSize, String stateText, String text, String detailText, boolean drawText) {
-        int textWidth = drawText && text != null ? mc.fontRenderer.getStringWidth(text) : 0;
-        int detailWidth = drawText && detailText != null ? mc.fontRenderer.getStringWidth(detailText) : 0;
-        int stateWidth = stateText != null ? mc.fontRenderer.getStringWidth(stateText) : 0;
-        double halfWidth = Math.max(markerSize * 0.5D + 4.0D, Math.max(textWidth, Math.max(detailWidth, stateWidth)) * 0.5D + 3.0D);
-        double top = projection.y - markerSize * 0.5D - (stateText != null ? 12.0D : 3.0D);
-        double bottom = projection.y + markerSize * 0.5D + (drawText ? (detailText != null ? 24.0D : 14.0D) : 3.0D);
-        return new HudRect(projection.x - halfWidth, top, projection.x + halfWidth, bottom);
+        String label(String text) {
+            if (extra == 0) return text;
+            return text + (hasMissile ? " \u00a7c+" : " +") + (extra > 999 ? "1k" : extra);
+        }
     }
 
     private String formatRange(double distance) {

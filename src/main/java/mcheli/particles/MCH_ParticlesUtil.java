@@ -156,8 +156,11 @@ public class MCH_ParticlesUtil {
             long age = MCH_EntityInfoClientTracker.observedAgeTicks(info.entityId);
             if (age < weapon.trajectoryParticleStartTick
                     || (weapon.trajectoryParticleEndTick >= 0 && age > weapon.trajectoryParticleEndTick)) continue;
+            float plume = weapon.getExhaustScale(age, info.posX - info.lastTickPosX,
+                info.posY - info.lastTickPosY, info.posZ - info.lastTickPosZ);
+            if (plume <= 0.0F) continue;
             MCH_ParticleParam smoke = new MCH_ParticleParam(mc.theWorld, "smoke", info.posX, info.posY, info.posZ);
-            smoke.size = 5 * weapon.smokeSize;
+            smoke.size = 5 * weapon.smokeSize * plume;
             spawnParticle(smoke);
         }
     }
