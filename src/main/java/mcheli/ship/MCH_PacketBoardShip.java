@@ -27,9 +27,15 @@ public final class MCH_PacketBoardShip extends PacketBase {
 
     @SideOnly(Side.CLIENT)
     public static MCH_PacketBoardShip request(EntityPlayer player) {
+        return request(player, false);
+    }
+
+    @SideOnly(Side.CLIENT)
+    public static MCH_PacketBoardShip request(EntityPlayer player, boolean parking) {
         if (clientShip < 0 || Math.abs(player.ticksExisted - clientTick) > 1) return null;
         Entity target = player.worldObj.getEntityByID(clientShip);
         if (!(target instanceof MCH_EntityShip) || !((MCH_EntityShip) target).canReachDeck(player)) return null;
+        if (parking && !((MCH_EntityShip) target).hangar.atControl(player)) return null;
         MCH_PacketBoardShip packet = new MCH_PacketBoardShip();
         packet.shipId = clientShip;
         return packet;

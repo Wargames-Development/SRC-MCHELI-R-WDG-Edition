@@ -132,8 +132,10 @@ public class MCH_ClientEventHook extends W_ClientEventHook {
             Entity hit = mc.objectMouseOver == null ? null : mc.objectMouseOver.entityHit;
             if (hit instanceof MCH_EntitySeat) hit = ((MCH_EntitySeat) hit).getParent();
             if (hit instanceof MCH_EntityHitBox) hit = ((MCH_EntityHitBox) hit).parent;
-            if (hit == null || hit instanceof MCH_EntityShip) {
-                MCH_PacketBoardShip packet = MCH_PacketBoardShip.request(mc.thePlayer);
+            boolean parking = mc.thePlayer.isSneaking()
+                    && (hit instanceof MCP_EntityPlane || hit instanceof mcheli.helicopter.MCH_EntityHeli);
+            if (hit == null || hit instanceof MCH_EntityShip || parking) {
+                MCH_PacketBoardShip packet = MCH_PacketBoardShip.request(mc.thePlayer, parking);
                 if (packet != null) {
                     MCH_MOD.getPacketHandler().sendToServer(packet);
                     event.setCanceled(true);

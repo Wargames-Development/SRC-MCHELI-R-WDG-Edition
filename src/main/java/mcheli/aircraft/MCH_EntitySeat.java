@@ -4,6 +4,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import mcheli.MCH_Lib;
 import mcheli.mob.MCH_EntityGunner;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.wrapper.W_Entity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -156,6 +157,21 @@ public class MCH_EntitySeat extends W_Entity {
     protected void writeEntityToNBT(NBTTagCompound nbt) {
         nbt.setInteger("SeatID", this.seatID);
         nbt.setString("ParentUniqueID", this.parentUniqueID);
+    }
+
+    private boolean occupiedDeckStation() {
+        return riddenByEntity instanceof EntityPlayer && parent instanceof MCH_EntityShip
+                && ((MCH_EntityShip) parent).hasCrewDeck();
+    }
+
+    @Override
+    public boolean writeMountToNBT(NBTTagCompound tag) {
+        return !occupiedDeckStation() && super.writeMountToNBT(tag);
+    }
+
+    @Override
+    public boolean writeToNBTOptional(NBTTagCompound tag) {
+        return occupiedDeckStation() ? super.writeMountToNBT(tag) : super.writeToNBTOptional(tag);
     }
 
     protected void readEntityFromNBT(NBTTagCompound nbt) {

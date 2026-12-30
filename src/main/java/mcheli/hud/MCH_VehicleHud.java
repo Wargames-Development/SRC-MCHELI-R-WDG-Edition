@@ -399,7 +399,7 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         int speed = (int) Math.round(Math.hypot(ac.posX - ac.prevPosX, ac.posZ - ac.prevPosZ) * 20.0);
         speedReadout = Integer.toString(speed);
         altitudeReadout = Long.toString(Math.round(ac.posY));
-        if (helicopter) {
+        if (helicopter || ac.getVtolMode() != 0) {
             long climb = Math.round((ac.posY - ac.prevPosY) * 20.0D);
             climbReadout = "V/S " + (climb > 0 ? "+" : "") + climb;
         }
@@ -964,9 +964,14 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             centered(showHints ? speedReadout + " m/s" : speedReadout, centerX - flightReadoutOffset(), centerY - 18, GREEN);
             centered(showHints ? altitudeReadout + " m" : altitudeReadout, centerX + flightReadoutOffset(), centerY - 18, GREEN);
             pitchLadder(ac, (float) viewport.width * 0.5F, (float) viewport.height * 0.5F, true);
-            if (helicopter) {
+            int vtol = ac.getVtolMode();
+            if (helicopter || vtol != 0) {
                 centered(climbReadout, centerX + flightReadoutOffset(), centerY + 1, GREEN);
-                if (ac.isHoveringMode()) centered("HOVER", centerX - flightReadoutOffset(), centerY + 1, GREEN);
+                if (vtol != 0 && ac instanceof MCP_EntityPlane) {
+                    String mode = "VTOL";
+                    if (vtol == 1) mode = ((MCP_EntityPlane) ac).getNozzleStat() ? "TO VTOL" : "TO FWD";
+                    centered(mode, centerX - flightReadoutOffset(), centerY + 1, GREEN);
+                } else if (ac.isHoveringMode()) centered("HOVER", centerX - flightReadoutOffset(), centerY + 1, GREEN);
             }
         }
         int statusBottom = statusBottom(ac);

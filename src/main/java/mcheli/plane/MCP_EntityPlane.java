@@ -247,7 +247,9 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
 
     public void nearRunway(double gap) {
         runwayTick = worldObj.getTotalWorldTime();
-        if (motionY <= 0 && gap <= 10 && (gap <= 0.08D || getCurrentThrottle() < getUnfoldLandingGearThrottle())) {
+        // A vertical approach needs more power than the normal gear deployment threshold.
+        if (motionY <= 0 && gap <= 10
+                && (getNozzleStat() || gap <= 0.08D || getCurrentThrottle() < getUnfoldLandingGearThrottle())) {
             unfoldLandingGear();
         }
     }
@@ -539,6 +541,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     private boolean isAirborneForSteering() {
+        if (this.getVtolMode() != 0 && onRunway(0, 0)) return false;
         return this.usesPilotedFixedWingFlight() ? !this.isFixedWingGrounded() : MCH_Lib.getBlockIdY(this, 3, -3) == 0;
     }
 
@@ -1038,6 +1041,7 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
 
     private void onUpdate_Server() {
         boolean pilotedFixedWing = this.usesPilotedFixedWingFlight();
+        double initialVerticalSpeed = super.motionY;
         // Leaving the seat must not release stored thrust when the taxi restrictions end.
         if ((taxiing || landingShip != null) && getDirectRiddenByEntity() == null) {
             if (landingShip != null) motionX = motionZ = 0;
@@ -1269,6 +1273,26 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
             }
         }
 
+        int vtol = getVtolMode();
+        if (vtol != 0 && !isDestroyed()) {
+            boolean grounded = super.onGround || onRunway(0, 0);
+            if (grounded) {
+                // The ship supplies deck motion. Hold the wheels while the nozzles rotate
+                // so spooling up during the transition can't launch the jet off the bow.
+                super.motionX = super.motionZ = 0;
+                if (vtol == 1) super.motionY = Math.min(super.motionY, -0.001D);
+            }
+            if (vtol == 2 && getDirectRiddenByEntity() instanceof EntityPlayer && canUseFuel() && !this.isInWater()) {
+                super.motionX *= 0.94D;
+                super.motionZ *= 0.94D;
+                // Give a level pilot a small trim band around hover, damping existing vertical momentum.
+                if (getCurrentThrottle() >= 0.74D && getCurrentThrottle() <= 0.76D
+                        && Math.abs(getRotPitch()) <= 10 && Math.abs(getRotRoll()) <= 10) {
+                    super.motionY = Math.abs(initialVerticalSpeed) < 0.002D ? 0 : initialVerticalSpeed * 0.8D;
+                    if (grounded) super.motionY = -0.001D;
+                }
+            }
+        }
         if (taxiing && !clearedForTakeoff) {
             // Downward contact keeps vanilla step handling active across slabs and paths.
             super.motionY = Math.min(super.motionY, -0.08D);
@@ -1402,12 +1426,12 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
     }
 
     public boolean canSwitchVtol() {
-        if (this.planeInfo != null && this.planeInfo.isEnableVtol) {
+        if (this.planeInfo != null && this.planeInfo.isEnableVtol && this.partNozzle != null && !this.isDestroyed()) {
             if (this.getModeSwitchCooldown() > 0) {
                 return false;
             } else if (this.getVtolMode() == 1) {
                 return false;
-            } else if (MathHelper.abs(this.getRotRoll()) > 30.0F) {
+            } else if (MathHelper.abs(MathHelper.wrapAngleTo180_float(this.getRotRoll())) > 30.0F) {
                 return false;
             } else if (super.onGround && this.planeInfo.isDefaultVtol) {
                 return false;
@@ -1442,6 +1466,8 @@ public class MCP_EntityPlane extends MCH_EntityAircraft {
                 return;
             }
 
+            // The gunner autopilot holds altitude and ignores throttle input.
+            if (this.isGunnerMode) this.switchGunnerMode(false);
             if (!super.worldObj.isRemote) {
                 this.partNozzle.setStatusServer(mode);
             }

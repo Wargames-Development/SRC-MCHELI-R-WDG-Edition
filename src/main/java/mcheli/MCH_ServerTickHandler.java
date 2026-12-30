@@ -1,13 +1,17 @@
 package mcheli;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.Phase;
-import mcheli.mob.MCH_TechNpcVillageSpawner;
 import cpw.mods.fml.common.network.internal.FMLProxyPacket;
+import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.mob.MCH_TechNpcVillageSpawner;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.structure.MCH_StructureDebugLogger;
 import mcheli.network.packets.PacketUseWeapon;
 import mcheli.wrapper.W_Reflection;
+import net.minecraft.entity.Entity;
 import net.minecraft.network.NetworkManager;
 
 import java.util.*;
@@ -21,6 +25,19 @@ public class MCH_ServerTickHandler {
     int tick;
 
     @SubscribeEvent
+    public void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        // 1.7.10 removes the player's mount immediately after this event.
+        Entity mount = event.player.ridingEntity;
+        Entity parent = mount instanceof MCH_EntitySeat ? ((MCH_EntitySeat) mount).getParent() : mount;
+        if (!event.player.worldObj.isRemote && parent instanceof MCH_EntityShip && ((MCH_EntityShip) parent).hasCrewDeck()) {
+            // The connection is closing. Vanilla dismount would search blocks at the hull origin
+            // and send a teleport there. Keep the player's last position above their station.
+            if (mount.riddenByEntity == event.player) mount.riddenByEntity = null;
+            event.player.ridingEntity = null;
+        }
+    }
+
+    @SubscribeEvent
     public void onServerTickEvent(TickEvent.ServerTickEvent event) {
         if (event.phase == Phase.START) {
             this.onServerTickPre();
@@ -29,6 +46,7 @@ public class MCH_ServerTickHandler {
             mcheli.network.packets.PacketLaserStateSync.drainServerIntents();
             mcheli.tool.MCH_ToolPacketHandler.drainRangeFinderRequests();
             PacketUseWeapon.drainWaypointShots();
+            mcheli.aircraft.MCH_AircraftPacketHandler.drainShipSeats();
             mcheli.ship.MCH_PacketBoardShip.drain();
             MCH_TerrainExplosion.tick();
             MCH_StructureDebugLogger.onServerTick();

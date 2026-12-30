@@ -16,6 +16,7 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
     public List wingList = new ArrayList();
     public List<ExhaustFlame> exhaustFlames = new ArrayList<>();
     public boolean isEnableVtol = false;
+    public boolean carrierStorage;
     public boolean isDefaultVtol;
     public float vtolYaw = 0.3F;
     public float vtolPitch = 0.2F;
@@ -127,6 +128,8 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
                 this.isEnableManualWingControl = this.toBool(data);
             } else if (item.compareTo("sweepwingspeed") == 0) {
                 this.sweepWingSpeed = this.toFloat(data, 0.0F, 5.0F);
+            } else if (item.equalsIgnoreCase("CarrierStorage")) {
+                this.carrierStorage = this.toBool(data);
             } else if (item.compareTo("enablevtol") == 0) {
                 this.isEnableVtol = this.toBool(data);
             } else if (item.compareTo("defaultvtol") == 0) {
@@ -168,6 +171,7 @@ public class MCP_PlaneInfo extends MCH_AircraftInfo {
 
     public void preReload() {
         super.preReload();
+        this.carrierStorage = false;
         this.nozzles.clear();
         this.rotorList.clear();
         this.wingList.clear();

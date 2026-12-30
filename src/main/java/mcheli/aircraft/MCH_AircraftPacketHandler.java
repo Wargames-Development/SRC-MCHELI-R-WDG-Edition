@@ -17,6 +17,8 @@ import net.minecraft.world.WorldServer;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 public class MCH_AircraftPacketHandler {
 
@@ -302,7 +304,9 @@ public class MCH_AircraftPacketHandler {
                             if (entity instanceof MCH_EntitySeat) {
                                 MCH_EntitySeat seat = (MCH_EntitySeat) entity;
                                 MCH_EntityAircraft parent = seat.getParent();
-                                if (ac.isDead || seat.isDead || (parent != null && !parent.isDead && parent != ac)) continue;
+                                if (ac.isDead || seat.isDead) continue;
+                                if (parent != null && !parent.isDead && parent != ac
+                                        && (!(parent instanceof MCH_EntityShip) || player.worldObj.getEntityByID(parent.getEntityId()) == parent)) continue;
                                 seat.seatID = i;
                                 seat.parentUniqueID = ac.getCommonUniqueId();
                                 ac.setSeat(i, seat);
@@ -317,12 +321,23 @@ public class MCH_AircraftPacketHandler {
         }
     }
 
+    private static final ConcurrentMap<EntityPlayer, Runnable> shipSeats = new ConcurrentHashMap<>();
+
+    public static void drainShipSeats() {
+        if (shipSeats.isEmpty()) return;
+        for (EntityPlayer player : shipSeats.keySet()) {
+            Runnable action = shipSeats.remove(player);
+            if (action != null && player.worldObj != null && player.worldObj.playerEntities.contains(player)) action.run();
+        }
+    }
+
     public static void onPacket_PlayerControl(EntityPlayer player, ByteArrayDataInput data) {
         if (player == null || player.worldObj == null || data == null) return;
         if (!player.worldObj.isRemote) {
             MCH_EntityAircraft ac;
-            if (player.ridingEntity instanceof MCH_EntitySeat) {
-                MCH_EntitySeat pc = (MCH_EntitySeat) player.ridingEntity;
+            Entity source = player.ridingEntity;
+            if (source instanceof MCH_EntitySeat) {
+                MCH_EntitySeat pc = (MCH_EntitySeat) source;
                 ac = pc.getParent();
             } else {
                 ac = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
@@ -331,20 +346,27 @@ public class MCH_AircraftPacketHandler {
             if (ac != null) {
                 MCH_PacketSeatPlayerControl pc1 = new MCH_PacketSeatPlayerControl();
                 pc1.readData(data);
-                if (pc1.requestedSeat >= 0) {
-                    ac.switchToSeat(player, pc1.requestedSeat);
-                } else if (pc1.isUnmount) {
-                    ac.unmountEntityFromSeat(player);
-                } else if (pc1.switchSeat == 3) {
-                    ac.switchToFirstSeat(player);
-                } else if (pc1.switchSeat == 1 || pc1.switchSeat == 2) {
-                    ac.cyclePlayerSeat(player, pc1.switchSeat == 1 ? 1 : -1);
-                } else if (pc1.parachuting) {
-                    ac.unmount(player);
+                if (ac instanceof MCH_EntityShip) {
+                    shipSeats.putIfAbsent(player, () -> {
+                        if (source != null && source == player.ridingEntity && source.riddenByEntity == player
+                                && player.worldObj == ac.worldObj && player.isEntityAlive() && !ac.isDead
+                                && player.worldObj.getEntityByID(source.getEntityId()) == source
+                                && player.worldObj.getEntityByID(ac.getEntityId()) == ac) applySeatControl(ac, player, pc1);
+                    });
+                } else {
+                    applySeatControl(ac, player, pc1);
                 }
 
             }
         }
+    }
+
+    private static void applySeatControl(MCH_EntityAircraft ac, EntityPlayer player, MCH_PacketSeatPlayerControl pc) {
+        if (pc.requestedSeat >= 0) ac.switchToSeat(player, pc.requestedSeat);
+        else if (pc.isUnmount) ac.unmountEntityFromSeat(player);
+        else if (pc.switchSeat == 3) ac.switchToFirstSeat(player);
+        else if (pc.switchSeat == 1 || pc.switchSeat == 2) ac.cyclePlayerSeat(player, pc.switchSeat == 1 ? 1 : -1);
+        else if (pc.parachuting) ac.unmount(player);
     }
 
     public static void onPacket_ClientSetting(EntityPlayer player, ByteArrayDataInput data) {

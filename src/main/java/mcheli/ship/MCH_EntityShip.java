@@ -5,19 +5,24 @@ import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.aircraft.MCH_PacketStatusRequest;
+import mcheli.aircraft.MCH_PacketSeatListResponse;
 import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.mob.MCH_EntityGunner;
 import mcheli.mob.MCH_ItemSpawnGunner;
 import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.server.S1BPacketEntityAttach;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 
 public class MCH_EntityShip extends MCH_EntityAircraft {
     private static final int ENGINE_RUNNING = 16;
@@ -29,11 +34,53 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
     private double enginePower;
     private double speedKnots;
     private float soundLoad;
+    final MCH_ShipHangar hangar = new MCH_ShipHangar(this);
 
     @Override
     protected void entityInit() {
         super.entityInit();
         getDataWatcher().addObject(17, 0.0F);
+        getDataWatcher().addObject(MCH_ShipHangar.DISPLAY, "");
+    }
+
+    @Override
+    protected void writeEntityToNBT(NBTTagCompound tag) {
+        super.writeEntityToNBT(tag);
+        hangar.write(tag);
+    }
+
+    @Override
+    protected void readEntityFromNBT(NBTTagCompound tag) {
+        super.readEntityFromNBT(tag);
+        if (!worldObj.isRemote && !isDestroyed()) hangar.read(tag);
+    }
+
+    @Override
+    public void onChunkLoad() {
+        super.onChunkLoad();
+        // Forge may reactivate a dormant chunk without reading the ship NBT again.
+        if (!worldObj.isRemote && !hangar.empty()) hangar.cancelTravel();
+    }
+
+    @Override
+    protected boolean canPickUpByAttack(EntityPlayer player) {
+        return hangar.empty() && super.canPickUpByAttack(player);
+    }
+
+    public boolean hasCrewDeck() {
+        return getShipInfo() != null && getShipInfo().deck.enabled();
+    }
+
+    // Vanilla otherwise saves the entire occupied ship in the pilot's Riding tag instead of the chunk.
+    @Override
+    public boolean writeMountToNBT(NBTTagCompound tag) {
+        return !(hasCrewDeck() && riddenByEntity instanceof EntityPlayer) && super.writeMountToNBT(tag);
+    }
+
+    @Override
+    public boolean writeToNBTOptional(NBTTagCompound tag) {
+        return hasCrewDeck() && riddenByEntity instanceof EntityPlayer
+                ? super.writeMountToNBT(tag) : super.writeToNBTOptional(tag);
     }
 
     public int getSpeedKnots() {
@@ -237,11 +284,100 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         } else {
             updateHull(getShipInfo());
         }
-        if (hasDeck()) getShipInfo().deck.update(this, oldYaw);
+        if (hasDeck()) {
+            getShipInfo().deck.update(this, oldYaw);
+            if (!worldObj.isRemote) hangar.tick();
+        }
     }
 
     private boolean hasDeck() {
-        return !isDead && !isDestroyed() && getShipInfo() != null && getShipInfo().deck.enabled();
+        return !isDead && !isDestroyed() && hasCrewDeck();
+    }
+
+    @Override
+    public void onUpdate_Seats() {
+        if (hasCrewDeck()) {
+            // Unloading a chunk unregisters the seat without setting isDead.
+            MCH_EntitySeat[] seats = getSeats();
+            for (int i = 0; i < seats.length; i++) {
+                MCH_EntitySeat seat = seats[i];
+                if (seat == null || worldObj.getEntityByID(seat.getEntityId()) == seat) continue;
+                seats[i] = null;
+                if (!worldObj.isRemote && seat.riddenByEntity instanceof EntityPlayer && seat.riddenByEntity.ridingEntity == seat) {
+                    EntityPlayer player = (EntityPlayer) seat.riddenByEntity;
+                    player.mountEntity(null);
+                    MCH_SeatInfo station = getSeatInfo(i + 1);
+                    if (station != null && station.pos != null) setUnmountPosition(player, station.pos);
+                }
+                seat.setParent(null);
+            }
+        }
+        super.onUpdate_Seats();
+    }
+
+    @Override
+    public void searchSeat() {
+        if (!hasCrewDeck()) {
+            super.searchSeat();
+            return;
+        }
+        // Search at each missing station. The outer guns can be over 100 blocks from the hull origin.
+        for (int i = 0; i < getSeats().length; i++) {
+            if (getSeat(i) != null) continue;
+            Vec3 p = stationPosition(i);
+            if (p == null) continue;
+            AxisAlignedBB area = AxisAlignedBB.getBoundingBox(p.xCoord - 5, p.yCoord - 4, p.zCoord - 5,
+                    p.xCoord + 5, p.yCoord + 4, p.zCoord + 5);
+            for (Object entry : worldObj.getEntitiesWithinAABB(MCH_EntitySeat.class, area)) {
+                MCH_EntitySeat seat = (MCH_EntitySeat) entry;
+                if (seat.isDead || seat.seatID != i || !getCommonUniqueId().equals(seat.parentUniqueID)
+                        || worldObj.getEntityByID(seat.getEntityId()) != seat) continue;
+                setSeat(i, seat);
+                seat.setParent(this);
+                break;
+            }
+        }
+    }
+
+    private Vec3 stationPosition(int index) {
+        MCH_SeatInfo station = getSeatInfo(index + 1);
+        if (station == null || station.pos == null) return null;
+        Vec3 p = getTransformedPosition(station.pos.xCoord, station.pos.yCoord, station.pos.zCoord,
+                posX, posY, posZ, station.rotSeat);
+        return worldObj.blockExists(MathHelper.floor_double(p.xCoord), MathHelper.floor_double(p.yCoord),
+                MathHelper.floor_double(p.zCoord)) ? p : null;
+    }
+
+    @Override
+    protected boolean spawnSeat(int index) {
+        if (!hasCrewDeck()) return super.spawnSeat(index);
+        Vec3 p = stationPosition(index);
+        return p != null && spawnSeatAt(index, p.xCoord, p.yCoord, p.zCoord);
+    }
+
+    private boolean tracking(EntityPlayer player, Entity target) {
+        return worldObj.getEntityByID(target.getEntityId()) == target
+                && (!(worldObj instanceof WorldServer)
+                || ((WorldServer) worldObj).getEntityTracker().getTrackingPlayers(target).contains(player));
+    }
+
+    @Override
+    protected boolean mountPassenger(EntityPlayer player, MCH_EntitySeat seat) {
+        if (!hasCrewDeck()) return super.mountPassenger(player, seat);
+        Vec3 station = stationPosition(seat.seatID);
+        if (station == null || seat.getDistanceSq(station.xCoord, station.yCoord, station.zCoord) > 25
+                || !tracking(player, seat) || !tracking(player, this)) {
+            showBoardingMessage(player, "Station out of view. Move closer and try again.");
+            return false;
+        }
+        if (player instanceof EntityPlayerMP) {
+            MCH_PacketSeatListResponse.sendSeatList(this, player);
+            // EntityPlayerMP sends its current position immediately after the attach packet.
+            player.setPosition(seat.posX, seat.posY, seat.posZ);
+        }
+        if (!super.mountPassenger(player, seat)) return false;
+        seat.updateRiderPosition();
+        return true;
     }
 
     @Override
@@ -267,6 +403,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
 
     boolean canReachDeck(EntityPlayer player) {
         if (player.getHeldItem() != null) return false;
+        if (hasDeck() && hangar.atControl(player)) return true;
         if (!player.isSneaking()) return withinBoardingReach(player);
         MCH_EntitySeat seat = nearbyDeckStation(player, 5.0D);
         return seat != null && seat.riddenByEntity instanceof MCH_EntityGunner;
@@ -274,6 +411,20 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
 
     void board(EntityPlayer player) {
         if (worldObj.isRemote || player.getHeldItem() != null) return;
+        // A client that missed the original attach can still click from the old station.
+        if (player instanceof EntityPlayerMP && player.ridingEntity instanceof MCH_EntitySeat) {
+            MCH_EntitySeat seat = (MCH_EntitySeat) player.ridingEntity;
+            if (hasDeck() && seat.getParent() == this && seat.riddenByEntity == player
+                    && getSeat(seat.seatID) == seat && tracking(player, seat) && tracking(player, this)) {
+                MCH_PacketSeatListResponse.sendSeatList(this, player);
+                ((EntityPlayerMP) player).playerNetServerHandler.sendPacket(new S1BPacketEntityAttach(0, player, seat));
+            }
+            return;
+        }
+        if (hasDeck() && hangar.atControl(player)) {
+            showBoardingMessage(player, hangar.use(player));
+            return;
+        }
         if (player.isSneaking()) {
             // The operator may be several blocks above the walkable deck.
             MCH_EntitySeat seat = nearbyDeckStation(player, 5.0D);
@@ -289,7 +440,9 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
             Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
             Vec3 rail = getShipInfo().deck.rail(p);
             if (rail != null && placeOnDeck(player, rail.xCoord, rail.zCoord)) {
-                showBoardingMessage(player, "Right-click with an empty hand\nNear a weapon to crew it   |   Elsewhere for the helm");
+                showBoardingMessage(player, getShipInfo().lifts.isEmpty()
+                        ? "Right-click with an empty hand\nNear a weapon to crew it   |   Elsewhere for the helm"
+                        : "Empty hand + right-click for helm or nearby gun\nSneak + right-click on striped H for hangar or beside a parked aircraft to store");
             }
             return;
         }
@@ -318,7 +471,11 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
     private boolean placeOnDeck(EntityPlayer player, double x, double z) {
         MCH_ShipDeck deck = getShipInfo().deck;
         if (!(Math.abs(x) <= deck.width(z) - 0.35D)) return false;
-        Vec3 point = getTransformedPosition(x, deck.height(z) + 0.02D, z);
+        return placeAtLevel(player, x, deck.height(z), z);
+    }
+
+    boolean placeAtLevel(EntityPlayer player, double x, double height, double z) {
+        Vec3 point = getTransformedPosition(x, height + 0.02D, z);
         AxisAlignedBB box = player.boundingBox.getOffsetBoundingBox(point.xCoord - player.posX,
             point.yCoord - player.boundingBox.minY, point.zCoord - player.posZ);
         if (!worldObj.blockExists(MathHelper.floor_double(point.xCoord), MathHelper.floor_double(point.yCoord),
@@ -332,7 +489,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
     @Override
     public void setUnmountPosition(Entity rider, Vec3 seat) {
         if (hasDeck() && rider instanceof EntityPlayer) {
-            if (worldObj.isRemote || rider.ridingEntity != null) return;
+            if (worldObj.isRemote || rider.isDead || rider.ridingEntity != null) return;
             double side = Math.copySign(Math.max(0, getShipInfo().deck.width(seat.zCoord) - 1.2D), seat.xCoord);
             if (placeOnDeck((EntityPlayer) rider, side, seat.zCoord)
                 || placeOnDeck((EntityPlayer) rider, -side, seat.zCoord)) return;
@@ -384,6 +541,7 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
 
     @Override
     public void destroyAircraft(DamageSource source) {
+        if (!worldObj.isRemote && !hangar.empty()) hangar.destroy();
         super.destroyAircraft(source);
         MCH_ShipInfo info = getShipInfo();
         if (!worldObj.isRemote && info != null && info.isFloat && !onGround && getWaterDepth() > 0.0D) {

@@ -3,6 +3,9 @@ package mcheli;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import mcheli.aircraft.MCH_PacketSeatPlayerControl;
+import mcheli.aircraft.MCH_PacketSeatListRequest;
+import mcheli.aircraft.MCH_EntitySeat;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.helicopter.MCH_EntityHeli;
 import mcheli.hud.VehicleHudProfile;
@@ -150,6 +153,16 @@ public final class MCH_VehicleControls {
     private static void requestSeat(MCH_EntityAircraft current, EntityPlayer player, int slot) {
         int currentSeat = current.getSeatIdByEntity(player);
         if (currentSeat < 0 || slot == currentSeat || current.getAcInfo() == null || slot >= current.getAcInfo().getNumSeat()) return;
+        // Vanilla treats an attach to a missing client entity as a dismount.
+        if (slot > 0 && current instanceof MCH_EntityShip && ((MCH_EntityShip) current).hasCrewDeck()) {
+            MCH_EntitySeat seat = current.getSeat(slot - 1);
+            if (seat == null || seat.isDead || seat.getParent() != current
+                    || player.worldObj.getEntityByID(seat.getEntityId()) != seat) {
+                MCH_PacketSeatListRequest.requestSeatList(current);
+                player.addChatMessage(new net.minecraft.util.ChatComponentText("Station not in view yet. Refreshing seats, try again."));
+                return;
+            }
+        }
         MCH_PacketSeatPlayerControl packet = new MCH_PacketSeatPlayerControl();
         packet.requestedSeat = slot;
         W_Network.sendToServer(packet);

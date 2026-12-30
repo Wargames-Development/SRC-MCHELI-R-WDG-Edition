@@ -35,12 +35,9 @@ public class MCP_PlanePacketHandler {
                 } else if (pc.ejectSeat) {
                     plane.ejectSeat(player);
                 } else {
-                    if (pc.switchVtol == 0) {
-                        plane.switchVtolMode(false);
-                    }
-
-                    if (pc.switchVtol == 1) {
-                        plane.switchVtolMode(true);
+                    if ((pc.switchVtol == 0 || pc.switchVtol == 1) && plane.isPilot(player)
+                            && plane.getNozzleStat() != (pc.switchVtol == 1) && plane.canSwitchVtol()) {
+                        plane.switchVtolMode(pc.switchVtol == 1);
                     }
 
                     if (pc.switchMode == 0) {

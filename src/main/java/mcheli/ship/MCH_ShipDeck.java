@@ -83,6 +83,15 @@ final class MCH_ShipDeck {
         return runwayAft < runwayForward && z >= runwayAft && z <= runwayForward && Math.abs(x) <= width(z) - 1.0D;
     }
 
+    boolean nearDeck(Vec3 p, double range) {
+        if (!enabled()) return false;
+        double z = MathHelper.clamp_double(p.zCoord, firstZ(), lastZ());
+        double dx = Math.max(0, Math.abs(p.xCoord) - width(z));
+        double dy = p.yCoord - height(z);
+        double dz = p.zCoord - z;
+        return dx * dx + dy * dy + dz * dz <= range * range;
+    }
+
     Vec3 rail(Vec3 p) {
         if (!enabled() || Math.abs(p.yCoord) > 3) return null;
         double z = Math.max(firstZ(), Math.min(lastZ(), p.zCoord));
@@ -112,6 +121,7 @@ final class MCH_ShipDeck {
     void update(MCH_EntityShip ship, float oldYaw) {
         // The stern may be many chunks from the entity origin. Only inspect players and the landing area.
         double reach = Math.max(-firstZ(), lastZ()) + maxWidth + 4;
+        MCH_ShipInfo info = ship.getShipInfo();
         for (Object entry : ship.worldObj.playerEntities) {
             EntityPlayer player = (EntityPlayer) entry;
             if (player.isDead || player.noClip
@@ -136,7 +146,22 @@ final class MCH_ShipDeck {
             if (player.capabilities.isFlying) continue;
             Vec3 p = local(player, ship.prevPosX, ship.prevPosY, ship.prevPosZ, oldYaw);
             double h = height(p.zCoord);
-            if (Math.abs(p.xCoord) <= width(p.zCoord)
+            if (info.halfWidth > 0 && Math.abs(p.xCoord) < info.halfWidth + 0.6
+                    && p.zCoord > info.aft - 0.6 && p.zCoord < info.forward + 0.6
+                    && Math.abs(p.yCoord - info.floor) < 3) {
+                // Keep jumping crew inside the bulkheads without cancelling the jump.
+                p.xCoord = MathHelper.clamp_double(p.xCoord, 0.5 - info.halfWidth, info.halfWidth - 0.5);
+                p.zCoord = MathHelper.clamp_double(p.zCoord, info.aft + 0.5, info.forward - 0.5);
+                if (touches(p.yCoord - info.floor, p.yCoord - info.floor + player.prevPosY - player.posY, player.motionY, false)) {
+                    carry(ship, player, p, info.floor);
+                } else if (p.yCoord > info.floor) {
+                    double vy = player.motionY;
+                    if (carry(ship, player, p, p.yCoord)) {
+                        player.motionY = vy;
+                        player.onGround = false;
+                    }
+                }
+            } else if (Math.abs(p.xCoord) <= width(p.zCoord)
                 && touches(p.yCoord - h, p.yCoord - h + player.prevPosY - player.posY, player.motionY, false)) {
                 carry(ship, player, p, h);
             }

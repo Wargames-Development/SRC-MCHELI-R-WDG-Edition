@@ -209,6 +209,31 @@ public class MCH_ShipTest {
     }
 
     @Test
+    public void blastArmorIsOptInAndResetsWhenRemovedFromTheDefinition() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("test");
+        ship.loadItemData("armormindamage", "100");
+        ship.loadItemData("armorexplosiondamagemultiplier", "0.5");
+        assertEquals(16.5F, ship.applyExplosionArmor(33.0F), 0.0F);
+        ship.loadItemData("armorminexplosiondamage", "25");
+        assertEquals(0.0F, ship.applyExplosionArmor(33.0F), 0.0F);
+        ship.preReload();
+        ship.loadItemData("armorexplosiondamagemultiplier", "0.5");
+        assertEquals(16.5F, ship.applyExplosionArmor(33.0F), 0.0F);
+    }
+
+    @Test
+    public void blastArmorDeductsOnceAfterTheExplosionMultiplier() {
+        MCH_ShipInfo ship = new MCH_ShipInfo("test");
+        ship.loadItemData("armorexplosiondamagemultiplier", "0.5");
+        ship.loadItemData("armorminexplosiondamage", "25");
+        assertEquals(0.0F, ship.applyExplosionArmor(49.0F), 0.0F);
+        assertEquals(0.0F, ship.applyExplosionArmor(50.0F), 0.0F);
+        assertEquals(1.0F, ship.applyExplosionArmor(52.0F), 0.0F);
+        assertEquals(15.5F, ship.applyExplosionArmor(81.0F), 0.0F);
+        assertEquals(2382.5F, ship.applyExplosionArmor(321.0F * 15.0F), 0.0F);
+    }
+
+    @Test
     public void wrecksSettleGraduallyAndClearTheirTopBoxBeforeCleanup() {
         for (float height : new float[]{1.0F, 3.4F, 20.3F, 27.8F, 33.7F}) {
             double speed = 0.0D;

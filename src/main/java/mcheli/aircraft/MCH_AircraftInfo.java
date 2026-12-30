@@ -389,6 +389,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
      * 载具爆炸倍率，最终的爆炸伤害=爆炸伤害*爆炸倍率
      */
     public float armorExplosionDamageMultiplier = 1.0f;
+    public float armorMinExplosionDamage;
     public List<Float> impactAngleThresholds;
     public List<Float> impactAngleCoefficients;
     public float impactRicochetStartAngle;
@@ -604,6 +605,12 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
             this.impactAngleThresholds.add(0, Float.valueOf(0.0F));
             this.impactAngleCoefficients.add(0, this.impactAngleCoefficients.get(0));
         }
+    }
+
+    public float applyExplosionArmor(float damage) {
+        float scaled = damage * armorExplosionDamageMultiplier;
+        // Blast damage bypasses direct-hit armor. Apply the optional deduction once per blast.
+        return armorMinExplosionDamage > 0.0F ? Math.max(0.0F, scaled - armorMinExplosionDamage) : scaled;
     }
 
     public float getImpactAngleCoefficientValue(float angleDeg) {
@@ -1113,6 +1120,8 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
                 weaponGroupType = this.toInt(data);
             } else if (item.equalsIgnoreCase("ArmorExplosionDamageMultiplier")) {
                 armorExplosionDamageMultiplier = this.toFloat(data);
+            } else if (item.equalsIgnoreCase("ArmorMinExplosionDamage")) {
+                armorMinExplosionDamage = this.toFloat(data, 0.0F, 1000000.0F);
             } else if (item.equalsIgnoreCase("HasPhotoelectricJammer")) {
                 hasPhotoelectricJammer = this.toBool(data);
             } else if (item.equalsIgnoreCase("RWRType")) {
@@ -1948,6 +1957,7 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
     }
 
     public void preReload() {
+        this.armorMinExplosionDamage = 0.0F;
         this.radarDetectionRangeFactor = 1.0F;
         this.thermalProfiles.clear();
         this.survivalPickup = null;

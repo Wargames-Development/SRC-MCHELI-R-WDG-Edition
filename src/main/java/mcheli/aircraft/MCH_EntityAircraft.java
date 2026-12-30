@@ -1106,7 +1106,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             && !source.getDamageType().startsWith("explosion") && !MCH_FMURUtil.isFMURExplosion(source);
     }
 
-    private boolean canPickUpByAttack(EntityPlayer player) {
+    protected boolean canPickUpByAttack(EntityPlayer player) {
         if (player.capabilities.isCreativeMode) return true;
         MCH_AircraftInfo info = getAcInfo();
         if (info == null || MCH_Config.PreventingBroken.prmBool || !info.isSurvivalPickupAllowed()) return false;
@@ -1190,7 +1190,9 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                             if (isHBMExplosion && !"explosion.ntmMine".equals(dmt)) {
                                 damage *= (float) MCH_Config.NTMExplosionDamageMultiplier.prmDouble;
                             }
-                            damage *= getAcInfo().armorExplosionDamageMultiplier;
+                            MCH_AircraftInfo info = getAcInfo();
+                            damage = info.applyExplosionArmor(damage);
+                            if (info.armorMinExplosionDamage > 0.0F && damage < 1.0F) return false;
                             String name = (String) getAcInfo().displayNameLang.get("en_US");
                             postEconomyAircraftDamageEvent(name, damage, attackerEntity);
                             int hpBefore = this.getHP();
@@ -4629,8 +4631,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return true;
     }
 
-    private boolean spawnSeat(int seatId) {
-        MCH_EntitySeat seat = new MCH_EntitySeat(super.worldObj, super.posX, super.posY, super.posZ);
+    protected boolean spawnSeat(int seatId) {
+        return spawnSeatAt(seatId, posX, posY + 1, posZ);
+    }
+
+    protected final boolean spawnSeatAt(int seatId, double x, double y, double z) {
+        MCH_EntitySeat seat = new MCH_EntitySeat(super.worldObj, x, y - 1, z);
         seat.parentUniqueID = this.getCommonUniqueId();
         seat.seatID = seatId;
         seat.setParent(this);
@@ -4658,7 +4664,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
                 continue;
             }
             if (seat.riddenByEntity != null || !canRideSeatOrRack(id, player)) continue;
-            if (!worldObj.isRemote) player.mountEntity(seat);
+            if (!worldObj.isRemote && !mountPassenger(player, seat)) continue;
             return true;
         }
 
@@ -5808,8 +5814,12 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
         MCH_EntitySeat seat = getSeat(seatId - 1);
         if (!isLiveSeat(seat, seatId) || seat.riddenByEntity != null) return false;
+        return mountPassenger(player, seat);
+    }
+
+    protected boolean mountPassenger(EntityPlayer player, MCH_EntitySeat seat) {
         player.mountEntity(seat);
-        return true;
+        return player.ridingEntity == seat && seat.riddenByEntity == player;
     }
 
     public void updateClientSettings(int seatId) {
