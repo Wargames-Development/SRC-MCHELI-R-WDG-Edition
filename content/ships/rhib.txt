@@ -16,7 +16,7 @@ GravityInWater = -0.1
 DamageFactor = 1.0
 StepHeight = 0.0
 ThirdPersonDist = 5
-CameraPosition = 0.2, 1.48, -0.8, true
+CameraPosition = 0.2, 1.78, -0.8, true
 
 ArmorMinDamage = 8
 ArmorMaxDamage = 800

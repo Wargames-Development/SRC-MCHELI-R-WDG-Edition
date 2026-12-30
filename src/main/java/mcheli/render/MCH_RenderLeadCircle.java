@@ -34,6 +34,10 @@ public class MCH_RenderLeadCircle {
     private static final double FIRE_CONTROL_MAX_ANGLE = 5.0D;
     private static final double FIRE_CONTROL_MAX_RANGE = 1000.0D;
     private static int fireControlLockedTargetId = -1;
+
+    public static void clearFireControlLock() {
+        fireControlLockedTargetId = -1;
+    }
     private static boolean fireControlKeyPrevDown = false;
 
     public static int getFireControlLockedTargetId() {
@@ -115,7 +119,7 @@ public class MCH_RenderLeadCircle {
         if (weapon == null) {
             return;
         }
-        MCH_EntityInfo target = selectTarget(ac);
+        MCH_EntityInfo target = selectTarget(ac, player);
         if (target == null) {
             return;
         }
@@ -139,13 +143,13 @@ public class MCH_RenderLeadCircle {
             || type.equalsIgnoreCase("railgun");
     }
 
-    private MCH_EntityInfo selectTarget(MCH_EntityAircraft ac) {
+    private MCH_EntityInfo selectTarget(MCH_EntityAircraft ac, EntityPlayer player) {
         int lockId = getLeadLockedTargetId(ac);
         if (lockId <= 0) {
             return null;
         }
         MCH_EntityInfo locked = MCH_EntityInfoClientTracker.getEntityInfo(lockId);
-        if (locked == null || !isLockableTarget(locked.entityClassName)) {
+        if (locked == null || !isLockableTarget(ac, player, locked)) {
             if (ac == null || ac.getAcInfo() == null || !ac.getAcInfo().enableRadar) {
                 fireControlLockedTargetId = -1;
             }
@@ -161,7 +165,7 @@ public class MCH_RenderLeadCircle {
         double maxRange = acInfo != null && acInfo.radarMaxTargetRange > 0.0F ? acInfo.radarMaxTargetRange : FIRE_CONTROL_MAX_RANGE;
         double maxRangeSq = maxRange * maxRange;
         for (MCH_EntityInfo entity : all) {
-            if (!isLockableTarget(entity.entityClassName)) {
+            if (!isLockableTarget(ac, player, entity)) {
                 continue;
             }
             double dx = entity.posX - ac.posX;
@@ -183,7 +187,10 @@ public class MCH_RenderLeadCircle {
         return best;
     }
 
-    private static boolean isLockableTarget(String className) {
+    private static boolean isLockableTarget(MCH_EntityAircraft ac, EntityPlayer player, MCH_EntityInfo contact) {
+        String className = contact.entityClassName;
+        if (MCH_EntityAircraft.isMissileMode(ac, player)) return MCH_RenderRWR.isFighterMissileContact(ac, player, contact);
+        if ((ac instanceof MCP_EntityPlane || ac.isRadarTank()) && MCH_RenderRWR.isMissileClassName(className)) return false;
         return className != null && (className.contains("MCH_EntityHeli")
             || className.contains("MCP_EntityPlane")
             || className.contains("MCH_EntityTank")

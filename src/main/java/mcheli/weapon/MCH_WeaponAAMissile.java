@@ -13,9 +13,11 @@ import mcheli.plane.MCP_EntityPlane;
 import mcheli.render.MCH_RenderRWR;
 import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_EntityTank;
+import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.wrapper.W_Entity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
@@ -39,6 +41,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         super.interval = 5;
         super.guidanceSystem.canLockInAir = true;
         super.guidanceSystem.airTargetsOnly = wi.airTargetsOnly;
+        super.guidanceSystem.interceptIncomingMissiles = wi.interceptIncomingMissiles;
         super.guidanceSystem.ridableOnly = wi.ridableOnly;
         super.guidanceSystem.playDefaultLockSounds = !("aamissile".equals(wi.type)
             && wi.isHeatSeekerMissile && !wi.activeRadar && !wi.passiveRadar
@@ -66,6 +69,12 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
 
     @Override
     public boolean shot(MCH_WeaponParam prm) {
+        if (worldObj.isRemote) {
+            super.optionParameter2 &= ~OPTION_FLAG_MISSILE_MODE;
+            if (getInfo().isFighterInterceptor() && MCH_EntityAircraft.isMissileMode(prm.entity, prm.user)) {
+                super.optionParameter2 |= OPTION_FLAG_MISSILE_MODE;
+            }
+        }
         if (getInfo().antiRadiationMissile) {
             super.optionParameter2 &= ~OPTION_FLAG_ARM_NARROW_BAND;
             if (isArmNarrowBandMode()) {
@@ -87,6 +96,10 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         if (shouldBlockShotByArmBandConstraint(prm)) {
             return false;
         }
+        boolean intercept = ((worldObj.isRemote ? super.optionParameter2 : prm.option2) & OPTION_FLAG_MISSILE_MODE) != 0;
+        if (intercept && (!getInfo().isFighterInterceptor() || !(prm.entity instanceof MCH_EntityAircraft)
+            || !((MCH_EntityAircraft)prm.entity).supportsMissileMode(prm.user, getInfo())
+            || (worldObj.isRemote ? super.optionParameter1 : prm.option1) <= 0)) return false;
         boolean result = false;
         float yaw, pitch;
         if (prm.entity instanceof MCH_EntityTank) {
@@ -118,13 +131,26 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                 Entity tgtEnt = prm.user.worldObj.getEntityByID(prm.option1);
                 if (!getInfo().antiRadiationMissile) {
                     boolean validTarget = isValidServerTarget(prm, tgtEnt);
-                    boolean requiresTrackedTarget = requiresBvrRadarTrack(prm)
+                    boolean requiresTrackedTarget = intercept || requiresBvrRadarTrack(prm)
                         || getInfo().passiveRadar || getInfo().semiActiveRadar;
                     if (requiresTrackedTarget && !validTarget) {
                         return false;
                     }
                     if (!validTarget) {
                         tgtEnt = null;
+                    }
+                }
+                MCH_EntityShip illuminator = null;
+                if (prm.entity instanceof MCH_EntityShip && getInfo().semiActiveRadar && getInfo().onlyDataLink
+                    && ((MCH_EntityShip)prm.entity).getShipInfo().radarIlluminationChannels > 0) {
+                    illuminator = (MCH_EntityShip)prm.entity;
+                    if ((prm.option2 & OPTION_FLAG_DATALINK) == 0 || tgtEnt == null
+                        || !requiresBvrRadarTrack(prm) || !illuminator.isPilot(prm.user)) return false;
+                    if (!illuminator.hasIlluminationChannel(tgtEnt)) {
+                        if (prm.user instanceof EntityPlayer) {
+                            ((EntityPlayer)prm.user).addChatMessage(new ChatComponentText("All illumination channels busy. Wait for a track to clear."));
+                        }
+                        return false;
                     }
                 }
                 double tX = -MathHelper.sin(yaw / 180.0F * 3.1415927F) * MathHelper.cos(pitch / 180.0F * 3.1415927F);
@@ -138,10 +164,15 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                 }
                 e.setInfoByName(super.name);
                 e.setParameterFromWeapon(this, prm.entity, prm.user);
+                e.fighterIntercept = intercept;
                 e.setDataLinkRelayMode((prm.option2 & OPTION_FLAG_DATALINK) != 0);
                 e.setDataLinkTwsSelectedOnly((prm.option2 & OPTION_FLAG_DATALINK_TWS_SELECTED_ONLY) != 0);
                 if (tgtEnt != null) {
                     e.setTargetEntity(tgtEnt);
+                }
+                if (illuminator != null && e.targetEntity != tgtEnt) {
+                    e.setDead();
+                    return false;
                 }
                 if (MCH_RadarDebug.isEnabled()) {
                     double dist = -1.0D;
@@ -162,16 +193,18 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                         String.valueOf(e.isDataLinkTwsSelectedOnly()),
                         prm.option2);
                 }
-                result = super.worldObj.spawnEntityInWorld(e);
+                result = e.spawnProjectile();
                 if (result) {
+                    if (illuminator != null) {
+                        e.illuminatedTarget = tgtEnt;
+                        illuminator.registerIllumination(e, tgtEnt);
+                    }
                     this.playSound(prm.entity);
-                } else {
-                    e.setDead();
                 }
             } else {
                 Entity tgtEnt = prm.user.worldObj.getEntityByID(prm.option1);
                 boolean validTarget = tgtEnt != null && !tgtEnt.isDead;
-                if (isPureHeatSeeker()) {
+                if (isPureHeatSeeker() || intercept) {
                     validTarget = isValidServerHeatSeekerTarget(prm, tgtEnt);
                 }
                 if (validTarget) {
@@ -186,13 +219,12 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
                     }
                     e.setInfoByName(super.name);
                     e.setParameterFromWeapon(this, prm.entity, prm.user);
+                    e.fighterIntercept = intercept;
                     e.setDataLinkTwsSelectedOnly(false);
                     e.setTargetEntity(tgtEnt);
-                    result = super.worldObj.spawnEntityInWorld(e);
+                    result = e.spawnProjectile();
                     if (result) {
                         this.playSound(prm.entity);
-                    } else {
-                        e.setDead();
                     }
                 }
             }
@@ -274,7 +306,22 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             && ((MCH_EntityAircraft)target).isECMJammerUsing()) {
             return false;
         }
-        if (!super.guidanceSystem.canLockEntity(target)) {
+        if ((prm.option2 & OPTION_FLAG_MISSILE_MODE) != 0) {
+            if (!(prm.entity instanceof MCH_EntityAircraft)
+                || !((MCH_EntityAircraft)prm.entity).supportsMissileMode(prm.user, getInfo())
+                || !getInfo().isFighterInterceptor() || !(target instanceof MCH_EntityBaseBullet)
+                || !((MCH_EntityBaseBullet)target).isModeTargetFor(prm.entity, prm.user)) return false;
+        } else if (getInfo().interceptIncomingMissiles && target instanceof MCH_EntityBaseBullet) {
+            if (getInfo().semiActiveRadar && getInfo().onlyDataLink && (prm.option2 & OPTION_FLAG_DATALINK) == 0) {
+                return false;
+            }
+            if (!getInfo().canLockMissile || !((MCH_EntityBaseBullet)target).isIncomingMissileFor(prm.entity, prm.user)) {
+                return false;
+            }
+        } else if (target instanceof MCH_IMissile && prm.entity instanceof MCH_EntityTank
+            && ((MCH_EntityTank)prm.entity).isRadarTank()) {
+            return false;
+        } else if (!super.guidanceSystem.canLockEntity(target)) {
             return false;
         }
         double maxRange = Math.max(1.0D, getInfo().maxLockOnRange);
@@ -282,7 +329,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             MCH_EntityAircraft ac = (MCH_EntityAircraft)prm.entity;
             if ((prm.option2 & OPTION_FLAG_DATALINK_TWS_SELECTED_ONLY) != 0) {
                 if (!isTwsDataLinkLaunch(ac, prm.option2)
-                    || !MCH_MOD.rwrThreatManager.canEngageTwsAirContact(ac, target)
+                    || !MCH_MOD.rwrThreatManager.canEngageTwsAirContact(ac, target, getInfo())
                     || !MCH_WeaponGuidanceSystem.inLockCone(ac, getLaunchYaw(prm), getLaunchPitch(prm),
                         target, (float)getInfo().getEffectiveMaxDegreeOfMissile(0))) {
                     return false;
@@ -353,7 +400,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
     private boolean isValidServerHeatSeekerTarget(MCH_WeaponParam prm, Entity target) {
         if (!isValidServerTarget(prm, target)
             || isOwnMissile(prm, target)
-            || MCH_WeaponGuidanceSystem.isEntityOnGround(target, getInfo().lockMinHeight)) {
+            || (!(target instanceof MCH_IMissile) && MCH_WeaponGuidanceSystem.isEntityOnGround(target, getInfo().lockMinHeight))) {
             return false;
         }
 
@@ -378,6 +425,7 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
     private boolean usesMountRotation(MCH_WeaponParam prm) {
         // The weapon set already applied the launcher's traverse and elevation limits.
         return prm.entity instanceof MCH_EntityTank
+            || (prm.entity instanceof MCH_EntityVehicle && this.onTurret)
             || (prm.entity instanceof MCH_EntityShip && getInfo().shipBarrelLength > 0 && !getInfo().enableOffAxis);
     }
 
@@ -414,7 +462,13 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             super.optionParameter1 = targetId;
         }
 
+        if (user != null && MCH_EntityAircraft.isMissileMode(user.ridingEntity, user)) return;
+        boolean shipChannels = user != null && user.ridingEntity instanceof MCH_EntityShip
+            && ((MCH_EntityShip)user.ridingEntity).getShipInfo().radarIlluminationChannels > 0;
         for (MCH_EntityBaseBullet bullet : getShootBullets(worldObj, user, getInfo().maxLockOnRange)) {
+            if (shipChannels && bullet.getInfo().semiActiveRadar && bullet.getInfo().onlyDataLink) continue;
+            // An active interceptor owns its launch track even outside client entity range.
+            if (bullet.getInfo().interceptIncomingMissiles && bullet.getInfo().activeRadar) continue;
             bullet.clientSetTargetEntity(target);
             if (target == null && snapshot != null) {
                 double vx = snapshot.posX - snapshot.lastTickPosX;
@@ -632,9 +686,10 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
             || now - snapshot.lastUpdateTime > SNAPSHOT_TARGET_STALE_MS) {
             return false;
         }
-        if (!isSnapshotAirTarget(prm, snapshot) || Double.isNaN(snapshot.altitudeAboveGround)
+        if (!isSnapshotAirTarget(prm, snapshot)) return false;
+        if (!MCH_EntityAircraft.isMissileMode(prm.entity, prm.user) && (Double.isNaN(snapshot.altitudeAboveGround)
             || Double.isInfinite(snapshot.altitudeAboveGround)
-            || snapshot.altitudeAboveGround <= (double)getInfo().lockMinHeight) {
+            || snapshot.altitudeAboveGround <= (double)getInfo().lockMinHeight)) {
             return false;
         }
         // Do not compare WorldInfo names here: multiplayer clients commonly call the
@@ -655,8 +710,14 @@ public class MCH_WeaponAAMissile extends MCH_WeaponEntitySeeker {
         if (snapshot == null || snapshot.entityClassName == null) {
             return false;
         }
+        if (MCH_EntityAircraft.isMissileMode(prm.entity, prm.user)) {
+            return MCH_RenderRWR.isFighterMissileContact(prm.entity, prm.user, snapshot);
+        }
         if (snapshot.entityClassName.contains("MCP_EntityPlane")
             || snapshot.entityClassName.contains("MCH_EntityHeli")) return true;
+        if (getInfo().interceptIncomingMissiles) {
+            return getInfo().canLockMissile && MCH_RenderRWR.isIncomingMissileContact(prm.entity, prm.user, snapshot);
+        }
         // Beyond the local seeker scan, use the same missile classes as the air radar.
         return getInfo().airTargetsOnly && getInfo().canLockMissile
             && MCH_RenderRWR.isAirRadarTargetEntity(snapshot)

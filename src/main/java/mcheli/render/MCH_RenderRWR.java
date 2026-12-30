@@ -1948,8 +1948,8 @@ public class MCH_RenderRWR {
         RadarTrackState state = radarTrackStateMap.get(aircraftId);
         if (state == null) return;
         // Keep surface returns on the scope, but drop a previous weapon's incompatible selection.
-        if (state.selectedTargetId > 0 && airTargetsOnly(ac, player)
-            && !isAirRadarTargetEntity(MCH_EntityInfoClientTracker.getEntityInfo(state.selectedTargetId))) {
+        if (state.selectedTargetId > 0 && !acceptsRadarTarget(ac, player, radarWeapon(ac, player),
+            MCH_EntityInfoClientTracker.getEntityInfo(state.selectedTargetId), false)) {
             state.selectedTargetId = -1;
         }
         if (state.trackingTargetId <= 0) {
@@ -2077,7 +2077,7 @@ public class MCH_RenderRWR {
         if (id <= 0) return null;
         MCH_EntityInfo target = MCH_EntityInfoClientTracker.getEntityInfo(id);
         if (target == null || target.destroyed || !hasRadarReturn(ac, target) || isRadarBlocked(ac, target)
-            || (airTargetsOnly(ac, player) && !isAirRadarTargetEntity(target))
+            || !acceptsRadarTarget(ac, player, radarWeapon(ac, player), target, false)
             || isSelfTarget(ac, player, target) || isSameTeamTarget(player, ac, target)
             || isTargetCountermeasureActive(ac, target)) return null;
         return target;
@@ -2293,7 +2293,7 @@ public class MCH_RenderRWR {
             }
         }
         int holdTick = Math.max(2, ac.getAcInfo().radarContactHoldTick / 2);
-        boolean airOnly = airTargetsOnly(ac, player);
+        MCH_WeaponInfo weapon = radarWeapon(ac, player);
         int bestId = -1;
         double bestScore = Double.MAX_VALUE;
         for (MCH_EntityInfo info : getServerLoadedEntityStatic()) {
@@ -2353,7 +2353,7 @@ public class MCH_RenderRWR {
             // ACM exits on capture. Bridge the first normal sweep even for a short stealth hold.
             c.ttl = computeSearchContactHoldTick(holdTick, holdFactor, ac.getAcInfo().radarScanTick,
                 stealthAirframe(ac, info) != null);
-            if (airOnly && !isAirRadarTargetEntity(info)) continue;
+            if (!acceptsRadarTarget(ac, player, weapon, info, false)) continue;
             double score = Math.abs(relBearing) + Math.abs(relElevation) + proj.distance * 0.001D;
             if (score < bestScore) {
                 bestScore = score;
@@ -2716,9 +2716,57 @@ public class MCH_RenderRWR {
         return isRadarTrackableEntity(entity);
     }
 
-    private static boolean airTargetsOnly(MCH_EntityAircraft ac, EntityPlayer player) {
+    private static MCH_WeaponInfo radarWeapon(MCH_EntityAircraft ac, EntityPlayer player) {
         MCH_WeaponSet weapon = ac.getCurrentWeapon(player);
-        return weapon != null && weapon.getInfo() != null && weapon.getInfo().airTargetsOnly;
+        return weapon == null ? null : weapon.getInfo();
+    }
+
+    private static boolean acceptsRadarTarget(MCH_EntityAircraft ac, EntityPlayer player, MCH_WeaponInfo weapon,
+                                              MCH_EntityInfo contact, boolean manualSelection) {
+        if (contact == null || (weapon != null && weapon.airTargetsOnly && !isAirRadarTargetEntity(contact))) return false;
+        if ((ac instanceof MCP_EntityPlane || ac.isRadarTank()) && (weapon == null || !weapon.interceptIncomingMissiles)) {
+            if (MCH_EntityAircraft.isMissileMode(ac, player)) {
+                return isFighterMissileContact(ac, player, contact);
+            }
+            if (isMissileClassName(contact.entityClassName)) return false;
+        }
+        if (!isMissileClassName(contact.entityClassName)) return true;
+        // Other radars keep their existing warning contacts and ACM behavior.
+        if (weapon == null || !weapon.interceptIncomingMissiles) return !manualSelection;
+        return weapon.canLockMissile && isIncomingMissileContact(ac, player, contact);
+    }
+
+    public static boolean isFighterMissileContact(Entity ac, Entity player, MCH_EntityInfo contact) {
+        // Escort fighters can also engage a crossing missile headed toward a ship.
+        return isMissileContact(ac, player, contact, false);
+    }
+
+    public static boolean isIncomingMissileContact(Entity ac, Entity player, MCH_EntityInfo contact) {
+        return isMissileContact(ac, player, contact, true);
+    }
+
+    private static boolean isMissileContact(Entity ac, Entity player, MCH_EntityInfo contact, boolean inboundOnly) {
+        if (contact == null || contact.destroyed || !isMissileClassName(contact.entityClassName)) return false;
+        Entity live = ac.worldObj.getEntityByID(contact.entityId);
+        if (live instanceof MCH_EntityBaseBullet) {
+            MCH_EntityBaseBullet missile = (MCH_EntityBaseBullet)live;
+            if (missile.isDead) return false;
+            if (missile.getInfo() != null) {
+                if (!inboundOnly) return missile.isModeTargetFor(ac, player);
+                if (!missile.isMissileTargetFor(ac, player)) return false;
+                // The local entity can arrive before its velocity packet. Keep the
+                // radar track through that handoff without accepting a receding missile.
+                if (missile.motionX != 0 || missile.motionY != 0 || missile.motionZ != 0) {
+                    return MCH_EntityBaseBullet.isApproaching(ac, missile.posX, missile.posY, missile.posZ,
+                        missile.motionX, missile.motionY, missile.motionZ);
+                }
+            }
+        }
+        MCH_WeaponInfo ammo = MCH_WeaponInfoManager.get(contact.entityName);
+        return ammo != null && ammo.canBeIntercepted && (inboundOnly || !(ac instanceof MCH_EntityTank) || ammo.cruiseMissile)
+            && System.currentTimeMillis() - contact.lastUpdateTime <= 1500L
+            && (!inboundOnly || MCH_EntityBaseBullet.isApproaching(ac, contact.posX, contact.posY, contact.posZ,
+                contact.posX - contact.lastTickPosX, contact.posY - contact.lastTickPosY, contact.posZ - contact.lastTickPosZ));
     }
 
     public static boolean isAirRadarTargetEntity(MCH_EntityInfo entity) {
@@ -2734,7 +2782,7 @@ public class MCH_RenderRWR {
             || isMissileClassName(className);
     }
 
-    private static boolean isMissileClassName(String className) {
+    static boolean isMissileClassName(String className) {
         if (className == null) {
             return false;
         }
@@ -2850,7 +2898,7 @@ public class MCH_RenderRWR {
         }
         if (MCH_EntityInfoClientTracker.isRadarTerrainBlocked(ac.getEntityId(), info.entityId)) return "TERRAIN_BLOCKED";
         if (lostStealthContact(ac, info)) return "STEALTH_CONTACT_LOST";
-        if (!isTrackableForSearchType(info, searchType) || (airTargetsOnly(ac, player) && !isAirRadarTargetEntity(info))) {
+        if (!isTrackableForSearchType(info, searchType) || !acceptsRadarTarget(ac, player, radarWeapon(ac, player), info, false)) {
             return "INVALID_TARGET_TYPE";
         }
         if (isSelfTarget(ac, player, info)) {
@@ -4046,7 +4094,7 @@ public class MCH_RenderRWR {
             return result;
         }
         String elevationRef = ac.getAcInfo().radarElevationReference;
-        boolean airOnly = airTargetsOnly(ac, player);
+        MCH_WeaponInfo weapon = radarWeapon(ac, player);
         boolean followTurretYaw = (ac instanceof MCH_EntityTank) && ac.getAcInfo().radarFollowTurretYaw;
         double maxDistance = 4096.0D;
         if (ac.getAcInfo().radarMaxTargetRange > 0.0F) {
@@ -4060,8 +4108,13 @@ public class MCH_RenderRWR {
             if (info == null) {
                 continue;
             }
-            // Vehicle tracks participate in manual selection; missile contacts remain in the display.
-            if (isMissileClassName(info.entityClassName) || (airOnly && !isAirRadarTargetEntity(info))) {
+            if (!acceptsRadarTarget(ac, player, weapon, info, true)) {
+                if (MCH_RadarDebug.isEnabled() && isMissileClassName(info.entityClassName)) {
+                    MCH_RadarDebug.trace(ac.worldObj, ac,
+                        "select rejected missile=%d ammo=%s range=%.1f live=%s delta=%.2f,%.2f,%.2f",
+                        id, info.entityName, info.getDistanceToEntity(ac), ac.worldObj.getEntityByID(id) != null,
+                        info.posX - info.lastTickPosX, info.posY - info.lastTickPosY, info.posZ - info.lastTickPosZ);
+                }
                 continue;
             }
             if (isSelfTarget(ac, player, info) || isOwnLaunchedMissile(ac, player, info)) {

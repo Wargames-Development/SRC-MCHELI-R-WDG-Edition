@@ -32,6 +32,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
     public boolean playDefaultLockSounds = true;
     boolean groundVehicleOnly;
     boolean airTargetsOnly;
+    boolean interceptIncomingMissiles;
 
 
     public MCH_WeaponGuidanceSystem() {
@@ -222,7 +223,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
                 for (int i = 0; i < canLock.size(); ++i) {
                     Entity currentEntity = (Entity) canLock.get(i);
                     // 检查实体是否可以锁定
-                    if (currentEntity != constraintOrigin && this.canLockEntity(currentEntity)) {
+                    if (currentEntity != constraintOrigin && canLockFrom(constraintOrigin, currentEntity)) {
                         dz = currentEntity.posX - cueOrigin.posX;
                         double dy = currentEntity.posY - cueOrigin.posY;
                         double dz1 = currentEntity.posZ - cueOrigin.posZ;
@@ -251,7 +252,7 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
             } else if (this.targetEntity != null && !this.targetEntity.isDead) {  // 如果已经有目标并且目标未死亡
                 // Re-validate the current target every tick so stale locks on now-forbidden
                 // entity types (especially individual players) are dropped immediately.
-                boolean canLockTarget = this.canLockEntity(this.targetEntity)
+                boolean canLockTarget = canLockFrom(constraintOrigin, this.targetEntity)
                     && (!this.groundVehicleOnly || hasLockLineOfSight(cueOrigin, this.targetEntity));
 
                 if (targetEntity instanceof MCH_EntityAircraft) {
@@ -265,7 +266,8 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
 //               canLockTarget = false;
 //            }
 
-                boolean isTargetOnGround = isEntityOnGround(this.targetEntity, lockMinHeight);  // 判断目标是否在地面上
+                boolean isTargetOnGround = !(this.targetEntity instanceof MCH_IMissile
+                    && MCH_EntityAircraft.isMissileMode(constraintOrigin, user)) && isEntityOnGround(this.targetEntity, lockMinHeight);
                 // 检查目标是否可以锁定在地面
                 if (!this.canLockOnGround && isTargetOnGround) {
                     canLockTarget = false;
@@ -445,6 +447,16 @@ public class MCH_WeaponGuidanceSystem extends MCH_EntityGuidanceSystem {
             || entity instanceof MCH_EntityChaff || entity instanceof MCH_EntityFlare
             || (canLockMissile && (entity instanceof MCH_EntityAAMissile || entity instanceof MCH_EntityATMissile
                 || entity instanceof MCH_EntityASMissile || entity instanceof MCH_EntityTvMissile));
+    }
+
+    private boolean canLockFrom(Entity launcher, Entity entity) {
+        if (canLockInAir && !canLockOnGround && MCH_EntityAircraft.isMissileMode(launcher, user)) {
+            return entity instanceof MCH_EntityBaseBullet && ((MCH_EntityBaseBullet)entity).isModeTargetFor(launcher, user);
+        }
+        if (interceptIncomingMissiles && entity instanceof MCH_EntityBaseBullet) {
+            return canLockMissile && ((MCH_EntityBaseBullet)entity).isIncomingMissileFor(launcher, user);
+        }
+        return canLockEntity(entity);
     }
 
     public boolean canLockEntity(Entity entity) {

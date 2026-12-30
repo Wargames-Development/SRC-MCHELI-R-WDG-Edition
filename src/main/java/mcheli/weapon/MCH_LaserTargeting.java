@@ -22,6 +22,25 @@ public final class MCH_LaserTargeting {
     private static final double STEP_EPSILON = 0.00000001D;
     private MCH_LaserTargeting() { }
 
+    static MCH_LaserStateStore.LaserState terminalSpot(MCH_WeaponInfo info, int age, int ownerId, long now, World world) {
+        if (!info.usesGpsLaserGuidance() || age < info.gpsLaserDelayTicks) return null;
+        MCH_LaserStateStore.LaserState spot = MCH_LaserStateStore.getServerState(
+            ownerId, MCH_LaserStateStore.SOURCE_AIRCRAFT, now, world);
+        return spot != null && spot.active ? spot : null;
+    }
+
+    static boolean isLaserPointJammed(World world, double x, double y, double z) {
+        double r = 5.0D;
+        AxisAlignedBB aabb = AxisAlignedBB.getBoundingBox(x - r, y - r, z - r, x + r, y + r, z + r);
+        for (Object o : world.getEntitiesWithinAABB(MCH_EntityAircraft.class, aabb)) {
+            MCH_EntityAircraft veh = (MCH_EntityAircraft) o;
+            if (veh != null && veh.getAcInfo() != null && (veh.getAcInfo().hasPhotoelectricJammer || veh.isUsingFlareType(10))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static Vec3 validate(EntityPlayerMP player, int source, double x, double y, double z) {
         if (player == null || player.isDead || player.worldObj == null || player.worldObj.isRemote
                 || !position(x, y, z)) return null;

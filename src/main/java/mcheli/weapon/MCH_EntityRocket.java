@@ -14,6 +14,7 @@ public class MCH_EntityRocket extends MCH_EntityBaseBullet {
 
     public void onUpdate() {
         super.onUpdate();
+        if (isDead) return;
         this.onUpdateBomblet();
         if (super.isBomblet <= 0 && this.getInfo() != null && !this.getInfo().disableSmoke && this.isWithinTrajectoryParticleEndTick()) {
             this.spawnExplosionParticle(this.getInfo().trajectoryParticleName, 3, 5.0F * this.getInfo().smokeSize * 0.5F);
@@ -31,7 +32,7 @@ public class MCH_EntityRocket extends MCH_EntityBaseBullet {
             e.motionY += ((double) super.rand.nextFloat() - 0.5D) * (double) MOTION;
             e.motionZ += ((double) super.rand.nextFloat() - 0.5D) * (double) MOTION;
             e.setBomblet();
-            super.worldObj.spawnEntityInWorld(e);
+            e.spawnProjectile();
         }
 
     }

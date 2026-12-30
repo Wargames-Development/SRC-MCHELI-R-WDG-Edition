@@ -6,6 +6,7 @@ import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponInfoManager;
+import net.minecraft.util.Vec3;
 import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -36,6 +37,19 @@ public class MCH_ShipTest {
         ship.loadItemData("addpartrotation", "0,13,-50,0,-1,0,3.6,true");
         assertEquals(1, ship.partRotPart.size());
         assertEquals("rotpart0", ((MCH_AircraftInfo.RotPart) ship.partRotPart.get(0)).modelName);
+    }
+
+    @Test
+    public void elevatedGunnerAccessReachesBothBurkeWalkwaysOnlyBesideTheMount() {
+        Vec3 forward = Vec3.createVectorHelper(0, 15.53, 0);
+        for (int side : new int[]{-1, 1}) {
+            Vec3 walkway = Vec3.createVectorHelper(side * 9.3, 7.0, 1.5);
+            assertTrue(MCH_EntityShip.besideElevatedStation(walkway, forward, 5));
+            assertFalse(MCH_EntityShip.besideElevatedStation(walkway, Vec3.createVectorHelper(0, 9, 0), 5));
+            assertFalse(MCH_EntityShip.besideElevatedStation(walkway, Vec3.createVectorHelper(0, 13.88, -58.51), 5));
+        }
+        assertFalse(MCH_EntityShip.besideElevatedStation(Vec3.createVectorHelper(0, 7, 6), forward, 5));
+        assertFalse(MCH_EntityShip.besideElevatedStation(Vec3.createVectorHelper(12, 7, 0), forward, 5));
     }
 
     @Test

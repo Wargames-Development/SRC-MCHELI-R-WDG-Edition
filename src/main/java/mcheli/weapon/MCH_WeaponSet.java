@@ -99,17 +99,18 @@ public class MCH_WeaponSet {
 
     private void shareClientLaserDesignator() {
         MCH_WeaponBase first = this.weapons[0];
-        if (this.weapons.length < 2 || !(first instanceof MCH_WeaponTvMissile) || !first.worldObj.isRemote) {
+        if (this.weapons.length < 2 || !(first.getGuidanceSystem() instanceof MCH_LaserGuidanceSystem)
+                || !first.worldObj.isRemote) {
             return;
         }
-        MCH_LaserGuidanceSystem designator = ((MCH_WeaponTvMissile) first).getGuidanceSystem();
-        if (designator == null) {
-            return;
-        }
+        MCH_LaserGuidanceSystem designator = (MCH_LaserGuidanceSystem) first.getGuidanceSystem();
         // Firing advances the hardpoint index while the operator is still designating.
         for (int i = 1; i < this.weapons.length; ++i) {
             MCH_WeaponBase weapon = this.weapons[i];
-            if (weapon instanceof MCH_WeaponTvMissile && weapon.getInfo() == first.getInfo()) {
+            if (weapon.getInfo() != first.getInfo()) continue;
+            if (weapon instanceof MCH_WeaponASMissile) {
+                ((MCH_WeaponASMissile) weapon).guidanceSystem = designator;
+            } else if (weapon instanceof MCH_WeaponTvMissile) {
                 ((MCH_WeaponTvMissile) weapon).guidanceSystem = designator;
             }
         }
@@ -137,6 +138,12 @@ public class MCH_WeaponSet {
 
     public void setAmmoNum(int n) {
         this.numAmmo = MathHelper.clamp_int(n, 0, this.getAmmoNumMax());
+        if (getInfo().fireByRemainingAmmo) currentWeaponIndex = loadedHardpoint();
+    }
+
+    private int loadedHardpoint() {
+        // Missile parts are drawn for indices [0, ammo). Fire the one that will disappear.
+        return MathHelper.clamp_int(numAmmo - 1, 0, weapons.length - 1);
     }
 
     public int getAmmoNumMax() {
@@ -324,7 +331,7 @@ public class MCH_WeaponSet {
             }
         }
 
-        this.currentWeaponIndex = 0;
+        this.currentWeaponIndex = getInfo().fireByRemainingAmmo ? loadedHardpoint() : 0;
     }
 
     public boolean isUsed(int index) {

@@ -49,35 +49,35 @@ FuelConsumption = 1
 VariableSweepWing = true
 SweepWingSpeed = 0.9
 
-CameraPosition = 0.0, 0.00, 0.00
+CameraPosition = 0.0, -0.055807, 0.00
 EnableGunnerMode = true
 AutoPilotRot = 0
 EnableNightVision = false
 EnableEntityRadar = true
 EnableEjectionSeat = true
-AddSeat = 0.80,  3.40,  0.28
-AddGunnerSeat = -0.80,  3.40,  0.28, 0.0, 2.66, 3.78, true
+AddSeat = 0.69159,  2.862324,  0.240623
+AddGunnerSeat = -0.69159,  2.875117,  0.240623, 0.0, 2.320615, 3.248417, true
 
 ParticlesScale = 0.7
 EnableSeaSurfaceParticle = true
 
-AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM   , -2.79, 1.86,-6.56,  0, -0.04, 1.0, -90
-AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM  , -0.15, 1.72,-6.56,  0, -0.04, 1.0,  90
-AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM  ,  2.79, 1.86,-6.56,  0, -0.04, 1.0,  90
-AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM  ,  0.15, 1.72,-6.56,  0, -0.04, 1.0, -90
+AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM   , -2.411921, 1.605902,-5.637464,  0, -0.04, 1.0, -90
+AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM  , -0.129673, 1.480827,-5.637464,  0, -0.04, 1.0,  90
+AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM  ,  2.411921, 1.605902,-5.637464,  0, -0.04, 1.0,  90
+AddPartWeaponBay = bgps_b2a_gbu57/ BOMBER_LASER_AGM / BOMBER_IR_AGM  ,  0.129673, 1.480827,-5.637464,  0, -0.04, 1.0, -90
 
 engineShutdownThreshold = 10
 explosionsizebycrash = 7
 
-BoundingBox = 0, 3.5, 0, 4, 4, 4, 1, DEFAULT, COCKPIT
-BoundingBox = 0, 3.5, -6, 4, 4, 8, 0.9, DEFAULT, FUSELAGE
-BoundingBox = 0, 3.0, -14, 4, 2, 8, 0.9, DEFAULT, FUSELAGE
-BoundingBox = 4.5, 3.0, -8, 5, 2, 16, 1.5, DEFAULT, ENGINE
-BoundingBox = -4.5, 3.0, -8, 5, 2, 16, 1.5, DEFAULT, ENGINE
-BoundingBox = 11, 3.0, -10, 8, 1.5, 10, 0.7, DEFAULT, WING
-BoundingBox = 21, 3.0, -13, 12, 1.0, 4, 0.6, DEFAULT, WING
-BoundingBox = -11, 3.0, -10, 8, 1.5, 10, 0.7, DEFAULT, WING
-BoundingBox = -21, 3.0, -13, 12, 1.0, 4, 0.6, DEFAULT, WING
+BoundingBox = 0, 3.071064, 0, 3.457951, 3.573567, 3.437478, 1, DEFAULT, COCKPIT
+BoundingBox = 0, 3.071064, -5.156217, 3.457951, 3.573567, 6.874956, 0.9, DEFAULT, FUSELAGE
+BoundingBox = 0, 2.624368, -12.031173, 3.457951, 1.786783, 6.874956, 0.9, DEFAULT, FUSELAGE
+BoundingBox = 3.890195, 2.624368, -6.874956, 4.322439, 1.786783, 13.749912, 1.5, DEFAULT, ENGINE
+BoundingBox = -3.890195, 2.624368, -6.874956, 4.322439, 1.786783, 13.749912, 1.5, DEFAULT, ENGINE
+BoundingBox = 9.509365, 2.624368, -8.593695, 6.915902, 1.340088, 8.593695, 0.7, DEFAULT, WING
+BoundingBox = 18.154242, 2.624368, -11.171804, 10.373853, 0.893392, 3.437478, 0.6, DEFAULT, WING
+BoundingBox = -9.509365, 2.624368, -8.593695, 6.915902, 1.340088, 8.593695, 0.7, DEFAULT, WING
+BoundingBox = -18.154242, 2.624368, -11.171804, 10.373853, 0.893392, 3.437478, 0.6, DEFAULT, WING
 
 FlareType = 2
 FlareCapacity = 64
@@ -91,29 +91,29 @@ MaintenceUsetime = 20
 MaintenceWaittime = 1200
 
 ;Parts
-AddPartLG         =   0.00,  2.96,  2.79,  1,0,0,      75
-AddPartLGRev      =   0.00,  2.87,  3.29,  1,0,0,     -60
-AddPartLGHatch    =  -0.65,  1.75,  0.25,  0,0.22,1,  -90
-AddPartLG         =   0.00,  3.05, -7.96,  1,0,0,     -90
-AddPartSlideRotLG =   0.00,  2.74,  3.31,  0.00, 0.00, 0.00, 1,0,0, 0
-AddPartLGRev      =  -7.74,  2.23, -7.02,  0,-0.02,1, -90
-AddPartLGRev      =   7.74,  2.23, -7.02,  0,-0.02,1,  90
-AddPartLGRev      =  -5.06,  4.38, -5.57,  0.91, 0.10,1, -45
-AddPartLGRev      =  -4.06,  4.41, -5.57, -0.99,-0.07,1,  45
-AddPartLGRev      =   5.06,  4.38, -5.57, -0.91, 0.10,1,  45
-AddPartLGRev      =   4.06,  4.41, -5.57,  0.99,-0.07,1, -45
+AddPartLG         =   0.00,  2.588633,  2.397641,  1,0,0,      75
+AddPartLGRev      =   0.00,  2.508227,  2.827326,  1,0,0,     -60
+AddPartLGHatch    =  -0.561917,  1.507629,  0.214842,  0,0.22,1,  -90
+AddPartLG         =   0.00,  2.669038, -6.840581,  1,0,0,     -90
+AddPartSlideRotLG =   0.00,  2.447893,  2.844513,  0.00, -0.055807, 0.00, 1,0,0, 0
+AddPartLGRev      =  -6.691135,  1.936457, -6.032774,  0,-0.02,1, -90
+AddPartLGRev      =   6.691135,  1.936457, -6.032774,  0,-0.02,1,  90
+AddPartLGRev      =  -4.374308,  3.857249, -4.786688,  0.91, 0.10,1, -45
+AddPartLGRev      =  -3.50982,  3.884051, -4.786688, -0.99,-0.07,1,  45
+AddPartLGRev      =   4.374308,  3.857249, -4.786688, -0.91, 0.10,1,  45
+AddPartLGRev      =   3.50982,  3.884051, -4.786688,  0.99,-0.07,1, -45
 
 ;Weapons
-AddWeapon = dummy_bay_closed, 0,0,0,0,0         , true,  2
-AddWeapon = bgps_b2a_gbu57,  1.84,  2.80, -4.27,   0,0.0, false,1
-AddWeapon = bgps_b2a_gbu57, -1.84,  2.80, -4.27,   0,0.0, false,1
+AddWeapon = dummy_bay_closed, 0,-0.055807,0,0,0         , true,  2
+AddWeapon = bgps_b2a_gbu57,  1.590657,  2.44569, -3.669508,   0,0.0, false,1
+AddWeapon = bgps_b2a_gbu57, -1.590657,  2.44569, -3.669508,   0,0.0, false,1
 
 ConcurrentGunnerMode = true
 MinRotationRoll = -60
 MaxRotationRoll = 60
 
-AddPartNozzle =  4.77, 3.34, -13.32, -1,0,0
-AddPartNozzle = -4.77, 3.34, -13.32, -1,0,0
+AddPartNozzle =  4.123606, 2.928121, -11.446802, -1,0,0
+AddPartNozzle = -4.123606, 2.928121, -11.446802, -1,0,0
 
 ; Wargames device thermal profile BEGIN
 ThermalEnabled = true

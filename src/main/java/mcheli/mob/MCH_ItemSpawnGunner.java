@@ -80,10 +80,11 @@ public class MCH_ItemSpawnGunner extends W_Item {
         }
 
         if (hitGunner == null && allowMountSeat) {
-            // Look up elevated stations above the deck without extending the normal click ray.
+            // Only the on-deck fallback reaches elevated mounts. Keep the click ray unchanged.
+            double deckRange = Math.max(searchRange, MCH_EntityShip.DECK_GUNNER_REACH);
             MCH_EntitySeat deckSeat = null;
             List<MCH_EntitySeat> seatList = world.getEntitiesWithinAABB(MCH_EntitySeat.class,
-                player.boundingBox.expand(searchRange, Math.max(searchRange, 12.0D), searchRange));
+                player.boundingBox.expand(deckRange, Math.max(searchRange, 12.0D), deckRange));
             for (i = 0; i < seatList.size(); i++) {
                 MCH_EntitySeat seat = seatList.get(i);
                 if (!MCH_EntityGunner.canMount(seat)) continue;

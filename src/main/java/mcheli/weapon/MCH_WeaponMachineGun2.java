@@ -9,6 +9,7 @@ import mcheli.MCH_PlayerViewHandler;
 import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.network.packets.PacketLaserGuidanceTargeting;
 import mcheli.tank.MCH_EntityTank;
+import mcheli.aircraft.MCH_EntityAircraft;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.MathHelper;
@@ -110,6 +111,9 @@ public class MCH_WeaponMachineGun2 extends MCH_WeaponBase {
                 e.setAirburstDist(this.airburstDist);
                 e.setInfoByName(super.name);
                 e.setParameterFromWeapon(this, prm.entity, prm.user);
+                e.spaaInterceptRound = (prm.option2 & OPTION_FLAG_MISSILE_MODE) != 0
+                    && prm.entity instanceof MCH_EntityTank
+                    && ((MCH_EntityTank)prm.entity).supportsMissileMode(prm.user, getInfo());
                 if (this.getInfo().modeNum < 2) {
                     e.explosionPower = super.explosionPower;
                 } else {
@@ -122,6 +126,10 @@ public class MCH_WeaponMachineGun2 extends MCH_WeaponBase {
             if (prm.roundsFired == 0) return false;
         } else {
             super.optionParameter1 = this.getCurrentMode();
+            super.optionParameter2 &= ~OPTION_FLAG_MISSILE_MODE;
+            if (prm.entity instanceof MCH_EntityTank && MCH_EntityAircraft.isMissileMode(prm.entity, prm.user)) {
+                super.optionParameter2 |= OPTION_FLAG_MISSILE_MODE;
+            }
             MCH_PlayerViewHandler.applyRecoil(getInfo().getRecoilPitch(), getInfo().getRecoilYaw(), getInfo().recoilRecoverFactor);
             spawnMuzzleFlash(worldObj, prm, getInfo(), yaw, pitch, prm.muzzleFlashPosX, prm.muzzleFlashPosY, prm.muzzleFlashPosZ);
         }

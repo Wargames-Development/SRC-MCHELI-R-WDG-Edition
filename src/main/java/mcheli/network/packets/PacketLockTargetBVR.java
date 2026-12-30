@@ -56,7 +56,7 @@ public class PacketLockTargetBVR extends PacketBase {
         MCH_EntityAAMissile missile = (MCH_EntityAAMissile)entity;
         if (!W_Entity.isEqual(missile.shootingEntity, playerEntity) || missile.getInfo() == null
             || !missile.getInfo().enableBVR || missile.isCountermeasureDiversionActive()
-            || missile.isDataLinkTwsSelectedOnly()) {
+            || missile.usesServerTarget()) {
             return;
         }
 

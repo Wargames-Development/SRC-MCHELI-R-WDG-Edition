@@ -40,6 +40,7 @@ public class MCH_EntityGunner extends EntityLivingBase {
     private final MCH_GunnerInfo defaults = new MCH_GunnerInfo("aa_builtin");
     private int unmountedTicks;
     private int nextScan;
+    private long lastMissileTrackTick;
     private int reactionRemaining;
     private int mountedId = -1;
     private int weaponId = -1;
@@ -243,6 +244,11 @@ public class MCH_EntityGunner extends EntityLivingBase {
             if (candidate != targetEntity) setTarget(candidate, info);
         }
         if (targetEntity == null) return;
+        // Server gunners tick serially. Reserve during reaction and traverse, before anyone fires.
+        if (isMissile(targetEntity)) {
+            lastMissileTrackTick = worldObj.getTotalWorldTime();
+            ((MCH_EntityBaseBullet) targetEntity).assignCiwsGunner(this);
+        }
         if (reactionRemaining > 0) { status = "reaction delay"; --reactionRemaining; return; }
         aimAndFire(ac, ws, muzzle, info);
     }
@@ -274,6 +280,9 @@ public class MCH_EntityGunner extends EntityLivingBase {
     public boolean isHostileMissile(MCH_EntityBaseBullet missile, MCH_EntityAircraft ac) {
         if (!missile.isMissileProjectile() || !missile.isInterceptable() || missile.isDead
             || (ac != null && (missile.shootingAircraft == ac || ac.isMountedEntity(missile.shootingEntity)))) return false;
+        // Training salvos have no shooter. Only the ship running the exercise may engage them.
+        if (ac instanceof MCH_EntityShip && missile instanceof MCH_EntityAAMissile
+            && ((MCH_EntityAAMissile)missile).isSalvoFor(ac)) return !getTeamName().isEmpty();
         String shooterTeam = MCH_GunnerTeams.teamOf(worldObj, missile.shootingEntity);
         if (getTeamName().isEmpty() || getTeamName().equals(shooterTeam)) return false;
         if (missile.shootingAircraft instanceof MCH_EntityAircraft) {
@@ -305,7 +314,16 @@ public class MCH_EntityGunner extends EntityLivingBase {
                 > info.detectionRange * info.detectionRange) return "range/state";
         boolean hostile = false;
         if (info.targetMissiles && isMissile(target)) {
-            hostile = isHostileMissile((MCH_EntityBaseBullet) target, ac);
+            if (ws.countReloadWait > 0 || (ws.getAmmoNumMax() > 0 && ws.getAmmoNum() <= 0 && !ac.isInfinityAmmo(this))
+                || (ws.getInfo().maxHeatCount > 0 && ws.getCurrentHeat() >= ws.getInfo().maxHeatCount)) return "unavailable";
+            MCH_EntityBaseBullet missile = (MCH_EntityBaseBullet) target;
+            MCH_EntityGunner owner = missile.getCiwsGunner(getTeamName());
+            // A stale ID never blocks a handoff. Allow one tick for either entity update order.
+            if (owner != null && owner != this && owner.targetEntity == missile && !owner.isDead
+                && owner.ridingEntity != null && !owner.ridingEntity.isDead && owner.ridingEntity.riddenByEntity == owner
+                && owner.lastMissileTrackTick >= worldObj.getTotalWorldTime() - 1
+                && getTeamName().equals(owner.getTeamName())) return "assigned";
+            hostile = isHostileMissile(missile, ac);
         } else if (info.targetAircraft && (target instanceof MCH_EntityHeli || target instanceof MCP_EntityPlane)) {
             MCH_EntityAircraft aircraft = (MCH_EntityAircraft) target;
             hostile = !aircraft.isDestroyed() && hostileAircraft(aircraft);

@@ -157,7 +157,7 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
                         prm.option2);
                 }
                 e.guidanceType = prm.option2 & 0xFF;
-                result = super.worldObj.spawnEntityInWorld(e);
+                result = e.spawnProjectile();
                 if (result) {
                     this.playSound(prm.entity);
                 }
@@ -192,7 +192,7 @@ public class MCH_WeaponATMissile extends MCH_WeaponEntitySeeker {
                     e.setDataLinkTwsSelectedOnly(false);
                     e.setTargetEntity(tgtEnt);
                     e.guidanceType = prm.option2 & 0xFF;
-                    result = super.worldObj.spawnEntityInWorld(e);
+                    result = e.spawnProjectile();
                     if (result) {
                         this.playSound(prm.entity);
                     }

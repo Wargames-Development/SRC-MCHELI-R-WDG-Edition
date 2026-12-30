@@ -4,6 +4,7 @@ import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.weapon.MCH_EntityBaseBullet;
+import mcheli.weapon.MCH_IMissile;
 import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -186,6 +187,16 @@ public class MCH_EntityInfo {
             e.rotationYaw, e.rotationPitch,
             countermeasureFlags, countermeasureUntilTick, rotationRoll, destroyed, turretYaw, turretPitch
         );
+        if (e instanceof MCH_IMissile && e instanceof MCH_EntityBaseBullet) {
+            // Distant radars infer closing direction from this pair. Use the same flight
+            // segment as the projectile collision sweep, even when lastTickPos was reset.
+            MCH_EntityBaseBullet missile = (MCH_EntityBaseBullet)e;
+            boolean moved = missile.hasMovedThisWorldTick()
+                && (e.posX != e.prevPosX || e.posY != e.prevPosY || e.posZ != e.prevPosZ);
+            info.lastTickPosX = moved ? e.prevPosX : e.posX - e.motionX * missile.accelerationFactor;
+            info.lastTickPosY = moved ? e.prevPosY : e.posY - e.motionY * missile.accelerationFactor;
+            info.lastTickPosZ = moved ? e.prevPosZ : e.posZ - e.motionZ * missile.accelerationFactor;
+        }
         if (aircraft != null) {
             info.aircraftUuid = e.getUniqueID();
             info.cargoCanopyOffset = mcheli.parachute.MCH_EntityParachute.cargoCanopyOffset(aircraft);

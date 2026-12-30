@@ -11,6 +11,7 @@ public class MCH_ShipInfo extends MCH_AircraftInfo {
     public MCH_ItemShip item;
     public boolean breakLilyPads;
     public boolean useGunnerCameras;
+    public int radarIlluminationChannels;
     final MCH_ShipDeck deck = new MCH_ShipDeck();
     final List<Double> bays = new ArrayList<>();
     final List<Lift> lifts = new ArrayList<>();
@@ -67,6 +68,8 @@ public class MCH_ShipInfo extends MCH_AircraftInfo {
             breakLilyPads = toBool(data);
         } else if ("UseGunnerCameras".equalsIgnoreCase(item)) {
             useGunnerCameras = toBool(data);
+        } else if ("RadarIlluminationChannels".equalsIgnoreCase(item)) {
+            radarIlluminationChannels = toInt(data, 0, 16);
         } else {
             super.loadItemData(item, data);
         }
@@ -77,6 +80,7 @@ public class MCH_ShipInfo extends MCH_AircraftInfo {
         super.preReload();
         breakLilyPads = false;
         useGunnerCameras = false;
+        radarIlluminationChannels = 0;
         deck.clear();
         lifts.clear();
         bays.clear();

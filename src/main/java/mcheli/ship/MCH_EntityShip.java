@@ -10,6 +10,7 @@ import mcheli.aircraft.MCH_SeatInfo;
 import mcheli.mob.MCH_EntityGunner;
 import mcheli.mob.MCH_ItemSpawnGunner;
 import mcheli.vehicle.MCH_PacketVehiclePlayerControl;
+import mcheli.weapon.MCH_EntityAAMissile;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -24,6 +25,10 @@ import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+
 public class MCH_EntityShip extends MCH_EntityAircraft {
     private static final int ENGINE_RUNNING = 16;
     private static final int REVERSE = 17;
@@ -33,6 +38,9 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
     private float rudder;
     private double enginePower;
     private double speedKnots;
+    // Server-only missile ID -> illuminated target ID. Prune on launch, so an
+    // unloaded missile cannot hold a channel or keep an entity or chunk alive.
+    private Map<Integer, Integer> illuminations;
     private float soundLoad;
     final MCH_ShipHangar hangar = new MCH_ShipHangar(this);
 
@@ -124,6 +132,24 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
 
     public MCH_ShipInfo getShipInfo() {
         return (MCH_ShipInfo) getAcInfo();
+    }
+
+    public boolean hasIlluminationChannel(Entity target) {
+        if (illuminations == null) return getShipInfo().radarIlluminationChannels > 0;
+        illuminations.entrySet().removeIf(entry -> {
+            Entity round = worldObj.getEntityByID(entry.getKey());
+            if (!(round instanceof MCH_EntityAAMissile) || round.isDead) return true;
+            MCH_EntityAAMissile missile = (MCH_EntityAAMissile)round;
+            return missile.shootingAircraft != this || missile.targetEntity == null || missile.targetEntity.isDead
+                || missile.targetEntity != worldObj.getEntityByID(entry.getValue());
+        });
+        return illuminations.containsValue(target.getEntityId())
+            || new HashSet<>(illuminations.values()).size() < getShipInfo().radarIlluminationChannels;
+    }
+
+    public void registerIllumination(MCH_EntityAAMissile missile, Entity target) {
+        if (illuminations == null) illuminations = new HashMap<>();
+        illuminations.put(missile.getEntityId(), target.getEntityId());
     }
 
     @Override
@@ -396,9 +422,20 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
         return Math.abs(p.xCoord) <= deck.width(p.zCoord) && Math.abs(p.yCoord - deck.height(p.zCoord)) <= 0.6D;
     }
 
+    public static final double DECK_GUNNER_REACH = 11.0D;
+
+    static boolean besideElevatedStation(Vec3 player, Vec3 seat, double range) {
+        // The deckhouse can occupy the whole space below a centerline mount.
+        // Allow access from either side walkway, still abreast of the station.
+        double dx = seat.xCoord - player.xCoord, dz = seat.zCoord - player.zCoord;
+        double height = seat.yCoord - player.yCoord;
+        return height > 5 && height <= 12 && Math.abs(dz) < range
+            && dx * dx + dz * dz <= DECK_GUNNER_REACH * DECK_GUNNER_REACH;
+    }
+
     public MCH_EntitySeat nearbyDeckStation(EntityPlayer player, double range) {
         if (!withinBoardingReach(player) || player.isInWater()) return null;
-        return getSeat(nearestStation(player, Math.min(5.0D, range)) - 1);
+        return getSeat(nearestStation(player, Math.min(5.0D, range), true) - 1);
     }
 
     boolean canReachDeck(EntityPlayer player) {
@@ -446,21 +483,22 @@ public class MCH_EntityShip extends MCH_EntityAircraft {
             }
             return;
         }
-        int station = nearestStation(player, 5.0D);
+        int station = nearestStation(player, 5.0D, false);
         if (station == 0) super.interactFirst(player);
         else if (!tryMountSeat(player, station)) showBoardingMessage(player, "Weapon station unavailable");
     }
 
-    private int nearestStation(EntityPlayer player, double range) {
+    private int nearestStation(EntityPlayer player, double range, boolean aiGunner) {
         Vec3 p = MCH_ShipDeck.local(player, posX, posY, posZ, rotationYaw);
         int station = 0;
-        double nearest = range * range;
+        double nearest = Double.POSITIVE_INFINITY;
         for (int i = 1; i < getShipInfo().getNumSeat(); i++) {
             MCH_SeatInfo seat = getSeatInfo(i);
             if (seat == null || !seat.gunner) continue;
             double dx = seat.pos.xCoord - p.xCoord, dz = seat.pos.zCoord - p.zCoord;
             double distance = dx * dx + dz * dz;
-            if (distance < nearest) {
+            if (distance >= range * range && !(aiGunner && besideElevatedStation(p, seat.pos, range))) continue;
+            if (distance < nearest && (!aiGunner || MCH_EntityGunner.canMount(getSeat(i - 1)))) {
                 station = i;
                 nearest = distance;
             }

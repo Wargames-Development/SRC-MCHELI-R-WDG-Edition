@@ -402,8 +402,10 @@ public class MCH_MOD {
         try {
             ForgeChunkManager.setForcedChunkLoadingCallback(this, (tickets, world) -> {
                 for (ForgeChunkManager.Ticket ticket : tickets) {
-                    if (ticket.getEntity() instanceof MCH_EntityBullet) {
-                        ((MCH_IChunkLoader) ticket.getEntity()).init(ticket);
+                    // Projectiles discard themselves when read from NBT. Their
+                    // restored tickets must not outlive them or consume the quota.
+                    if (ticket.getEntity() instanceof MCH_EntityBaseBullet) {
+                        ForgeChunkManager.releaseTicket(ticket);
                     }
                 }
             });

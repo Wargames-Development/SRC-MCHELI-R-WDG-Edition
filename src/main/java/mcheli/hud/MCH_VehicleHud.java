@@ -380,6 +380,9 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             weaponName = currentInfo.displayName + currentInfo.getRangeDisplaySuffix();
         }
         weaponStatus = selectedInfo == null ? null : weaponStatus(ac, player, selected, selectedInfo);
+        if (MCH_EntityAircraft.isMissileMode(ac, player)) {
+            weaponStatus = "MSL INTERCEPT  " + (weaponStatus == null ? "" : weaponStatus);
+        }
         gpsWaypoints = selectedInfo != null && selectedInfo.isGPSMissile ? sampleGpsWaypoints(player) : Collections.emptyList();
         if (gpsProjected.length < gpsWaypoints.size()) gpsProjected = new Vec3[gpsWaypoints.size()];
 
@@ -1328,11 +1331,15 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             } else if (!gps && !arm && active.getGuidanceSystem() != null && !MCH_AircraftClientTickHandler.isPureHeatSeeker(info)) {
                 panel.add("Weapon lock", "Hold " + bind(MCH_Config.KeyCurrentWeaponLock));
             }
+            if (info.usesGpsLaserGuidance()) panel.add("Laser designation", bind(MCH_Config.KeyLaserDesignation));
             if (missileView) panel.add("Camera steering", "Mouse");
             if (ac.getManualAirburstWeapon(player) != null) {
                 panel.add("Airburst range", bind(MCH_Config.KeyAlternateAirburst) + " (hold 1s to reset)");
             }
             if (!MCH_AircraftClientTickHandler.sharesCountermeasureBinding(ac, MCH_Config.KeySwWeaponMode.prmInt)) {
+                if (ac.supportsMissileMode(player, info)) {
+                    panel.add("Missile intercept", bind(MCH_Config.KeyVehicleModifier) + " + " + bind(MCH_Config.KeySwWeaponMode));
+                }
                 if (MCH_AircraftClientTickHandler.canToggleDataLink(info)) panel.add("Toggle data link", bind(MCH_Config.KeySwWeaponMode));
                 else if (active.numMode > 1 && info.fixMode <= 0) panel.add("Change mode", bind(MCH_Config.KeySwWeaponMode));
             }

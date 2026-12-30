@@ -16,7 +16,7 @@ import net.minecraft.world.World;
 
 import java.util.List;
 public class MCH_WeaponASMissile extends MCH_WeaponBase {
-
+    MCH_LaserGuidanceSystem guidanceSystem;
 
     public MCH_WeaponASMissile(World world, Vec3 position, float yaw, float pitch, String name, MCH_WeaponInfo weaponInfo) {
         super(world, position, yaw, pitch, name, weaponInfo);
@@ -25,6 +25,40 @@ public class MCH_WeaponASMissile extends MCH_WeaponBase {
         this.power = 40;
         this.interval = -350;
         this.numMode = 2;
+        if (weaponInfo != null && weaponInfo.usesGpsLaserGuidance()) {
+            guidanceSystem = new MCH_LaserGuidanceSystem();
+            guidanceSystem.worldObj = world;
+            guidanceSystem.hasLaserGuidancePod = weaponInfo.hasLaserGuidancePod;
+            guidanceSystem.lockEntity = weaponInfo.lockEntity;
+            guidanceSystem.cameraFollowLockEntity = weaponInfo.cameraFollowLockEntity;
+            guidanceSystem.cameraFollowStrength = weaponInfo.cameraFollowStrength;
+        }
+    }
+
+    @Override
+    public MCH_LaserGuidanceSystem getGuidanceSystem() {
+        return guidanceSystem;
+    }
+
+    @Override
+    public boolean lock(MCH_WeaponParam prm) {
+        if (guidanceSystem != null && worldObj.isRemote && prm != null) {
+            guidanceSystem.user = prm.user;
+            guidanceSystem.targeting = true;
+            guidanceSystem.update();
+            guidanceSystem.publishAircraftLaserState(prm.user, guidanceSystem.targetConfirmed,
+                guidanceSystem.targetPosX, guidanceSystem.targetPosY, guidanceSystem.targetPosZ);
+        }
+        return false;
+    }
+
+    @Override
+    public void onUnlock(MCH_WeaponParam prm) {
+        if (guidanceSystem != null && worldObj.isRemote && guidanceSystem.targeting) {
+            guidanceSystem.targeting = false;
+            guidanceSystem.update();
+            guidanceSystem.publishAircraftLaserState(guidanceSystem.user, false, 0, 0, 0);
+        }
     }
 
     public boolean isCooldownCountReloadTime() {
@@ -145,7 +179,7 @@ public class MCH_WeaponASMissile extends MCH_WeaponBase {
                         missile.targeting = true;
                     }
                 }
-                if (!this.worldObj.spawnEntityInWorld(missile)) {
+                if (!missile.spawnProjectile()) {
                     return false;
                 }
                 playSound(prm.entity);
@@ -196,7 +230,7 @@ public class MCH_WeaponASMissile extends MCH_WeaponBase {
                 missile.originTargetPosY = hitResult.hitVec.yCoord;
                 missile.originTargetPosZ = hitResult.hitVec.zCoord;
                 missile.targeting = true;
-                if (!this.worldObj.spawnEntityInWorld(missile)) {
+                if (!missile.spawnProjectile()) {
                     return false;
                 }
                 playSound(prm.entity);

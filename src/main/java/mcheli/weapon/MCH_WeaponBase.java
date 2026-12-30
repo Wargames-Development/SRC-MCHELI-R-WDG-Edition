@@ -48,6 +48,7 @@ public abstract class MCH_WeaponBase {
     public MCH_EntityAircraft aircraft;
     public int tick;
     public int optionParameter1;
+    static final int OPTION_FLAG_MISSILE_MODE = 1 << 11;
     public int optionParameter2;
     public boolean canPlaySound;
     private Entity burstOperator;

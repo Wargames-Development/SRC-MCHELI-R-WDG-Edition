@@ -1073,6 +1073,87 @@ public class MCH_GunnerEngagementTest {
         }
     }
 
+    @Test public void weaponBarOrderPreservesStoredIdsAndCyclesThroughVisibleSlots() throws Exception {
+        Fixture f = new Fixture(0);
+        Object info = f.call(f.turret, "getAcInfo", new Class[0]);
+        f.load(info, "addseat", "0,0,0");
+        ((List) f.value(info, "textureNameList")).add("test");
+        Field map = f.type("mcheli.weapon.MCH_WeaponInfoManager").getDeclaredField("map");
+        map.setAccessible(true);
+        f.load(info, "weaponbarorder", "aa, sea");
+        for (String name : new String[]{"sea", "aa"}) {
+            Object weapon = f.type("mcheli.weapon.MCH_WeaponInfo").getConstructor(String.class).newInstance(name);
+            f.load(weapon, "type", "machinegun2");
+            ((Map) map.get(null)).put(name, weapon);
+            f.load(info, "addweapon", name + ",0,0,0");
+        }
+        assertEquals(true, f.call(info, "isValidData", new Class[0]));
+        f.field(f.turret, "weapons").set(f.turret, f.call(f.turret, "createWeapon", new Class[]{int.class}, 1));
+        int[] active = (int[]) f.value(f.turret, "currentWeaponID");
+        int[] slots = new int[9];
+        Class[] cycle = {Entity.class, int.class};
+        Class[] bar = {Entity.class, int[].class};
+        active[0] = -1;
+        assertEquals(2, f.call(f.turret, "getNextWeaponID", cycle, f.gunner, 1));
+        active[0] = 2;
+        assertEquals(3, f.call(f.turret, "getWeaponBarSlots", bar, f.gunner, slots));
+        assertArrayEquals(new int[]{2, 1, 0}, java.util.Arrays.copyOf(slots, 3));
+        assertEquals(1, f.call(f.turret, "getNextWeaponID", cycle, f.gunner, 1));
+        assertEquals(0, f.call(f.turret, "getNextWeaponID", cycle, f.gunner, -1));
+        active[0] = 0;
+        assertEquals(1, f.call(f.turret, "getWeaponBarSlots", bar, f.gunner, new int[2]));
+        assertEquals(0, f.call(info, "getWeaponIdByName", new Class[]{String.class}, "test_cannon"));
+    }
+
+    @Test public void alliedCiwsSplitSalvosAndHandOffUnavailableGuns() throws Exception {
+        String mount = "0,3,0.5,0,0,true,1,0,-360,360,-80,15";
+        Fixture first = new Fixture(mount);
+        Fixture second = new Fixture(first, "test_cannon", mount);
+        Fixture third = new Fixture(first, "test_cannon", mount);
+        for (Fixture gun : new Fixture[]{first, second, third}) first.world.loadedEntityList.add(gun.gunner);
+        Entity near = first.projectile("mcheli.weapon.MCH_EntityRocket", "wge_t2", 0, 85, 180);
+        Entity far = first.projectile("mcheli.weapon.MCH_EntityAAMissile", "wge_t2", 12, 85, 220);
+        near.motionZ = far.motionZ = -2;
+        first.update();
+        second.update();
+        third.update();
+        assertSame(near, first.target());
+        assertSame(far, second.target());
+        assertNull(third.target());
+        // Reverse tick order and make the first contact more attractive.
+        near.setPosition(0, 85, 100);
+        third.update();
+        second.update();
+        first.update();
+        assertSame(far, second.target());
+        assertNull(third.target());
+
+        Object weapon = ((Object[])first.value(first.turret, "weapons"))[0];
+        first.call(weapon, "setAmmoNum", new Class[]{int.class}, 0);
+        first.update();
+        third.update();
+        assertNull(first.target());
+        assertSame(near, third.target());
+        first.world.loadedEntityList.remove(third.gunner);
+        first.call(weapon, "setAmmoNum", new Class[]{int.class}, 100);
+        first.update();
+        assertSame(near, first.target());
+
+        first.world.getScoreboard().createTeam("wge_t3");
+        first.world.loadedEntityList.add(third.gunner);
+        third.call(third.gunner, "setTeamName", new Class[]{String.class}, "wge_t3");
+        third.update();
+        assertSame(near, third.target());
+        assertSame(near, first.target());
+        near.setDead();
+        first.update();
+        assertNull(first.target());
+        second.call(second.turret, "setGunnerStatus", new Class[]{boolean.class}, false);
+        second.update();
+        first.update();
+        assertSame(far, first.target());
+    }
+
     @Test public void bothCiwsMountsEngageHoveringAircraftAndSwitchToAnIncomingMissile() throws Exception {
         // Native mount geometry and limits from the supplied C-RAM and HPJ 1130 definitions.
         for (String mount : new String[]{"0,3.134,0.54,0,0,true,1,0,-360,360,-80,25",
@@ -1265,6 +1346,7 @@ public class MCH_GunnerEngagementTest {
         Fixture f = new Fixture(0);
         Object weapon = f.call(f.turret, "getFirstSeatWeapon", new Class[0]);
         Object info = f.call(weapon, "getInfo", new Class[0]);
+        f.call(weapon, "setAmmoNum", new Class[]{int.class}, 0);
         f.load(info, "round", "38");
         f.load(info, "MaxAmmo", "38");
         f.load(info, "SuppliedNum", "19");
@@ -1482,8 +1564,8 @@ public class MCH_GunnerEngagementTest {
     }
 
     private static final class Fixture {
-        final HeadlessLoader loader = new HeadlessLoader();
-        final TestWorld world = new TestWorld();
+        final HeadlessLoader loader;
+        final TestWorld world;
         final Object turret;
         final Object gunner;
         Fixture(float defaultYaw) throws Exception {
@@ -1499,11 +1581,18 @@ public class MCH_GunnerEngagementTest {
             this("test_cannon", mount);
         }
         Fixture(String weaponName, String mount) throws Exception {
+            this(null, weaponName, mount);
+        }
+        Fixture(Fixture other, String weaponName, String mount) throws Exception {
+            loader = other == null ? new HeadlessLoader() : other.loader;
+            world = other == null ? new TestWorld() : other.world;
             Class<?> mod = type("mcheli.MCH_MOD");
             mod.getField("proxy").set(null, type("mcheli.MCH_CommonProxy").newInstance());
             type("mcheli.MCH_Config").getConstructor(String.class, String.class).newInstance(".", "unused.cfg");
-            world.getScoreboard().createTeam("wge_t1");
-            world.getScoreboard().createTeam("wge_t2");
+            if (other == null) {
+                world.getScoreboard().createTeam("wge_t1");
+                world.getScoreboard().createTeam("wge_t2");
+            }
             Object weapon = type("mcheli.weapon.MCH_WeaponInfo").getConstructor(String.class).newInstance(weaponName);
             load(weapon, "type", "machinegun2");
             load(weapon, "acceleration", "18");
@@ -1519,6 +1608,7 @@ public class MCH_GunnerEngagementTest {
             call(turret, "setTypeName", new Class[]{String.class}, "test_vehicle");
             Object weapons = call(turret, "createWeapon", new Class[]{int.class}, 1);
             field(turret, "weapons").set(turret, weapons);
+            call(((Object[]) weapons)[0], "setAmmoNum", new Class[]{int.class}, 100);
             field(turret, "currentWeaponID").set(turret, new int[]{0});
             ((Entity) turret).setPosition(0, 64, 0);
             gunner = newGunner("wge_t1");

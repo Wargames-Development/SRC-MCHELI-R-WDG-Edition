@@ -255,6 +255,30 @@ public class MCH_WeaponCadenceTest {
         assertTrue(right.getGuidanceSystem().targetConfirmed);
     }
 
+    @Test public void pairedGpsStoresKeepTheirLaserAndUseTheRemainingMount() throws Exception {
+        World world = allocateWorld();
+        World.class.getField("isRemote").setBoolean(world, true);
+        MCH_WeaponInfo info = new MCH_WeaponInfo("test_pair");
+        info.type = "asmissile";
+        info.isGPSMissile = info.laserGuidance = true;
+        info.gpsLaserDelayTicks = 100;
+        info.loadItemData("firebyremainingammo", "true");
+        info.round = info.maxAmmo = 2;
+        MCH_WeaponASMissile left = new MCH_WeaponASMissile(world, Vec3.createVectorHelper(-1, 0, 0), 0, 0, info.name, info);
+        MCH_WeaponASMissile right = new MCH_WeaponASMissile(world, Vec3.createVectorHelper(1, 0, 0), 0, 0, info.name, info);
+        MCH_WeaponSet pair = new MCH_WeaponSet(new MCH_WeaponBase[]{left, right});
+        pair.setAmmoNum(2);
+        pair.onSwitchWeapon();
+        assertSame(right, pair.getCurrentWeapon());
+        right.getGuidanceSystem().targeting = true;
+        pair.applyServerUseState(1, 0, 0, 0, 0, 0);
+        pair.onSwitchWeapon();
+        assertSame(left, pair.getCurrentWeapon());
+        assertTrue(left.getGuidanceSystem().targeting);
+        pair.setAmmoNum(2);
+        assertSame(right, pair.getCurrentWeapon());
+    }
+
     @Test public void unrestrictedTurretTraversesTheShortWayAcrossYawWrap() {
         float yaw = MCH_WeaponSet.slewTurretYaw(179.0F, -175.0F, 0.0F, -360.0F, 360.0F);
         assertEquals(-178.0F, yaw, 0.0F);

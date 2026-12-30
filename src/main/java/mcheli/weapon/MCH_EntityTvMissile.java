@@ -8,13 +8,11 @@ import mcheli.mob.MCH_EntityGunner;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
-import java.util.List;
 
 public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEntityLockChecker, MCH_IMissile {
 
@@ -132,6 +130,7 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
 
     public void onUpdate() {
         super.onUpdate();
+        if (isDead) return;
         this.onUpdateBomblet();
         if (this.worldObj.isRemote && this.isSpawnParticle && this.getInfo() != null && !this.getInfo().disableSmoke
             && this.isWithinTrajectoryParticleEndTick() && !isLocalMissileView()) {
@@ -207,7 +206,7 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
                 MCH_LaserStateStore.LaserState laser = MCH_LaserStateStore.getServerState(
                     e.getEntityId(), sourceType, super.worldObj.getTotalWorldTime(), super.worldObj);
                 if (laser != null && laser.active) {
-                    if (!this.isLaserPointJammed(laser.x, laser.y, laser.z)) {
+                    if (!MCH_LaserTargeting.isLaserPointJammed(worldObj, laser.x, laser.y, laser.z)) {
                         onLaserGuide(laser.x, laser.y, laser.z);
                     }
                 }
@@ -233,19 +232,6 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
         );
     }
 
-    private boolean isLaserPointJammed(double x, double y, double z) {
-        double r = 5.0D;
-        AxisAlignedBB aabb = AxisAlignedBB.getBoundingBox(x - r, y - r, z - r, x + r, y + r, z + r);
-        List list = super.worldObj.getEntitiesWithinAABB(MCH_EntityAircraft.class, aabb);
-        for (Object o : list) {
-            MCH_EntityAircraft veh = (MCH_EntityAircraft) o;
-            if (veh != null && veh.getAcInfo() != null && (veh.getAcInfo().hasPhotoelectricJammer || veh.isUsingFlareType(10))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public void onLaserGuide(double x, double y, double z) {
         if (this.getInfo() != null && this.getInfo().armCruiseEnable) {
             guidanceToPosWithCruise(x, y, z);
@@ -266,7 +252,7 @@ public class MCH_EntityTvMissile extends MCH_EntityBaseBullet implements MCH_IEn
             e.motionY += ((double) super.rand.nextFloat() - 0.5D) * (double) MOTION;
             e.motionZ += ((double) super.rand.nextFloat() - 0.5D) * (double) MOTION;
             e.setBomblet();
-            super.worldObj.spawnEntityInWorld(e);
+            e.spawnProjectile();
         }
 
     }

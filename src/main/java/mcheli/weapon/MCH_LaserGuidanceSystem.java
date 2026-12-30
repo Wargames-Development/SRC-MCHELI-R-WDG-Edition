@@ -14,6 +14,7 @@ import mcheli.chain.MCH_EntityChain;
 import mcheli.flare.MCH_EntityChaff;
 import mcheli.integration.wgmap.client.WGMapLaserClientBridge;
 import mcheli.network.packets.PacketLaserGuidanceTargeting;
+import mcheli.network.packets.PacketLaserStateSync;
 import mcheli.render.MCH_RenderFarVehicle;
 import mcheli.render.MCH_RenderGPSPosition;
 import mcheli.tank.MCH_EntityTank;
@@ -36,6 +37,7 @@ import static mcheli.MCH_RayTracer.rayTraceAllBlocks;
 
 public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
 
+    private static final int ACTIVE_LASER_SYNC_INTERVAL_TICKS = 2;
     private static final int PENDING_MARKER_TICKS = 3;
 
     public World worldObj;
@@ -60,6 +62,22 @@ public class MCH_LaserGuidanceSystem implements MCH_IGuidanceSystem {
     public float cameraFollowStrength = 0.3f;
     protected Entity user;
     public boolean sendToServer = false;
+
+    void publishAircraftLaserState(Entity user, boolean active, double x, double y, double z) {
+        if (user == null || user.worldObj == null) {
+            return;
+        }
+        long now = user.worldObj.getTotalWorldTime();
+        int ownerId = user.getEntityId();
+        long sequence = MCH_LaserStateStore.updateClientStateForNetwork(ownerId, MCH_LaserStateStore.SOURCE_AIRCRAFT,
+            x, y, z, active, now, ACTIVE_LASER_SYNC_INTERVAL_TICKS);
+        if (sequence == MCH_LaserStateStore.NO_NETWORK_UPDATE) {
+            return;
+        }
+        MCH_MOD.getPacketHandler().sendToServer(
+            new PacketLaserStateSync(MCH_LaserStateStore.SOURCE_AIRCRAFT, sequence, active, x, y, z, ownerId)
+        );
+    }
 
     @Override
     public double getLockPosX() {

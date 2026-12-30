@@ -1,10 +1,14 @@
 package mcheli.weapon;
 
 import mcheli.MCH_RadarDebug;
+import mcheli.MCH_MOD;
 import mcheli.aircraft.MCH_EntityAircraft;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -107,14 +111,263 @@ public class MCH_EntityAAMissile extends MCH_EntityBaseBullet implements MCH_IEn
         return Minecraft.getMinecraft().thePlayer;
     }
 
+    // Remember the assignment even after guidance clears the contact. An expended
+    // interceptor must not start a new autonomous search or accept a client retarget.
+    private boolean missileIntercept;
+    private double closestInterceptSq = Double.POSITIVE_INFINITY;
+    Entity illuminatedTarget;
+
+    @Override
+    protected boolean isDataLinkRelaySourceMaintained() {
+        if (illuminatedTarget == null) return super.isDataLinkRelaySourceMaintained();
+        return hasShipIllumination(targetEntity);
+    }
+
+    @Override
+    protected boolean isRadarNotchTargetSupported(Entity target) {
+        if (illuminatedTarget == null) return super.isRadarNotchTargetSupported(target);
+        return hasShipIllumination(target);
+    }
+
+    private boolean hasShipIllumination(Entity target) {
+        return target == illuminatedTarget && shootingAircraft instanceof MCH_EntityAircraft
+            && MCH_MOD.rwrThreatManager != null
+            && MCH_MOD.rwrThreatManager.canMaintainIllumination((MCH_EntityAircraft)shootingAircraft, target);
+    }
+
+    @Override
+    public void setTargetEntity(Entity entity) {
+        super.setTargetEntity(entity);
+        if (!worldObj.isRemote && targetEntity instanceof MCH_IMissile && getInfo() != null
+            && (fighterIntercept || getInfo().interceptIncomingMissiles)) {
+            missileIntercept = true;
+        }
+    }
+
+    private boolean spentInterceptor() {
+        // An active SAM can launch without a lock. Limit stray rounds too, but
+        // leave normal tracking and reacquisition against aircraft intact.
+        if (!missileIntercept && targetEntity != null && !targetEntity.isDead) return false;
+        if (getInfo() == null || (!fighterIntercept && !getInfo().interceptIncomingMissiles)) return false;
+        if (fighterIntercept && !missileIntercept) return true;
+        if (missileIntercept && (!(targetEntity instanceof MCH_EntityBaseBullet) || targetEntity.worldObj != worldObj
+            || !(fighterIntercept ? ((MCH_EntityBaseBullet)targetEntity).isModeTargetFor(shootingAircraft, shootingEntity)
+                : ((MCH_EntityBaseBullet)targetEntity).isIncomingMissileFor(shootingAircraft, shootingEntity)))) {
+            return true;
+        }
+
+        // Allow for the offset launch cell and the vertical turn. Bound both
+        // displacement and flight time so a stalled or circling shot also expires.
+        int age = getCountOnUpdate();
+        double limit = getInfo().maxLockOnRange * 1.25D;
+        if (age >= 500 || (initPos != null && limit > 0
+            && getDistanceSq(initPos.xCoord, initPos.yCoord, initPos.zCoord) > limit * limit)) return true;
+
+        if (!missileIntercept || age <= getInfo().rigidityTime + 10) return false;
+        double distanceSq = getDistanceSqToEntity(targetEntity);
+        closestInterceptSq = Math.min(closestInterceptSq, distanceSq);
+        // Only count a fly-by once the missile has been close and is opening out again.
+        return closestInterceptSq < 64 * 64 && distanceSq > closestInterceptSq + 32 * 32;
+    }
+
+    private boolean withinInterceptorRange() {
+        if (!(targetEntity instanceof MCH_IMissile) || (!fighterIntercept && !getInfo().interceptIncomingMissiles)
+            || shootingAircraft == null) return false;
+        double range = getInfo().maxLockOnRange;
+        return shootingAircraft.getDistanceSqToEntity(targetEntity) <= range * range;
+    }
+
+    public boolean usesServerTarget() {
+        // A distant missile can be absent from the client world. The server checks
+        // continued illumination for semi-active intercepts on every guidance tick.
+        return illuminatedTarget != null || fighterIntercept || missileIntercept || isDataLinkTwsSelectedOnly() || (targetEntity instanceof MCH_IMissile
+            && getInfo() != null && getInfo().interceptIncomingMissiles);
+    }
+
     @Override
     public void clientSetTargetEntity(Entity entity) {
         // Selection can move to the next shot while this missile follows its own server target.
-        if (!isDataLinkTwsSelectedOnly()) super.clientSetTargetEntity(entity);
+        if (!usesServerTarget()) super.clientSetTargetEntity(entity);
+    }
+
+    // Server-only. Leave the shooter unset so the operator can use normal friendly-fire filters.
+    private EntityPlayerMP testOperator;
+    private TestSalvo testSalvo;
+
+    private static final class TestSalvo {
+        final int total;
+        int intercepted, missed, blocked, cancelled;
+
+        TestSalvo(int total) {
+            this.total = total;
+        }
+
+        void record(EntityPlayerMP player, String result) {
+            switch (result) {
+                case "intercepted": intercepted++; break;
+                case "missed": missed++; break;
+                case "blocked by terrain": blocked++; break;
+                default: cancelled++;
+            }
+            if (intercepted + missed + blocked + cancelled == total) {
+                player.addChatMessage(new ChatComponentText("Salvo complete: " + intercepted + "/" + total
+                    + " intercepted, " + missed + " missed, " + blocked + " blocked, " + cancelled + " cancelled."));
+            }
+        }
+    }
+
+    public static int[] spawnTestSalvo(EntityPlayerMP operator, MCH_EntityAircraft vehicle, MCH_WeaponInfo info,
+                                       String profile, int range, int speed, int count) {
+        if (count < 1 || count > 16 || vehicle.worldObj.isRemote) return null;
+        TestSalvo salvo = count > 1 ? new TestSalvo(count) : null;
+        int[] ids = new int[count];
+        MCH_EntityAAMissile[] targets = new MCH_EntityAAMissile[count];
+        // Equal ranges give simultaneous arrivals. Spread bearings symmetrically over at most 60 degrees.
+        double spacing = Math.min(8.0, 60.0 / Math.max(1, count - 1));
+        boolean complete = false;
+        try {
+            for (int i = 0; i < count; i++) {
+                double yaw = operator.rotationYaw + (i - (count - 1) * 0.5) * spacing;
+                targets[i] = spawnTestTarget(operator, vehicle, info, profile, range, speed, yaw);
+                if (targets[i] == null) return null;
+                targets[i].testSalvo = salvo;
+                ids[i] = targets[i].getEntityId();
+            }
+            complete = true;
+            return ids;
+        } finally {
+            // A rejected spawn or exhausted ticket pool must not leave a partial salvo flying.
+            if (!complete) {
+                for (MCH_EntityAAMissile target : targets) if (target != null) target.setDead();
+            }
+        }
+    }
+
+    public static MCH_EntityAAMissile spawnTestTarget(EntityPlayerMP operator, MCH_EntityAircraft vehicle,
+                                                      MCH_WeaponInfo info, String profile, int range, int speed) {
+        return spawnTestTarget(operator, vehicle, info, profile, range, speed, operator.rotationYaw);
+    }
+
+    private static MCH_EntityAAMissile spawnTestTarget(EntityPlayerMP operator, MCH_EntityAircraft vehicle,
+                                                       MCH_WeaponInfo info, String profile, int range, int speed, double bearing) {
+        double yaw = Math.toRadians(bearing);
+        double elevation = Math.toRadians("dive".equals(profile) ? 40 : 8);
+        double horizontal = range * Math.cos(elevation);
+        double rise = range * Math.sin(elevation);
+        double offset = "cross".equals(profile) ? range * 0.35 : 0;
+        double x = vehicle.posX - Math.sin(yaw) * horizontal;
+        double z = vehicle.posZ + Math.cos(yaw) * horizontal;
+        double dx = vehicle.posX + Math.cos(yaw) * offset - x;
+        double dz = vehicle.posZ + Math.sin(yaw) * offset - z;
+        MCH_EntityAAMissile test = new MCH_EntityAAMissile(vehicle.worldObj, x, vehicle.posY + 16 + rise, z,
+            dx, -rise, dz, (float)Math.toDegrees(Math.atan2(-dx, dz)),
+            (float)Math.toDegrees(Math.atan2(rise, Math.hypot(dx, dz))), speed == 0 ? info.acceleration : speed);
+        boolean spawned = false;
+        try {
+            test.testOperator = operator;
+            test.fixedTrainingSpeed = speed != 0;
+            test.setPower(0);
+            test.setInfo(info.name, info);
+            if (info.enableChunkLoader && !test.hasChunkTicket()) return null;
+            test.setTargetEntity(vehicle);
+            spawned = test.targetEntity == vehicle && vehicle.worldObj.spawnEntityInWorld(test);
+            return spawned ? test : null;
+        } finally {
+            // setInfo can allocate a chunk ticket even if Forge cancels the spawn.
+            if (!spawned) test.setDead();
+        }
+    }
+
+    public boolean isSalvoFor(MCH_EntityAircraft vehicle) {
+        return testSalvo != null && vehicle != null && targetEntity == vehicle && !isDead
+            && MCH_EntityAircraft.getAircraft_RiddenOrControl(testOperator) == vehicle;
+    }
+
+    public boolean isTestFor(EntityPlayerMP player) {
+        return !isDead && testOperator != null && testOperator == player;
+    }
+
+    @Override
+    protected int flightLimitTicks() {
+        // The longest training run starts 2,000 blocks away at one block per tick.
+        return testOperator != null ? 2101 : super.flightLimitTicks();
+    }
+
+    @Override
+    public boolean checkValid() {
+        return testOperator != null || super.checkValid();
+    }
+
+    private void finishTest(String result) {
+        if (!isDead && !testOperator.isDead) {
+            if (testSalvo != null) {
+                testSalvo.record(testOperator, result);
+                testSalvo = null;
+            } else {
+                String range = targetEntity == null ? "" : " at " + Math.round(getDistanceToEntity(targetEntity)) + " blocks";
+                testOperator.addChatMessage(new ChatComponentText("Missile test: " + result + range + "."));
+            }
+        }
+        setDead();
+    }
+
+    @Override
+    public void setDead() {
+        // An external removal must not prevent the rest of the salvo from reporting.
+        if (testSalvo != null && !isDead && !testOperator.isDead) {
+            testSalvo.record(testOperator, "cancelled");
+        }
+        super.setDead();
+    }
+
+    @Override
+    protected void onIntercepted() {
+        if (testOperator != null) finishTest("intercepted");
+        else super.onIntercepted();
+    }
+
+    @Override
+    protected void onImpact(MovingObjectPosition hit, float damageFactor) {
+        if (testOperator != null) finishTest("intercepted");
+        else super.onImpact(hit, damageFactor);
+    }
+
+    @Override
+    protected void onUpdateCollided() {
+        if (testOperator == null) {
+            super.onUpdateCollided();
+            return;
+        }
+        // Only the defending projectile may initiate a hit. Never shoot through terrain or break blocks.
+        Vec3 from = Vec3.createVectorHelper(posX, posY, posZ);
+        if (worldObj.rayTraceBlocks(from, from.addVector(motionX, motionY, motionZ)) != null) {
+            finishTest("blocked by terrain");
+        }
     }
 
     public void onUpdate() {
+        if (isDead) return;
+        // Retire silently before the base tick can request another chunk or detonate a fuse.
+        if (!worldObj.isRemote && spentInterceptor()) {
+            setDead();
+            return;
+        }
+        if (testOperator != null) {
+            if (testOperator.isDead || testOperator.worldObj != worldObj || getCountOnUpdate() >= flightLimitTicks()
+                || !(targetEntity instanceof MCH_EntityAircraft) || targetEntity.isDead
+                || ((MCH_EntityAircraft)targetEntity).isDestroyed()
+                || MCH_EntityAircraft.getAircraft_RiddenOrControl(testOperator) != targetEntity) {
+                finishTest("cancelled");
+                return;
+            }
+            if (getDistanceSqToEntity(targetEntity) <= 32 * 32
+                || !isApproaching(targetEntity, posX, posY, posZ, motionX, motionY, motionZ)) {
+                finishTest("missed");
+                return;
+            }
+        }
         super.onUpdate();
+        if (testOperator != null || isDead) return;
 
         if (this.getCountOnUpdate() > 4 && this.getInfo() != null && !this.getInfo().disableSmoke && this.isWithinTrajectoryParticleEndTick()) {
             this.spawnExplosionParticle(this.getInfo().trajectoryParticleName, 3, 7.0F * this.getInfo().smokeSize * 0.5F);
@@ -175,7 +428,8 @@ public class MCH_EntityAAMissile extends MCH_EntityBaseBullet implements MCH_IEn
                 double z = super.posZ - super.targetEntity.posZ;
                 double d = x * x + y * y + z * z;
 
-                if (d > 3422500.0D) {
+                // Lock range is measured from the ship, which can be well behind the launch cell.
+                if (d > 3422500.0D && !withinInterceptorRange()) {
                     if (MCH_RadarDebug.isEnabled()) {
                         MCH_RadarDebug.trace(this.worldObj, this,
                             "msl_death type=AA reason=TARGET_DISTANCE_LIMIT msl=%d target=%d dist=%.1f distSq=%.1f limitSq=3422500.0 pos=(%.1f,%.1f,%.1f) tpos=(%.1f,%.1f,%.1f)",

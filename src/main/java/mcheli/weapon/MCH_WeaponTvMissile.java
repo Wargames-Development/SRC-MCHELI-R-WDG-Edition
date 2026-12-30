@@ -9,7 +9,6 @@ import mcheli.aircraft.MCH_AircraftInfo;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_PacketNotifyTVMissileEntity;
 import mcheli.network.packets.PacketLaserGuidanceTargeting;
-import mcheli.network.packets.PacketLaserStateSync;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.wrapper.W_Entity;
 import net.minecraft.client.Minecraft;
@@ -20,8 +19,6 @@ import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 public class MCH_WeaponTvMissile extends MCH_WeaponBase {
-
-    private static final int ACTIVE_LASER_SYNC_INTERVAL_TICKS = 2;
 
     public MCH_LaserGuidanceSystem guidanceSystem;
     protected MCH_EntityTvMissile lastShotTvMissile;
@@ -137,7 +134,7 @@ public class MCH_WeaponTvMissile extends MCH_WeaponBase {
             e.setInfoByName(super.name);
             e.setTVMissile(isTVGuided);
             e.setParameterFromWeapon(this, prm.entity, prm.user);
-            if (!super.worldObj.spawnEntityInWorld(e)) {
+            if (!e.spawnProjectile()) {
                 return false;
             }
             this.lastShotEntity = prm.entity;
@@ -163,9 +160,9 @@ public class MCH_WeaponTvMissile extends MCH_WeaponBase {
                 this.guidanceSystem.targeting = this.getCurrentMode() == 1;
                 this.guidanceSystem.update();
                 if (this.guidanceSystem.targeting && this.guidanceSystem.targetConfirmed && prm != null && prm.user != null) {
-                    this.publishAircraftLaserState(prm.user, true, this.guidanceSystem.targetPosX, this.guidanceSystem.targetPosY, this.guidanceSystem.targetPosZ);
+                    guidanceSystem.publishAircraftLaserState(prm.user, true, this.guidanceSystem.targetPosX, this.guidanceSystem.targetPosY, this.guidanceSystem.targetPosZ);
                 } else if (prm != null && prm.user != null) {
-                    this.publishAircraftLaserState(prm.user, false, 0.0D, 0.0D, 0.0D);
+                    guidanceSystem.publishAircraftLaserState(prm.user, false, 0.0D, 0.0D, 0.0D);
                 }
             }
         }
@@ -178,28 +175,12 @@ public class MCH_WeaponTvMissile extends MCH_WeaponBase {
             if (guidanceSystem != null) {
                 this.guidanceSystem.targeting = false;
                 if (prm != null && prm.user != null) {
-                    this.publishAircraftLaserState(prm.user, false, 0.0D, 0.0D, 0.0D);
+                    guidanceSystem.publishAircraftLaserState(prm.user, false, 0.0D, 0.0D, 0.0D);
                 }
                 if (super.tick % 3 == 0) {
                     MCH_MOD.getPacketHandler().sendToServer(new PacketLaserGuidanceTargeting(false, 0, 0, 0));
                 }
             }
         }
-    }
-
-    private void publishAircraftLaserState(Entity user, boolean active, double x, double y, double z) {
-        if (user == null || user.worldObj == null) {
-            return;
-        }
-        long now = user.worldObj.getTotalWorldTime();
-        int ownerId = user.getEntityId();
-        long sequence = MCH_LaserStateStore.updateClientStateForNetwork(ownerId, MCH_LaserStateStore.SOURCE_AIRCRAFT,
-            x, y, z, active, now, ACTIVE_LASER_SYNC_INTERVAL_TICKS);
-        if (sequence == MCH_LaserStateStore.NO_NETWORK_UPDATE) {
-            return;
-        }
-        MCH_MOD.getPacketHandler().sendToServer(
-            new PacketLaserStateSync(MCH_LaserStateStore.SOURCE_AIRCRAFT, sequence, active, x, y, z, ownerId)
-        );
     }
 }

@@ -41,7 +41,7 @@ public class PacketLockTarget extends PacketBase {
             return;
         }
         MCH_EntityBaseBullet bullet = (MCH_EntityBaseBullet)bulletEntity;
-        if (bullet instanceof MCH_EntityAAMissile && bullet.isDataLinkTwsSelectedOnly()) {
+        if (bullet instanceof MCH_EntityAAMissile && ((MCH_EntityAAMissile)bullet).usesServerTarget()) {
             return;
         }
         if (!W_Entity.isEqual(bullet.shootingEntity, playerEntity) || bullet.isCountermeasureDiversionActive()) {

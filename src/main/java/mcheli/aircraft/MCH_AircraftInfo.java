@@ -65,6 +65,8 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
     public boolean canMoveOnGround;
     public boolean canRotOnGround;
     public List weaponSetList;
+    private String weaponBarOrder;
+    private int[] weaponBarIds;
     public List seatList;
     public List exclusionSeatList;
     public VehicleHudProfile hudProfile;
@@ -746,7 +748,34 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         if (this.nameOnRWR.equals("?")) this.nameOnRWR = "APS";
     }
 
+    // Ammo arrays, firing packets and animated parts all use the original definition IDs.
+    private void resolveWeaponBarOrder() {
+        if (weaponBarOrder == null) return;
+        int[] order = new int[getWeaponNum()];
+        boolean[] used = new boolean[order.length];
+        int index = 0;
+        for (String weapon : weaponBarOrder.split(",", -1)) {
+            int id = getWeaponIdByName(weapon.trim());
+            if (id < 0 || used[id]) throw new IllegalArgumentException("Unknown or repeated WeaponBarOrder entry " + weapon);
+            order[index++] = id;
+            used[id] = true;
+        }
+        for (int id = 0; id < used.length; id++) if (!used[id]) order[index++] = id;
+        weaponBarIds = order;
+    }
+
+    int weaponBarId(int position) {
+        return weaponBarIds == null ? position : weaponBarIds[position];
+    }
+
+    int weaponBarPosition(int id) {
+        if (weaponBarIds == null || id < 0) return id;
+        for (int i = 0; i < weaponBarIds.length; i++) if (weaponBarIds[i] == id) return i;
+        return -1;
+    }
+
     public boolean isValidData() throws Exception {
+        resolveWeaponBarOrder();
         normalizeDestroyRewardRanges();
         applyApsRadarDefaults();
         if (this.cameraPosition.size() <= 0) {
@@ -960,6 +989,10 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
 
     public void loadItemData(String item, String data) {
         if (thermalProfiles.read(item, data)) return;
+        if ("WeaponBarOrder".equalsIgnoreCase(item)) {
+            weaponBarOrder = data;
+            return;
+        }
         if (item.compareTo("displayname") == 0) {
             this.displayName = data.trim();
         } else {
@@ -1991,6 +2024,8 @@ public abstract class MCH_AircraftInfo extends MCH_BaseInfo {
         this.entityRackList.clear();
         this.extraBoundingBox.clear();
         this.weaponSetList.clear();
+        weaponBarOrder = null;
+        weaponBarIds = null;
         this.lastWeaponIndex = -1;
         this.lastWeaponType = "";
         this.lastWeaponPart = null;

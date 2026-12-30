@@ -1,6 +1,9 @@
 package mcheli;
 
 import mcheli.aircraft.MCH_EntityAircraft;
+import mcheli.command.MCH_Command;
+import mcheli.mob.MCH_EntityGunner;
+import mcheli.network.packets.PacketEntityInfoSync;
 import mcheli.network.packets.PacketLockTarget;
 import mcheli.network.packets.PacketLockTargetBVR;
 import mcheli.network.packets.PacketRadarLockState;
@@ -12,10 +15,18 @@ import mcheli.ship.MCH_EntityShip;
 import mcheli.ship.MCH_ShipInfo;
 import mcheli.ship.MCH_ShipInfoManager;
 import mcheli.weapon.MCH_EntityAAMissile;
+import mcheli.weapon.MCH_EntityASMissile;
+import mcheli.weapon.MCH_EntityATMissile;
+import mcheli.weapon.MCH_EntityBaseBullet;
+import mcheli.weapon.MCH_WeaponMachineGun2;
+import mcheli.tank.MCH_EntityTank;
+import mcheli.tank.MCH_TankInfo;
+import mcheli.weapon.MCH_EntityRocket;
 import mcheli.weapon.MCH_EntityTvMissile;
 import mcheli.weapon.MCH_WeaponAAMissile;
 import mcheli.weapon.MCH_WeaponATMissile;
 import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponInfoManager;
 import mcheli.weapon.MCH_WeaponParam;
 import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.client.multiplayer.ChunkProviderClient;
@@ -53,6 +64,7 @@ public class MCH_RadarSignatureTest {
     private TestWorld world;
     private TestPlane emitter, target;
     private TestShip ship;
+    private TestTank spaa;
     private TestPilot pilot;
 
     @Test public void radarScenariosWithForgeTracker() throws Throwable {
@@ -106,6 +118,486 @@ public class MCH_RadarSignatureTest {
         MCH_RadarSignatureTest sam = new MCH_RadarSignatureTest();
         sam.setup();
         sam.shipSamAcquiresAndRequiresFireControlTrack();
+        sam.missedInterceptorsRetire();
+        sam.flightLimits();
+        sam.shipSalvo();
+        sam.trainingMissilesFlyAndRetire();
+        MCH_RadarSignatureTest pac = new MCH_RadarSignatureTest();
+        pac.setup();
+        pac.distantMissileSelection();
+    }
+
+    private void distantMissileSelection() throws Exception {
+        world.time = 1200;
+        emitter.setEntityId(8601);
+        radar.enableBVR = true;
+        radar.radarSearchType = "TWS";
+        radar.radarScanAzimuthDeg = radar.radarTrackAzimuthDeg = 360;
+        radar.radarScanElevationDeg = 90;
+        radar.radarTrackElevationDeg = 180;
+        radar.radarElevationCoverage = "FULL";
+        radar.radarMaxTargetRange = 2600;
+        radar.radarDetectChanceBase = 1;
+        radar.radarGainNearFactor = radar.radarGainFarFactor = 2;
+        MCH_WeaponInfo pac = new MCH_WeaponInfo("test_pac3");
+        pac.activeRadar = pac.canLockMissile = pac.airTargetsOnly = pac.interceptIncomingMissiles = true;
+        pac.isHeatSeekerMissile = false;
+        pac.maxLockOnRange = 1000;
+        MCH_WeaponAAMissile weapon = new MCH_WeaponAAMissile(world, Vec3.createVectorHelper(0, 0, 0), 0, 0, pac.name, pac);
+        emitter.weapon = new MCH_WeaponSet(weapon);
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("target_missile");
+        ammo.canBeIntercepted = true;
+        java.lang.reflect.Field registry = MCH_WeaponInfoManager.class.getDeclaredField("map");
+        registry.setAccessible(true);
+        ((java.util.Map)registry.get(null)).put(ammo.name, ammo);
+        MCH_EntityAAMissile missile = MCH_EntityAAMissile.spawnTestTarget(pilot, emitter, ammo, "inbound", 900, 2);
+        missile.setEntityId(8602);
+        missile.onUpdate();
+        world.loadedEntityList.remove(missile);
+        // A radar packet is the only representation of this target outside vanilla tracking.
+        missile.lastTickPosX = missile.posX;
+        missile.lastTickPosY = missile.posY;
+        missile.lastTickPosZ = missile.posZ;
+        MCH_EntityInfo info = MCH_EntityInfo.createInfo(missile);
+        io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer();
+        try {
+            new PacketEntityInfoSync(Collections.singletonList(info), world.time).encodeInto(null, buf);
+            PacketEntityInfoSync packet = new PacketEntityInfoSync();
+            packet.decodeInto(null, buf);
+            packet.handleClientSide(pilot);
+        } finally { buf.release(); }
+
+        MCH_EntityInfo contact = MCH_EntityInfoClientTracker.getEntityInfo(8602);
+        assertTrue(MCH_RenderRWR.isRadarContactVisible(emitter, pilot, contact, 1));
+        assertEquals(1, MCH_RenderRWR.cycleRadarSelection(pilot, emitter, 1, true));
+        assertEquals(1, MCH_RenderRWR.handleRadarTrackToggleKey(true, pilot, emitter));
+        MCH_WeaponParam aim = new MCH_WeaponParam();
+        aim.user = pilot;
+        aim.entity = emitter;
+        world.isRemote = true;
+        weapon.lock(aim);
+        assertEquals(8602, weapon.optionParameter1);
+        Method blocked = MCH_WeaponAAMissile.class.getDeclaredMethod("shouldBlockShotWithoutBvrRadarTrack", MCH_WeaponParam.class);
+        blocked.setAccessible(true);
+        assertEquals(Boolean.FALSE, blocked.invoke(weapon, aim));
+        // A newly tracked client entity may have no velocity until its first motion update.
+        MCH_EntityAAMissile local = new MCH_EntityAAMissile(world);
+        local.setEntityId(8602);
+        local.setPosition(contact.posX, contact.posY, contact.posZ);
+        local.setInfo(ammo.name, ammo);
+        world.loadedEntityList.add(local);
+        assertSame(contact, MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        local.motionZ = 2;
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        local.motionZ = 0;
+        local.shootingEntity = pilot;
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        world.loadedEntityList.remove(local);
+        contact.lastUpdateTime -= 2000;
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        contact.lastUpdateTime = System.currentTimeMillis();
+        ammo.canBeIntercepted = false;
+        assertNull(MCH_RenderRWR.getRadarHudTarget(emitter, pilot));
+        ammo.canBeIntercepted = true;
+        world.isRemote = false;
+        world.loadedEntityList.add(missile);
+        aim.option1 = weapon.optionParameter1;
+        new PacketRadarLockState(8601, 8602).handleServerSide(pilot);
+        Method valid = MCH_WeaponAAMissile.class.getDeclaredMethod("isValidServerTarget", MCH_WeaponParam.class, Entity.class);
+        valid.setAccessible(true);
+        assertEquals(Boolean.TRUE, valid.invoke(weapon, aim, missile));
+        missile.setPosition(0, 0, 1001);
+        assertEquals(Boolean.FALSE, valid.invoke(weapon, aim, missile));
+        missile.setPosition(0, 0, 800);
+        missile.motionZ = 2;
+        assertEquals(Boolean.FALSE, valid.invoke(weapon, aim, missile));
+        fighterInterception(missile, contact, aim, valid);
+        spaaInterception(missile, contact, aim, valid);
+    }
+
+    private void spaaInterception(MCH_EntityAAMissile missile, MCH_EntityInfo contact, MCH_WeaponParam aim, Method valid) throws Exception {
+        spaa.type = new MCH_TankInfo("test_spaa");
+        spaa.type.enableRadar = true;
+        spaa.worldObj = world;
+        spaa.riddenByEntity = pilot;
+        pilot.ridingEntity = aim.entity = spaa;
+        MCH_WeaponInfo ir = new MCH_WeaponInfo("test_spaa_ir");
+        ir.type = "aamissile";
+        ir.isHeatSeekerMissile = true;
+        ir.maxLockOnRange = 1000;
+        Vec3 origin = Vec3.createVectorHelper(0, 0, 0);
+        MCH_WeaponAAMissile launcher = new MCH_WeaponAAMissile(world, origin, 0, 0, ir.name, ir);
+        spaa.weapon = new MCH_WeaponSet(launcher);
+        Method accepts = MCH_RenderRWR.class.getDeclaredMethod("acceptsRadarTarget", MCH_EntityAircraft.class,
+            net.minecraft.entity.player.EntityPlayer.class, MCH_WeaponInfo.class, MCH_EntityInfo.class, boolean.class);
+        accepts.setAccessible(true);
+        world.isRemote = true;
+        spaa.toggleMissileMode(pilot);
+        assertFalse(MCH_EntityAircraft.isMissileMode(spaa, pilot));
+        ir.loadItemData("spaamissilemode", "true");
+        assertEquals(false, accepts.invoke(null, spaa, pilot, ir, contact, false));
+        spaa.toggleMissileMode(pilot);
+        assertTrue(MCH_EntityAircraft.isMissileMode(spaa, pilot));
+        ir.spaaMissileMode = false;
+        assertFalse(MCH_EntityAircraft.isMissileMode(spaa, pilot));
+        ir.spaaMissileMode = true;
+        assertEquals(false, accepts.invoke(null, spaa, pilot, ir, contact, true));
+        missile.getInfo().loadItemData("cruisemissile", "true");
+        assertEquals(true, accepts.invoke(null, spaa, pilot, ir, contact, true));
+        world.loadedEntityList.remove(missile);
+        contact.lastUpdateTime = System.currentTimeMillis();
+        assertEquals(true, accepts.invoke(null, spaa, pilot, ir, contact, false));
+        world.loadedEntityList.add(missile);
+        spaa.toggleMissileMode(pilot);
+        assertEquals(false, accepts.invoke(null, spaa, pilot, ir, contact, true));
+        world.isRemote = false;
+        aim.option2 = 0;
+        assertEquals(false, valid.invoke(launcher, aim, missile));
+        aim.option2 = 1 << 11;
+        assertEquals(true, valid.invoke(launcher, aim, missile));
+        ir.spaaMissileMode = false;
+        assertEquals(false, valid.invoke(launcher, aim, missile));
+        ir.spaaMissileMode = true;
+        missile.getInfo().cruiseMissile = false;
+        assertEquals(false, valid.invoke(launcher, aim, missile));
+        missile.getInfo().cruiseMissile = true;
+
+        MCH_WeaponInfo gun = new MCH_WeaponInfo("test_spaa_gun");
+        gun.type = "machinegun2";
+        java.lang.reflect.Field registry = MCH_WeaponInfoManager.class.getDeclaredField("map");
+        registry.setAccessible(true);
+        ((java.util.Map)registry.get(null)).put(gun.name, gun);
+        ((java.util.Map)registry.get(null)).put(ir.name, ir);
+        ir.enableChunkLoader = false;
+        launcher.canPlaySound = false;
+        assertTrue(launcher.shot(aim));
+        MCH_EntityAAMissile interceptor = (MCH_EntityAAMissile)world.loadedEntityList.get(world.loadedEntityList.size() - 1);
+        assertSame(missile, interceptor.targetEntity);
+        interceptor.onUpdate();
+        assertFalse(interceptor.isDead);
+        interceptor.setTargetEntity(null);
+        interceptor.onUpdate();
+        assertTrue(interceptor.isDead);
+        MCH_WeaponMachineGun2 cannon = new MCH_WeaponMachineGun2(world, origin, 0, 0, gun.name, gun);
+        cannon.onTurret = true;
+        cannon.canPlaySound = false;
+        spaa.weapon = new MCH_WeaponSet(cannon);
+        MCH_Config.IgnoreBulletHitList = new java.util.ArrayList();
+        for (int i = 0; i < 3; i++) {
+            gun.spaaMissileMode = i != 0;
+            aim.option2 = i == 1 ? 0 : 1 << 11;
+            assertTrue(cannon.shot(aim));
+            MCH_EntityBaseBullet round = (MCH_EntityBaseBullet)world.loadedEntityList.get(world.loadedEntityList.size() - 1);
+            assertEquals(i == 2, round.canBeCollidedEntity(missile));
+            missile.getInfo().cruiseMissile = false;
+            assertFalse(round.canBeCollidedEntity(missile));
+            missile.getInfo().cruiseMissile = true;
+            missile.getInfo().canBeIntercepted = false;
+            assertFalse(round.canBeCollidedEntity(missile));
+            missile.getInfo().canBeIntercepted = true;
+        }
+    }
+
+    private void fighterInterception(MCH_EntityAAMissile missile, MCH_EntityInfo contact, MCH_WeaponParam aim, Method valid) throws Exception {
+        MCH_WeaponInfo aam = new MCH_WeaponInfo("fighter_aam");
+        aam.type = "aamissile";
+        aam.activeRadar = true;
+        aam.isHeatSeekerMissile = false;
+        aam.maxLockOnRange = 1000;
+        MCH_WeaponAAMissile weapon = new MCH_WeaponAAMissile(world, Vec3.createVectorHelper(0, 0, 0), 0, 0, aam.name, aam);
+        emitter.weapon = new MCH_WeaponSet(weapon);
+        world.isRemote = true;
+        contact.lastUpdateTime = System.currentTimeMillis();
+        Method accepts = MCH_RenderRWR.class.getDeclaredMethod("acceptsRadarTarget", MCH_EntityAircraft.class,
+            net.minecraft.entity.player.EntityPlayer.class, MCH_WeaponInfo.class, MCH_EntityInfo.class, boolean.class);
+        accepts.setAccessible(true);
+        assertEquals(false, accepts.invoke(null, emitter, pilot, aam, contact, false));
+        assertEquals(false, accepts.invoke(null, emitter, pilot, aam, contact, true));
+        emitter.toggleMissileMode(pilot);
+        assertEquals(true, accepts.invoke(null, emitter, pilot, aam, contact, true));
+        world.loadedEntityList.remove(missile);
+        assertEquals(true, accepts.invoke(null, emitter, pilot, aam, contact, false));
+        Method ir = MCH_WeaponAAMissile.class.getDeclaredMethod("isSnapshotAirTarget", MCH_WeaponParam.class, MCH_EntityInfo.class);
+        ir.setAccessible(true);
+        assertEquals(true, ir.invoke(weapon, aim, contact));
+        emitter.toggleMissileMode(pilot);
+        assertEquals(false, ir.invoke(weapon, aim, contact));
+        world.loadedEntityList.add(missile);
+        world.isRemote = false;
+        assertEquals(false, valid.invoke(weapon, aim, missile));
+        aim.option2 = 1 << 11;
+        assertEquals(true, valid.invoke(weapon, aim, missile));
+        java.lang.reflect.Field registry = MCH_WeaponInfoManager.class.getDeclaredField("map");
+        registry.setAccessible(true);
+        ((java.util.Map)registry.get(null)).put(aam.name, aam);
+        weapon.canPlaySound = false;
+        aam.enableChunkLoader = false;
+        for (boolean radarShot : new boolean[]{true, false}) {
+            aam.activeRadar = radarShot;
+            aam.isHeatSeekerMissile = !radarShot;
+            assertTrue(weapon.shot(aim));
+            MCH_EntityAAMissile fired = (MCH_EntityAAMissile)world.loadedEntityList.get(world.loadedEntityList.size() - 1);
+            assertSame(missile, fired.targetEntity);
+            assertTrue(fired.usesServerTarget());
+            fired.setTargetEntity(target);
+            assertSame(missile, fired.targetEntity);
+            fired.onUpdate();
+            assertFalse(fired.isDead);
+            fired.setTargetEntity(null);
+            fired.onUpdate();
+            assertTrue(fired.isDead);
+        }
+        missile.shootingEntity = pilot;
+        assertEquals(false, valid.invoke(weapon, aim, missile));
+        missile.shootingEntity = null;
+        missile.getInfo().canBeIntercepted = false;
+        assertEquals(false, valid.invoke(weapon, aim, missile));
+        missile.getInfo().canBeIntercepted = true;
+        assertEquals(false, valid.invoke(weapon, aim, target));
+    }
+
+    private MCH_EntityAAMissile launchInterceptor(Entity target) {
+        MCH_WeaponInfo info = new MCH_WeaponInfo("test_interceptor");
+        info.canLockMissile = info.interceptIncomingMissiles = info.activeRadar = true;
+        info.enableChunkLoader = info.isHeatSeekerMissile = false;
+        info.maxLockOnRange = 2000;
+        info.maxLockOnAngle = info.maxDegreeOfMissile = 180;
+        info.rigidityTime = 10;
+        MCH_EntityAAMissile sam = new MCH_EntityAAMissile(world, 0, 10, 0, 0, 1, 0, 0, -90, 2);
+        sam.setInfo(info.name, info);
+        sam.shootingAircraft = ship;
+        sam.shootingEntity = pilot;
+        sam.setTargetEntity(target);
+        assertSame(target, sam.targetEntity);
+        return sam;
+    }
+
+    private void missedInterceptorsRetire() {
+        world.localTarget = null;
+        world.blocked = false;
+        MCH_EntityAAMissile inbound = new MCH_EntityAAMissile(world);
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("incoming");
+        ammo.canBeIntercepted = true;
+        inbound.setInfo(ammo.name, ammo);
+        inbound.setPosition(0, 10, 1995);
+        inbound.motionZ = -3;
+
+        MCH_EntityAAMissile first = launchInterceptor(inbound);
+        first.onUpdate();
+        assertFalse("Vertical launch at maximum range", first.isDead);
+        first.setTargetEntity(null);
+        assertTrue(first.usesServerTarget());
+        first.onUpdate();
+        assertTrue(first.isDead);
+
+        MCH_EntityAAMissile high = launchInterceptor(inbound);
+        high.setPosition(0, 2600, 0);
+        high.onUpdate();
+        assertTrue(high.isDead);
+
+        MCH_EntityAAMissile blind = launchInterceptor(null);
+        blind.onUpdate();
+        assertFalse(blind.isDead);
+        blind.setPosition(0, 10, 2550);
+        blind.onUpdate();
+        assertTrue("Out-of-range shot without an initial lock", blind.isDead);
+
+        MCH_EntityAAMissile missed = launchInterceptor(inbound);
+        for (int tick = 0; tick < 21; tick++) missed.onUpdate();
+        missed.setPosition(0, 10, 1970);
+        missed.onUpdate();
+        assertFalse(missed.isDead);
+        missed.setPosition(0, 10, 2060);
+        missed.onUpdate();
+        assertTrue("Opening after a close pass", missed.isDead);
+
+        MCH_EntityAAMissile stalled = launchInterceptor(inbound);
+        for (int tick = 0; tick < 500; tick++) {
+            stalled.setPosition(tick % 2, 10, 0);
+            stalled.onUpdate();
+        }
+        assertFalse(stalled.isDead);
+        stalled.onUpdate();
+        assertTrue("Circling interceptors have a finite lifetime", stalled.isDead);
+
+        MCH_EntityAAMissile duplicate = launchInterceptor(inbound);
+        inbound.setDead();
+        duplicate.onUpdate();
+        assertTrue("Another shot already destroyed the target", duplicate.isDead);
+
+        MCH_EntityAAMissile normal = launchInterceptor(emitter);
+        normal.setTargetEntity(null);
+        normal.onUpdate();
+        assertFalse("Aircraft engagements retain normal seeker behavior", normal.isDead);
+    }
+
+    private void flightLimits() {
+        MCH_WeaponInfo info = new MCH_WeaponInfo("flight_limit");
+        info.isHeatSeekerMissile = false;
+        info.gravity = 0;
+        MCH_EntityTvMissile tv = new MCH_EntityTvMissile(world);
+        tv.targeting = false;
+        for (MCH_EntityBaseBullet round : new MCH_EntityBaseBullet[] {
+            new MCH_EntityAAMissile(world), new MCH_EntityATMissile(world),
+            new MCH_EntityASMissile(world), tv, new MCH_EntityRocket(world)
+        }) {
+            info.enableChunkLoader = false;
+            round.setInfo(info.name, info);
+            // Exercise the rocket opt-in without requesting a real Forge ticket in TestWorld.
+            info.enableChunkLoader = round instanceof MCH_EntityRocket;
+            round.shootingEntity = pilot;
+            round.setPosition(0, 10, 0);
+            round.motionY = -4;
+            for (int tick = 0; tick < 1024; tick++) {
+                if (tick % 32 == 0) round.motionY = -round.motionY;
+                round.onUpdate();
+            }
+            assertFalse(round.getClass().getName() + " at tick " + round.getCountOnUpdate(), round.isDead);
+            round.onUpdate();
+            assertTrue("Vertical loop " + round.getClass().getName(), round.isDead);
+        }
+
+        info.enableChunkLoader = false;
+        MCH_EntityATMissile stuck = new MCH_EntityATMissile(world);
+        stuck.setInfo(info.name, info);
+        stuck.shootingEntity = pilot;
+        for (int i = 0; i < 101; i++) stuck.onUpdate();
+        assertTrue("Stationary seeker", stuck.isDead);
+
+        MCH_EntityASMissile glide = new MCH_EntityASMissile(world);
+        glide.setInfo(info.name, info);
+        glide.shootingEntity = pilot;
+        glide.motionZ = 0.25;
+        for (int tick = 0; tick < 6000; tick++) glide.onUpdate();
+        assertFalse("Slow GPS glide below distance limit", glide.isDead);
+        glide.onUpdate();
+        assertTrue("Flight time bounded even at low speed", glide.isDead);
+    }
+
+    private void shipSalvo() throws Exception {
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("test_salvo");
+        ammo.canBeIntercepted = true;
+        world.blocked = false;
+        pilot.rotationYaw = 0;
+        MCH_EntityGunner gunner = new MCH_EntityGunner(world);
+        gunner.setTeamName("blue");
+        int[] ids = MCH_EntityAAMissile.spawnTestSalvo(pilot, ship, ammo, "inbound", 900, 2, 16);
+        assertEquals(16, ids.length);
+        double previousX = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < ids.length; i++) {
+            MCH_EntityAAMissile target = (MCH_EntityAAMissile)world.getEntityByID(ids[i]);
+            assertTrue(target.posX < previousX);
+            previousX = target.posX;
+            assertEquals(900, target.getDistance(ship.posX, ship.posY + 16, ship.posZ), 0.001);
+            assertTrue(target.isIncomingMissileFor(ship, pilot));
+            assertTrue(gunner.isHostileMissile(target, ship));
+            assertFalse(gunner.isHostileMissile(target, emitter));
+            if (i < 10) {
+                assertTrue(target.attackEntityFrom(net.minecraft.util.DamageSource.causeThrownDamage(emitter, pilot), 1));
+            } else if (i == 10) {
+                target.setDead();
+                target.setDead();
+            } else {
+                for (int t = 0; t < 460 && !target.isDead; t++) target.onUpdate();
+            }
+            assertTrue(target.isDead);
+        }
+        assertTrue(pilot.message, pilot.message.contains("10/16 intercepted, 5 missed, 0 blocked, 1 cancelled"));
+        assertNull(MCH_EntityAAMissile.spawnTestSalvo(pilot, ship, ammo, "inbound", 450, 2, 17));
+
+        // Stop still finds the rest of the salvo after the first missile was destroyed.
+        int[] second = MCH_EntityAAMissile.spawnTestSalvo(pilot, ship, ammo, "dive", 600, 3, 4);
+        world.getEntityByID(second[0]).setDead();
+        MCH_Command command = new MCH_Command();
+        java.lang.reflect.Field active = MCH_Command.class.getDeclaredField("missileTests");
+        active.setAccessible(true);
+        ((Map)active.get(command)).put(pilot, second);
+        Method execute = MCH_Command.class.getDeclaredMethod("executeMissileTest",
+            net.minecraft.command.ICommandSender.class, String[].class);
+        execute.setAccessible(true);
+        try {
+            execute.invoke(command, pilot, new String[]{"msltest", "salvo", "8", "900", "2"});
+            fail("A second salvo must wait for all active targets");
+        } catch (InvocationTargetException expected) {
+            assertTrue(expected.getCause().getMessage().contains("test is active"));
+        }
+        execute.invoke(command, pilot, new String[]{"msltest", "stop"});
+        for (int id : second) assertTrue(world.getEntityByID(id).isDead);
+        assertTrue(pilot.message.contains("Removed 3"));
+
+        int before = world.loadedEntityList.size();
+        world.rejectSpawnAt = before + 2;
+        assertNull(MCH_EntityAAMissile.spawnTestSalvo(pilot, ship, ammo, "cross", 450, 2, 4));
+        assertEquals(before + 2, world.loadedEntityList.size());
+        for (int i = before; i < before + 2; i++) assertTrue(((Entity)world.loadedEntityList.get(i)).isDead);
+        world.rejectSpawnAt = -1;
+    }
+
+    private void trainingMissilesFlyAndRetire() throws Exception {
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("test_target");
+        ammo.canBeIntercepted = true;
+        ammo.enableChunkLoader = ammo.isHeatSeekerMissile = false;
+        pilot.rotationYaw = 0;
+        world.localTarget = null;
+        world.blocked = false;
+        ammo.acceleration = 0.6F;
+        ammo.speedFactor = 0.076F;
+        ammo.speedFactorStartTick = 5;
+        ammo.speedFactorEndTick = 56;
+        MCH_EntityAAMissile automatic = MCH_EntityAAMissile.spawnTestTarget(pilot, ship, ammo, "inbound", 900, 0);
+        assertEquals(0.6, automatic.acceleration, 0.0001);
+        for (int i = 0; i < 60; i++) {
+            ++automatic.ticksExisted; // Normally advanced by World before onUpdate.
+            automatic.onUpdate();
+        }
+        assertEquals(4.4, automatic.acceleration, 0.0001);
+        assertEquals(4.4, Math.hypot(automatic.motionY, automatic.motionZ), 0.0001);
+        automatic.setDead();
+        for (String profile : new String[]{"inbound", "cross", "dive"}) {
+            MCH_EntityAAMissile test = MCH_EntityAAMissile.spawnTestTarget(pilot, ship, ammo, profile, 450, 2);
+            assertTrue(test.isTestFor(pilot));
+            assertTrue(test.isIncomingMissileFor(ship, pilot));
+            assertSame(ship, test.targetEntity);
+            assertEquals(0, test.getPower());
+            assertTrue(test.checkValid());
+            assertTrue(test.motionZ < 0 && test.motionY < 0);
+            assertEquals("cross".equals(profile), test.motionX > 0);
+            assertEquals("dive".equals(profile), test.motionY < -1);
+            for (int tick = 0; tick < 250 && !test.isDead; tick++) {
+                ++test.ticksExisted;
+                test.onUpdate();
+            }
+            assertEquals(2.0, test.acceleration, 0.0001);
+            assertTrue(test.isDead);
+            assertTrue(pilot.message, pilot.message.contains("missed"));
+        }
+        MCH_EntityAAMissile slow = MCH_EntityAAMissile.spawnTestTarget(pilot, ship, ammo, "inbound", 2000, 1);
+        pilot.message = "";
+        for (int tick = 0; tick < 2100 && !slow.isDead; tick++) slow.onUpdate();
+        assertTrue(slow.isDead && slow.getCountOnUpdate() > 1900);
+        assertTrue(pilot.message, pilot.message.contains("missed"));
+
+        MCH_EntityAAMissile hit = MCH_EntityAAMissile.spawnTestTarget(pilot, ship, ammo, "inbound", 450, 2);
+        assertTrue(hit.attackEntityFrom(net.minecraft.util.DamageSource.causeThrownDamage(emitter, pilot), 1));
+        assertTrue(hit.isDead);
+        assertTrue(pilot.message.contains("intercepted"));
+        MCH_EntityAAMissile proximity = MCH_EntityAAMissile.spawnTestTarget(pilot, ship, ammo, "cross", 450, 2);
+        Method intercepted = MCH_EntityAAMissile.class.getDeclaredMethod("onIntercepted");
+        intercepted.setAccessible(true);
+        pilot.message = "";
+        intercepted.invoke(proximity);
+        assertTrue(proximity.isDead);
+        assertTrue(pilot.message.contains("intercepted"));
+        MCH_EntityAAMissile blocked = MCH_EntityAAMissile.spawnTestTarget(pilot, ship, ammo, "inbound", 450, 2);
+        world.blocked = true;
+        blocked.onUpdate();
+        assertTrue(blocked.isDead);
+        assertTrue(pilot.message.contains("terrain"));
+        MCH_EntityAAMissile cancelled = MCH_EntityAAMissile.spawnTestTarget(pilot, ship, ammo, "dive", 450, 2);
+        pilot.ridingEntity = null;
+        cancelled.onUpdate();
+        assertTrue(cancelled.isDead);
+        assertTrue(pilot.message.contains("cancelled"));
     }
 
     private void shipSamAcquiresAndRequiresFireControlTrack() throws Exception {
@@ -163,6 +655,163 @@ public class MCH_RadarSignatureTest {
         assertEquals(Boolean.TRUE, valid.invoke(missile, aim, target));
         new PacketRadarLockState(8401, -1).handleServerSide(pilot);
         assertEquals(Boolean.FALSE, valid.invoke(missile, aim, target));
+        shipMissileInterception(info, missile, aim, valid);
+        simultaneousShipIllumination(info, missile, aim);
+    }
+
+    private void simultaneousShipIllumination(MCH_WeaponInfo info, MCH_WeaponAAMissile launcher,
+                                              MCH_WeaponParam aim) throws Exception {
+        assertEquals(0, ship.type.radarIlluminationChannels);
+        ship.type.loadItemData("radarilluminationchannels", "3");
+        assertEquals(3, ship.type.radarIlluminationChannels);
+        info.semiActiveRadar = true;
+        info.activeRadar = false;
+        info.maxLockOnRange = 1400;
+        ship.weapon = new MCH_WeaponSet(launcher);
+        launcher.canPlaySound = false;
+        info.enableChunkLoader = false;
+        java.lang.reflect.Field registry = MCH_WeaponInfoManager.class.getDeclaredField("map");
+        registry.setAccessible(true);
+        ((java.util.Map)registry.get(null)).put(info.name, info);
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("salvo");
+        ammo.canBeIntercepted = true;
+        MCH_EntityAAMissile[] targets = new MCH_EntityAAMissile[4];
+        MCH_EntityAAMissile[] rounds = new MCH_EntityAAMissile[3];
+        aim.option2 = 0x100;
+        world.localTarget = null;
+        for (int i = 0; i < targets.length; i++) {
+            MCH_EntityAAMissile incoming = targets[i] = new MCH_EntityAAMissile(world);
+            incoming.setEntityId(8700 + i);
+            incoming.setInfo(ammo.name, ammo);
+            incoming.setPosition(50 * i, 50, 900);
+            incoming.motionZ = -4;
+            world.loadedEntityList.add(incoming);
+            aim.option1 = incoming.getEntityId();
+            assertFalse("Initial hard lock required", launcher.shot(aim));
+            new PacketRadarLockState(8401, aim.option1).handleServerSide(pilot);
+            if (i == 3) {
+                assertFalse(launcher.shot(aim));
+                assertTrue(pilot.message.contains("channels busy"));
+            } else {
+                assertTrue(launcher.shot(aim));
+                rounds[i] = (MCH_EntityAAMissile)world.loadedEntityList.get(world.loadedEntityList.size() - 1);
+            }
+        }
+        aim.option1 = targets[0].getEntityId();
+        new PacketRadarLockState(8401, aim.option1).handleServerSide(pilot);
+        assertTrue("Follow-up shares a channel", launcher.shot(aim));
+        new PacketRadarLockState(8401, -1).handleServerSide(pilot);
+        for (int i = 0; i < rounds.length; i++) {
+            rounds[i].onUpdate();
+            assertSame(targets[i], rounds[i].targetEntity);
+        }
+        aim.option1 = targets[3].getEntityId();
+        new PacketRadarLockState(8401, aim.option1).handleServerSide(pilot);
+        rounds[0].setDead();
+        assertFalse("Second round still tracking", launcher.shot(aim));
+        world.loadedEntityList.remove(rounds[1]);
+        assertTrue("Unloaded round frees its channel", launcher.shot(aim));
+        ship.type.enableRadar = false;
+        rounds[2].onUpdate();
+        assertNull(rounds[2].targetEntity);
+        ship.type.enableRadar = true;
+        // An aircraft shot must also ignore subsequent target changes, including
+        // the legacy client retarget packet used by single-channel launchers.
+        java.lang.reflect.Field box = Entity.class.getField("boundingBox");
+        box.setAccessible(true);
+        box.set(ship, AxisAlignedBB.getBoundingBox(-5, 0, -10, 5, 10, 10));
+        box.set(target, AxisAlignedBB.getBoundingBox(-2, 48, 248, 2, 52, 252));
+        target.posY = 50;
+        aim.option1 = target.getEntityId();
+        new PacketRadarLockState(8401, aim.option1).handleServerSide(pilot);
+        assertTrue(launcher.shot(aim));
+        MCH_EntityAAMissile aircraftShot = (MCH_EntityAAMissile)world.loadedEntityList.get(world.loadedEntityList.size() - 1);
+        new PacketRadarLockState(8401, targets[0].getEntityId()).handleServerSide(pilot);
+        new PacketLockTarget(targets[0].getEntityId(), aircraftShot.getEntityId()).handleServerSide(pilot);
+        aircraftShot.onUpdate();
+        assertSame(target, aircraftShot.targetEntity);
+        target.posZ = 2500;
+        aircraftShot.onUpdate();
+        assertNull(aircraftShot.targetEntity);
+    }
+
+    private void shipMissileInterception(MCH_WeaponInfo info, MCH_WeaponAAMissile launcher,
+                                         MCH_WeaponParam aim, Method valid) throws Exception {
+        MCH_EntityAAMissile inbound = new MCH_EntityAAMissile(world);
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("incoming");
+        inbound.setInfo(ammo.name, ammo);
+        inbound.setEntityId(8501);
+        inbound.setPosition(0, 10, 200);
+        inbound.motionZ = -4;
+        world.loadedEntityList.add(inbound);
+        info.canLockMissile = info.interceptIncomingMissiles = true;
+        aim.option1 = inbound.getEntityId();
+        new PacketRadarLockState(8401, 8501).handleServerSide(pilot);
+        assertEquals(Boolean.FALSE, valid.invoke(launcher, aim, inbound));
+        ammo.canBeIntercepted = true;
+        assertEquals(Boolean.TRUE, valid.invoke(launcher, aim, inbound));
+        aim.option2 = 0;
+        assertEquals(Boolean.FALSE, valid.invoke(launcher, aim, inbound));
+
+        MCH_EntityAAMissile launched = new MCH_EntityAAMissile(world);
+        launched.setInfo(info.name, info);
+        launched.shootingAircraft = ship;
+        launched.shootingEntity = pilot;
+        launched.setDataLinkRelayMode(true);
+        launched.setTargetEntity(inbound);
+        world.loadedEntityList.add(launched);
+        new PacketLockTarget(0, launched.getEntityId()).handleServerSide(pilot);
+        new PacketLockTargetBVR(launched.getEntityId(), 8501, 0, 10, 200).handleServerSide(pilot);
+        assertSame(inbound, launched.targetEntity);
+        new PacketRadarLockState(8401, -1).handleServerSide(pilot);
+        assertEquals(Boolean.FALSE, valid.invoke(launcher, aim, inbound));
+
+        aim.option2 = 0x300;
+        assertEquals(Boolean.FALSE, valid.invoke(launcher, aim, inbound));
+        info.semiActiveRadar = false;
+        info.activeRadar = true;
+        assertEquals(Boolean.TRUE, valid.invoke(launcher, aim, inbound));
+        info.maxLockOnRange = 2000;
+        inbound.setPosition(0, 0, 1995);
+        assertEquals(Boolean.TRUE, valid.invoke(launcher, aim, inbound));
+        Method inRange = MCH_EntityAAMissile.class.getDeclaredMethod("withinInterceptorRange");
+        inRange.setAccessible(true);
+        assertEquals(Boolean.TRUE, inRange.invoke(launched));
+        inbound.setPosition(0, 0, 2001);
+        assertEquals(Boolean.FALSE, inRange.invoke(launched));
+        assertEquals(Boolean.FALSE, valid.invoke(launcher, aim, inbound));
+        inbound.setPosition(0, 10, 200);
+        inbound.motionZ = 4;
+        assertEquals(Boolean.FALSE, valid.invoke(launcher, aim, inbound));
+        inbound.motionZ = -4;
+        ammo.canBeIntercepted = false;
+        assertEquals(Boolean.FALSE, valid.invoke(launcher, aim, inbound));
+
+        // The independent IR seeker must filter before choosing the closest contact.
+        MCH_WeaponInfo ir = new MCH_WeaponInfo("test_ship_ir");
+        ir.type = "aamissile";
+        ir.canLockMissile = ir.interceptIncomingMissiles = ir.isHeatSeekerMissile = true;
+        ir.enableOffAxis = true;
+        ir.maxLockOnRange = 550;
+        ir.maxLockOnAngle = 35;
+        MCH_WeaponAAMissile seeker = new MCH_WeaponAAMissile(world,
+            Vec3.createVectorHelper(0, 0, 0), 0, 0, ir.name, ir);
+        java.lang.reflect.Field box = Entity.class.getField("boundingBox");
+        box.setAccessible(true);
+        box.set(pilot, AxisAlignedBB.getBoundingBox(-1, 0, -1, 1, 1, 1));
+        ship.weapon = new MCH_WeaponSet(seeker);
+        MCH_EntityInfoClientTracker.resetTracker();
+        world.isRemote = true;
+        world.localTarget = inbound;
+        seeker.lock(aim);
+        assertNull(seeker.guidanceSystem.getLockingEntity());
+        ammo.canBeIntercepted = true;
+        seeker.lock(aim);
+        assertSame(inbound, seeker.guidanceSystem.getLockingEntity());
+        inbound.motionZ = 4;
+        seeker.lock(aim);
+        assertNull(seeker.guidanceSystem.getLockingEntity());
+        world.isRemote = false;
     }
 
     private void selectedAirContactSupportsActiveDatalink() throws Exception {
@@ -492,6 +1141,7 @@ public class MCH_RadarSignatureTest {
         emitter = (TestPlane)allocator.allocateInstance(TestPlane.class);
         target = (TestPlane)allocator.allocateInstance(TestPlane.class);
         ship = (TestShip)allocator.allocateInstance(TestShip.class);
+        spaa = (TestTank)allocator.allocateInstance(TestTank.class);
         pilot = (TestPilot)allocator.allocateInstance(TestPilot.class);
         pilot.worldObj = emitter.worldObj = target.worldObj = world;
         emitter.setEntityId(8101);
@@ -701,7 +1351,8 @@ public class MCH_RadarSignatureTest {
     private static class TestPilot extends EntityPlayerMP {
         TestPilot() { super(null, null, null, null); }
         @Override public Team getTeam() { return null; }
-        @Override public void addChatMessage(net.minecraft.util.IChatComponent message) { }
+        String message;
+        @Override public void addChatMessage(net.minecraft.util.IChatComponent text) { message = text.getUnformattedText(); }
     }
 
     private static class TestPlane extends MCP_EntityPlane {
@@ -711,6 +1362,17 @@ public class MCH_RadarSignatureTest {
         TestPlane(World world) { super(world); }
         @Override public MCP_PlaneInfo getAcInfo() { return type; }
         @Override public boolean isRadarEnabledRuntime() { return true; }
+        @Override public int getSeatNum() { return 0; }
+        @Override public Entity getRiddenByEntity() { return riddenByEntity; }
+    }
+
+    private static class TestTank extends MCH_EntityTank {
+        MCH_TankInfo type;
+        MCH_WeaponSet weapon;
+        TestTank(World world) { super(world); }
+        @Override public int getCurrentWeaponID(Entity user) { return 0; }
+        @Override public MCH_TankInfo getAcInfo() { return type; }
+        @Override public MCH_WeaponSet getCurrentWeapon(Entity user) { return weapon; }
         @Override public int getSeatNum() { return 0; }
         @Override public Entity getRiddenByEntity() { return riddenByEntity; }
     }
@@ -729,6 +1391,12 @@ public class MCH_RadarSignatureTest {
     private static class TestWorld extends World {
         ChunkProviderClient chunks;
         @Override public IChunkProvider getChunkProvider() { return chunks; }
+        int rejectSpawnAt = -1;
+        @Override public boolean spawnEntityInWorld(Entity entity) {
+            return loadedEntityList.size() != rejectSpawnAt && loadedEntityList.add(entity);
+        }
+        @Override public boolean blockExists(int x, int y, int z) { return true; }
+        @Override protected boolean chunkExists(int x, int z) { return false; }
         long time;
         Entity localTarget;
         boolean blocked;

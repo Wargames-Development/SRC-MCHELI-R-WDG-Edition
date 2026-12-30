@@ -90,6 +90,7 @@ public class MCH_EntityATMissile extends MCH_EntityBaseBullet implements MCH_IEn
 
     public void onUpdate() {
         super.onUpdate();
+        if (isDead) return;
         spawnMissileTrail(4, 3.5F);
 
         if (!worldObj.isRemote && this.getInfo() != null) {

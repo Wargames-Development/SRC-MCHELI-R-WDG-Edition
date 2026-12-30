@@ -311,7 +311,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             MCH_WeaponSet gpsWeapon = ac.getCurrentWeapon(player);
             boolean gpsWaypointMode = mcheli.MCH_VehicleControls.usesGpsWaypoints(gpsWeapon);
             if (gpsWaypointMode) {
-                ac.currentWeaponUnlock(player);
+                if (!gpsWeapon.getInfo().usesGpsLaserGuidance()) ac.currentWeaponUnlock(player);
                 if (this.KeyFireControlLock.isKeyDown()) {
                     if (mcheli.MCH_VehicleControls.toggleGpsWaypoint(player)) playSoundOK();
                     else playSoundNG();
@@ -324,7 +324,9 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                     } catch (LinkageError incompatible) {
                         MCH_GPSPosition.clientSet(0, 0, 0, false, player);
                     }
-                }            } else if (armCurrentWeapon) {
+                }
+            }
+            if (!gpsWaypointMode && armCurrentWeapon) {
                 // ARM窄频使用RWR目标层锁定，不走常规武器锁定与雷达STT上报
                 ac.currentWeaponUnlock(player);
                 MCH_RenderRWR.clearRadarTrackForArmMode(ac);
@@ -350,7 +352,7 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
                 } else if (laser.targeting) {
                     ac.currentWeaponLock(player);
                 }
-            } else {
+            } else if (!gpsWaypointMode) {
                 if (lockKeyPress || automaticIrSeeker) {
                     ac.currentWeaponLock(player);
                     if (lockKeyPress) {
@@ -395,12 +397,24 @@ public abstract class MCH_AircraftClientTickHandler extends MCH_ClientTickHandle
             if (next >= 0 && next <= Byte.MAX_VALUE && next != ac.getCurrentWeaponID(player)) {
                 pc.switchWeapon = (byte) next;
                 ac.currentWeaponUnlock(player);
+                boolean intercepting = MCH_EntityAircraft.isMissileMode(ac, player);
                 ac.switchWeapon(player, next);
+                if (intercepting && !MCH_EntityAircraft.isMissileMode(ac, player)) {
+                    ac.toggleMissileMode(player);
+                    MCH_RenderRWR.clearRadarTrackForArmMode(ac);
+                    MCH_RenderLeadCircle.clearFireControlLock();
+                }
                 send = true;
             } else if (this.KeySwWeaponMode.isKeyDown() && !sharesCountermeasureBinding(ac, MCH_Config.KeySwWeaponMode.prmInt)) {
                 MCH_WeaponSet ws = ac.getCurrentWeapon(player);
                 MCH_WeaponInfo info = ws != null ? ws.getInfo() : null;
-                if (canToggleDataLink(info)) {
+                if (MCH_VehicleControls.isVehicleModifierHeld() && ac.supportsMissileMode(player, info)) {
+                    ac.toggleMissileMode(player);
+                    MCH_RenderRWR.clearRadarTrackForArmMode(ac);
+                    MCH_RenderLeadCircle.clearFireControlLock();
+                    ac.currentWeaponUnlock(player);
+                    playSoundOK();
+                } else if (canToggleDataLink(info)) {
                     ws.toggleDataLinkMode();
                     playSoundOK();
                 } else {

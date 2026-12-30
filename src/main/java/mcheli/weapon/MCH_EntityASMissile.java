@@ -55,6 +55,7 @@ public class MCH_EntityASMissile extends MCH_EntityBaseBullet implements MCH_IEn
 
     public void onUpdate() {
         super.onUpdate();
+        if (isDead) return;
         if (!this.launchPosInitialized) {
             this.launchPosX = this.posX;
             this.launchPosY = this.posY;
@@ -79,7 +80,11 @@ public class MCH_EntityASMissile extends MCH_EntityBaseBullet implements MCH_IEn
                     guideApexGpsMissile();
                     return;
                 }
-                if (!gpsGuidanceReleased && getInfo().isGPSMissile && !getInfo().lockEntity) {
+                boolean gpsLaser = getInfo().usesGpsLaserGuidance();
+                if (gpsLaser && guideToAircraftLaser()) return;
+                // With a dual-mode store, LockEntity applies to the pod, never to an autonomous search.
+                boolean seekEntity = getInfo().lockEntity && !gpsLaser;
+                if (!gpsGuidanceReleased && getInfo().isGPSMissile && !seekEntity) {
                     double dx = originTargetPosX - this.posX;
                     double dy = originTargetPosY - this.posY;
                     double dz = originTargetPosZ - this.posZ;
@@ -91,7 +96,7 @@ public class MCH_EntityASMissile extends MCH_EntityBaseBullet implements MCH_IEn
                 if (gpsGuidanceReleased) {
                     return;
                 }
-                if (getInfo().lockEntity) {
+                if (seekEntity) {
                     int range = getInfo().maxLockOnRange;
                     for (Object obj : super.worldObj.getEntitiesWithinAABBExcludingEntity(this, super.boundingBox.expand(100, 100, 100))) {
                         if (!(obj instanceof Entity)) {
@@ -141,7 +146,7 @@ public class MCH_EntityASMissile extends MCH_EntityBaseBullet implements MCH_IEn
             e.motionY = super.motionY * 0.5D / 2.0D + (double) ((super.rand.nextFloat() - 0.5F) * RANDOM / 2.0F);
             e.motionZ = super.motionZ * 0.5D + (double) ((super.rand.nextFloat() - 0.5F) * RANDOM);
             e.setBomblet();
-            super.worldObj.spawnEntityInWorld(e);
+            e.spawnProjectile();
         }
 
     }
@@ -153,6 +158,20 @@ public class MCH_EntityASMissile extends MCH_EntityBaseBullet implements MCH_IEn
     @Override
     public boolean canLockEntity(Entity var1) {
         return false;
+    }
+
+    private boolean guideToAircraftLaser() {
+        MCH_LaserStateStore.LaserState spot = MCH_LaserTargeting.terminalSpot(
+            getInfo(), getCountOnUpdate(), shootingEntity.getEntityId(), worldObj.getTotalWorldTime(), worldObj);
+        if (spot == null || shootingAircraft == null || shootingAircraft.isDead || shootingEntity.isDead
+                || shootingEntity.worldObj != worldObj
+                || MCH_EntityAircraft.getAircraft_RiddenOrControl(shootingEntity) != shootingAircraft
+                || MCH_LaserTargeting.isLaserPointJammed(worldObj, spot.x, spot.y, spot.z)) {
+            return false;
+        }
+        // Leave the original coordinates intact for loss of illumination.
+        guidanceToPos(spot.x, spot.y, spot.z);
+        return true;
     }
 
     private void guideApexGpsMissile() {

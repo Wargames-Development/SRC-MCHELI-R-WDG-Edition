@@ -2082,6 +2082,7 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
     public abstract void onUpdateAircraft();
 
     public void onUpdate() {
+        if (missileModePilot != null && !isMissileMode(this, missileModePilot)) missileModePilot = null;
         if (!super.worldObj.isRemote && !this.pendingSeatCreationId.isEmpty()) {
             if (!this.finishSeatCreationAfterSpawn()) {
                 MCH_Lib.Log(this, "[Placement] Removing aircraft after dependent seat creation failed: id=%d, type=%s",
@@ -6449,17 +6450,19 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         return mount.minYaw <= -360.0F && mount.maxYaw >= 360.0F && mount.minPitch < mount.maxPitch ? mount : null;
     }
 
-    /** Slots follow definition order and page with the current selection. */
+    /** Page through the same seat-filtered order used for weapon cycling. */
     public int getWeaponBarSlots(Entity entity, int[] slots) {
-        if (slots.length == 0) return 0;
-        int selected = getCurrentWeaponID(entity);
+        MCH_AircraftInfo info = getAcInfo();
+        if (slots.length == 0 || info == null) return 0;
+        int selected = info.weaponBarPosition(getCurrentWeaponID(entity));
         int preceding = 0;
-        for (int id = 0; id < selected; id++) {
-            if (canSelectWeapon(entity, id)) preceding++;
+        for (int i = 0; i < selected; i++) {
+            if (canSelectWeapon(entity, info.weaponBarId(i))) preceding++;
         }
         int skip = preceding / slots.length * slots.length;
         int count = 0;
-        for (int id = 0; id < getWeaponNum() && count < slots.length; id++) {
+        for (int i = 0; i < getWeaponNum() && count < slots.length; i++) {
+            int id = info.weaponBarId(i);
             if (canSelectWeapon(entity, id) && skip-- <= 0) slots[count++] = id;
         }
         return count;
@@ -6473,14 +6476,16 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
         if (sid < 0) {
             return -1;
         }
-        int id = getCurrentWeaponID(entity);
+        int position = getAcInfo().weaponBarPosition(getCurrentWeaponID(entity));
+        int id = -1;
         int i;
         for (i = 0; i < getWeaponNum(); i++) {
             if (step >= 0) {
-                id = (id + 1) % getWeaponNum();
+                position = (position + 1) % getWeaponNum();
             } else {
-                id = (id > 0) ? (id - 1) : (getWeaponNum() - 1);
+                position = position > 0 ? position - 1 : getWeaponNum() - 1;
             }
+            id = getAcInfo().weaponBarId(position);
             if (canSelectWeapon(entity, id)) break;
         }
         if (i >= getWeaponNum()) {
@@ -7224,6 +7229,33 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
             if (VehicleHudProfile.isMbtOrIfv(this)) return false;
         }
         return getIsGunnerMode(player);
+    }
+
+    // Local selection only. Each shot is checked independently on the server.
+    private Entity missileModePilot;
+
+    public boolean isRadarTank() {
+        return this instanceof MCH_EntityTank && getAcInfo() != null && getAcInfo().enableRadar;
+    }
+
+    public boolean supportsMissileMode(Entity pilot, MCH_WeaponInfo info) {
+        return info != null && pilot != null && isPilot(pilot)
+            && (this instanceof mcheli.plane.MCP_EntityPlane || (info.spaaMissileMode && isRadarTank()))
+            && (info.isGun() || info.isFighterInterceptor());
+    }
+
+    public static boolean isMissileMode(Entity vehicle, Entity pilot) {
+        if (!(vehicle instanceof MCH_EntityAircraft) || pilot == null) return false;
+        MCH_EntityAircraft ac = (MCH_EntityAircraft)vehicle;
+        if (ac.missileModePilot != pilot) return false;
+        MCH_WeaponSet ws = ac.getCurrentWeapon(pilot);
+        return ws != null && ac.supportsMissileMode(pilot, ws.getInfo());
+    }
+
+    public void toggleMissileMode(Entity pilot) {
+        if (!worldObj.isRemote || pilot == null || !isPilot(pilot)) return;
+        MCH_WeaponSet ws = getCurrentWeapon(pilot);
+        missileModePilot = missileModePilot == null && ws != null && supportsMissileMode(pilot, ws.getInfo()) ? pilot : null;
     }
 
     public boolean isPilot(Entity player) {

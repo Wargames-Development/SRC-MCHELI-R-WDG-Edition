@@ -137,7 +137,109 @@ public class MCH_ProjectileCollisionTest {
         assertFalse(round.canBeCollidedEntity(missile));
     }
 
+    @Test public void interceptorRequiresInboundOptedInMissilesInBothCollisionOrders() {
+        TestWorld world = new TestWorld();
+        MCH_Config.IgnoreBulletHitList = new ArrayList();
+        MCH_EntityAAMissile interceptor = new MCH_EntityAAMissile(world);
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("interceptor");
+        weapon.loadItemData("CanLockMissile", "true");
+        weapon.loadItemData("InterceptIncomingMissiles", "true");
+        weapon.loadItemData("AirTargetsOnly", "true");
+        weapon.canBeIntercepted = true;
+        assertTrue(weapon.interceptIncomingMissiles);
+        interceptor.setInfo("interceptor", weapon);
+        interceptor.shootingAircraft = new MCH_EntityGunner(world);
+        interceptor.shootingEntity = interceptor.shootingAircraft;
+        MCH_EntityASMissile incoming = new MCH_EntityASMissile(world);
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("missile");
+        incoming.setInfo("missile", ammo);
+        incoming.setPosition(100, 0, 0);
+        incoming.motionX = -4;
+        interceptor.setTargetEntity(incoming);
+        assertNull(interceptor.targetEntity);
+        assertFalse(interceptor.canBeCollidedEntity(incoming));
+        assertFalse(incoming.canBeCollidedEntity(interceptor));
+        ammo.canBeIntercepted = true;
+        incoming.motionX = 4;
+        interceptor.setTargetEntity(incoming);
+        assertNull(interceptor.targetEntity);
+        incoming.motionX = -4;
+        incoming.isBomblet = 1;
+        interceptor.setTargetEntity(incoming);
+        assertNull(interceptor.targetEntity);
+        incoming.isBomblet = 0;
+        incoming.shootingAircraft = interceptor.shootingAircraft;
+        interceptor.setTargetEntity(incoming);
+        assertNull(interceptor.targetEntity);
+        incoming.shootingAircraft = null;
+        interceptor.setTargetEntity(incoming);
+        assertSame(incoming, interceptor.targetEntity);
+        assertTrue(interceptor.canBeCollidedEntity(incoming));
+        ammo.canBeIntercepted = false;
+        assertFalse(interceptor.canBeCollidedEntity(incoming));
+        interceptor.guidanceToTarget(100, 0, 0);
+        assertNull(interceptor.targetEntity);
+    }
+
+    @Test public void interceptorLeadsCrossingTargetAndKeepsRealContactInCone() {
+        TestWorld world = new TestWorld();
+        MCH_EntityAAMissile interceptor = new MCH_EntityAAMissile(world);
+        MCH_WeaponInfo weapon = new MCH_WeaponInfo("interceptor");
+        weapon.interceptIncomingMissiles = weapon.canLockMissile = true;
+        weapon.loadItemData("PredictTargetPos", "true");
+        weapon.turningFactor = 1;
+        weapon.maxDegreeOfMissile = 30;
+        interceptor.setInfo("interceptor", weapon);
+        interceptor.shootingAircraft = new MCH_EntityGunner(world);
+        interceptor.motionX = interceptor.acceleration = 5;
+        MCH_EntityATMissile target = new MCH_EntityATMissile(world);
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("incoming");
+        ammo.canBeIntercepted = true;
+        target.setInfo("incoming", ammo);
+        target.setPosition(100, 0, 0);
+        target.motionX = -1;
+        target.motionZ = 1.5;
+        target.accelerationFactor = 2;
+        interceptor.setTargetEntity(target);
+        interceptor.guidanceToTarget(100, 0, 0);
+        assertSame(target, interceptor.targetEntity);
+        // Both paths meet at (66.67, 0, 50) after 16.67 ticks.
+        assertEquals(4, interceptor.motionX, 1E-5);
+        assertEquals(3, interceptor.motionZ, 1E-5);
+        interceptor.motionX = 5;
+        interceptor.motionZ = 0;
+        weapon.predictTargetPos = false;
+        interceptor.guidanceToTarget(100, 0, 0);
+        assertEquals(0, interceptor.motionZ, 1E-5);
+    }
+
+    @Test public void missileFuseUsesOnlyThisTicksClosestApproach() {
+        TestWorld world = new TestWorld();
+        MCH_EntityAAMissile interceptor = new MCH_EntityAAMissile(world);
+        interceptor.motionX = 5;
+        MCH_EntityASMissile target = new MCH_EntityASMissile(world);
+        target.motionX = -10;
+        target.setPosition(100, 0, 0);
+        assertEquals(-1, interceptor.missileFuseTime(target, 18), 0);
+        target.setPosition(12, 0, 3);
+        assertEquals(0.8D, interceptor.missileFuseTime(target, 4), 1E-6);
+        assertEquals(-1, interceptor.missileFuseTime(target, 2), 0);
+    }
+
+    @Test public void cancelledMissileSpawnRunsDeathCleanup() {
+        TestWorld world = new TestWorld();
+        MCH_EntityATMissile missile = new MCH_EntityATMissile(world);
+        assertFalse(missile.spawnProjectile());
+        assertTrue(missile.isDead);
+        world.allowSpawn = true;
+        MCH_EntityASMissile accepted = new MCH_EntityASMissile(world);
+        assertTrue(accepted.spawnProjectile());
+        assertFalse(accepted.isDead);
+    }
+
     private static final class TestWorld extends World {
+        boolean allowSpawn;
+        @Override public boolean spawnEntityInWorld(Entity entity) { return allowSpawn; }
         TestWorld() {
             super(null, "projectile_test", new WorldProviderSurface() {
                 @Override protected void registerWorldChunkManager() { }

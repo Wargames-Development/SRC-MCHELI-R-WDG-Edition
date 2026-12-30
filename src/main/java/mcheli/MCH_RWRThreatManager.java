@@ -8,6 +8,7 @@ import mcheli.network.packets.PacketRWRThreatSync;
 import mcheli.plane.MCP_EntityPlane;
 import mcheli.weapon.MCH_EntityBaseBullet;
 import mcheli.weapon.MCH_IMissile;
+import mcheli.weapon.MCH_WeaponInfo;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -145,18 +146,38 @@ public class MCH_RWRThreatManager {
             && tracking.report.expireTick >= now;
     }
 
+    // Only an already-launched SARH round can use this check. It grants no
+    // launch authority and does not replace the operator's current radar track.
+    public boolean canMaintainIllumination(MCH_EntityAircraft emitter, Entity target) {
+        if (!canEmitRadarThreat(emitter) || emitter.isDead || !validRadarTarget(emitter, target)
+            || emitter.worldObj.getEntityByID(emitter.getEntityId()) != emitter
+            || emitter.worldObj.getEntityByID(target.getEntityId()) != target
+            || (target instanceof MCH_EntityAircraft && isTargetCountermeasureActive((MCH_EntityAircraft)target))) return false;
+        return isTargetInsideScanCone(emitter, target, emitter.getAcInfo().radarMaxTargetRange,
+            emitter.getAcInfo().radarTrackAzimuthDeg, emitter.getAcInfo().radarTrackElevationDeg)
+            && !MCH_RadarTerrain.isBlocked(emitter, target);
+    }
+
     // A TWS selection is launch intent only. Never publish it as a hard lock to the receiver.
     public boolean canEngageTwsAirContact(MCH_EntityAircraft emitter, Entity target) {
-        if (!(target instanceof MCP_EntityPlane || target instanceof MCH_EntityHeli)
+        return canEngageTwsAirContact(emitter, target, null);
+    }
+
+    public boolean canEngageTwsAirContact(MCH_EntityAircraft emitter, Entity target, MCH_WeaponInfo weapon) {
+        // The launch check also validates the operator, ownership and closing direction.
+        boolean missile = weapon != null && ((weapon.interceptIncomingMissiles && weapon.canLockMissile)
+            || (emitter instanceof MCP_EntityPlane && weapon.isFighterInterceptor()))
+            && target instanceof MCH_IMissile && target instanceof MCH_EntityBaseBullet
+            && ((MCH_EntityBaseBullet)target).isInterceptable();
+        if (!(target instanceof MCP_EntityPlane || target instanceof MCH_EntityHeli || missile)
             || !canEmitRadarThreat(emitter) || !validRadarTarget(emitter, target)
             || selectTrackingSource(emitter.getEntityId(), threatManagerTick) != null
             || MCH_RadarTerrain.isKnownBlocked(emitter.getEntityId(), target.getEntityId())) {
             return false;
         }
-        MCH_EntityAircraft aircraft = (MCH_EntityAircraft)target;
         double range = emitter.getAcInfo().radarMaxTargetRange;
-        return !isTargetCountermeasureActive(aircraft)
-            && isTargetInsideScanCone(emitter, aircraft, range > 0 ? range : 4096.0D,
+        return (missile || !isTargetCountermeasureActive((MCH_EntityAircraft)target))
+            && isTargetInsideScanCone(emitter, target, range > 0 ? range : 4096.0D,
                 emitter.getAcInfo().radarScanAzimuthDeg, emitter.getAcInfo().radarScanElevationDeg);
     }
 
@@ -595,7 +616,7 @@ public class MCH_RWRThreatManager {
             ;
     }
 
-    private boolean isTargetInsideScanCone(MCH_EntityAircraft emitter, MCH_EntityAircraft target, double maxRange, float scanAzDeg, float scanElDeg) {
+    private boolean isTargetInsideScanCone(MCH_EntityAircraft emitter, Entity target, double maxRange, float scanAzDeg, float scanElDeg) {
         double dx = target.posX - emitter.posX;
         double dy = target.posY - emitter.posY;
         double dz = target.posZ - emitter.posZ;
@@ -603,9 +624,12 @@ public class MCH_RWRThreatManager {
         if (distSq < MIN_SCAN_DISTANCE * MIN_SCAN_DISTANCE || distSq > maxRange * maxRange) {
             return false;
         }
-        if (MCH_RadarSignature.hasReducedAspect(target.getAcInfo())
-            && !MCH_RadarSignature.inRange(emitter.getAcInfo(), target.getAcInfo(), -dx, -dy, -dz, target.rotationYaw)) {
-            return false;
+        if (target instanceof MCH_EntityAircraft) {
+            MCH_EntityAircraft aircraft = (MCH_EntityAircraft)target;
+            if (MCH_RadarSignature.hasReducedAspect(aircraft.getAcInfo())
+                && !MCH_RadarSignature.inRange(emitter.getAcInfo(), aircraft.getAcInfo(), -dx, -dy, -dz, target.rotationYaw)) {
+                return false;
+            }
         }
         double yaw = Math.toRadians(interpolateRotation(emitter.prevRotationYaw, emitter.rotationYaw, 1.0F));
         double pitch = Math.toRadians(interpolateRotation(emitter.prevRotationPitch, emitter.rotationPitch, 1.0F));

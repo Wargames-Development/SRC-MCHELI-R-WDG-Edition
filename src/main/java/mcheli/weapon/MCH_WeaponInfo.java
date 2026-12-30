@@ -38,6 +38,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     public boolean fmurTracerGlow = false;
     public float fmurTracerScale = 1.0F;
     public int roundsPerShot = 1;
+    public boolean fireByRemainingAmmo;
     public float shipBarrelLength;
     /** Base gun damage before the FMUR ammunition's own multipliers. */
     public float fmurBulletDamage = 1.0F;
@@ -208,6 +209,7 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
      * 对TV弹启用激光制导
      */
     public boolean laserGuidance = false;
+    public int gpsLaserDelayTicks;
 
     /**
      * 是否有激光吊舱
@@ -313,6 +315,9 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
      * 是否可以锁定导弹实体
      */
     public boolean canLockMissile = false;
+    public boolean interceptIncomingMissiles;
+    public boolean spaaMissileMode;
+    public boolean cruiseMissile;
     public boolean airTargetsOnly;
     /**
      * 允许超视距索敌
@@ -866,6 +871,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
     public void loadItemData(String item, String data) {
         if (item.compareTo("displayname") == 0) {
             this.displayName = data;
+        } else if (item.equalsIgnoreCase("FireByRemainingAmmo")) {
+            this.fireByRemainingAmmo = this.toBool(data);
         } else if (item.equalsIgnoreCase("HudProfile")) {
             this.hudProfile = WeaponHudProfile.parse(data);
         } else if (item.compareTo("type") == 0) {
@@ -1025,6 +1032,8 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
                 this.passiveRadarLockOutCount = this.toInt(data, 0, 200);
             } else if (item.equalsIgnoreCase("LaserGuidance")) {
                 this.laserGuidance = this.toBool(data);
+            } else if (item.equalsIgnoreCase("GPSLaserDelayTicks")) {
+                this.gpsLaserDelayTicks = this.toInt(data, 0, 100000);
             } else if (item.equalsIgnoreCase("HasLaserGuidancePod")) {
                 this.hasLaserGuidancePod = this.toBool(data);
             } else if (item.equalsIgnoreCase("ActiveRadar")) {
@@ -1076,6 +1085,12 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
                 this.ccipFactor = this.toFloat(data, 0.1F, 10.0F);
             } else if (item.equalsIgnoreCase("CanLockMissile")) {
                 this.canLockMissile = this.toBool(data);
+            } else if (item.equalsIgnoreCase("SpaaMissileMode")) {
+                this.spaaMissileMode = this.toBool(data);
+            } else if (item.equalsIgnoreCase("CruiseMissile")) {
+                this.cruiseMissile = this.toBool(data);
+            } else if (item.equalsIgnoreCase("InterceptIncomingMissiles")) {
+                this.interceptIncomingMissiles = this.toBool(data);
             } else if (item.equalsIgnoreCase("AirTargetsOnly")) {
                 this.airTargetsOnly = this.toBool(data);
             } else if (item.equalsIgnoreCase("EnableBVR")) {
@@ -1659,6 +1674,15 @@ public class MCH_WeaponInfo extends MCH_BaseInfo {
 
     public boolean isTosUnguidedRocket() {
         return "mlrs_tos_rocket".equalsIgnoreCase(this.name) && WeaponHudProfile.isUnguidedRocket(this);
+    }
+
+    public boolean usesGpsLaserGuidance() {
+        return gpsLaserDelayTicks > 0 && isGPSMissile && laserGuidance && "asmissile".equals(type);
+    }
+
+    public boolean isFighterInterceptor() {
+        return "aamissile".equalsIgnoreCase(type) && !antiRadiationMissile
+            && (activeRadar || semiActiveRadar || passiveRadar || isHeatSeekerMissile);
     }
 
     public boolean isGun() {

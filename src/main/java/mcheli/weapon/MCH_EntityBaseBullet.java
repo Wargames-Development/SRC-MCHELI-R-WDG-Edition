@@ -22,6 +22,7 @@ import mcheli.tank.MCH_EntityTank;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.vector.Vector3f;
 import mcheli.wrapper.W_Entity;
+import mcheli.plane.MCP_EntityPlane;
 import mcheli.wrapper.W_EntityPlayer;
 import mcheli.wrapper.W_MovingObjectPosition;
 import mcheli.wrapper.W_WorldFunc;
@@ -49,6 +50,8 @@ import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
@@ -69,6 +72,9 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     public int explosionPowerInWater;
     public double acceleration;
     public double accelerationFactor;
+    protected boolean fixedTrainingSpeed;
+    boolean fighterIntercept;
+    boolean spaaInterceptRound;
     public Entity targetEntity;
     public int piercing;
     public int delayFuse;
@@ -89,6 +95,10 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
     boolean doingTopAttack = false;
     boolean speedAddedFromAircraft = false;
     private int countOnUpdate;
+    private double flightDistance;
+    private int stationaryTicks;
+    // Server only. Keep IDs local to this projectile so claims cannot retain an unloaded gunner or world.
+    private Map<String, Integer> ciwsGunners;
     private long lastMovementWorldTick = Long.MIN_VALUE;
     private int power;
     private MCH_WeaponInfo weaponInfo;
@@ -183,6 +193,19 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         this.initPos = Vec3.createVectorHelper(px, py, pz);
     }
 
+    public MCH_EntityGunner getCiwsGunner(String team) {
+        Integer id = ciwsGunners == null ? null : ciwsGunners.get(team);
+        Entity owner = id == null ? null : worldObj.getEntityByID(id);
+        return owner instanceof MCH_EntityGunner ? (MCH_EntityGunner) owner : null;
+    }
+
+    public void assignCiwsGunner(MCH_EntityGunner gunner) {
+        if (ciwsGunners == null) ciwsGunners = new HashMap<>(2);
+        String team = gunner.getTeamName();
+        Integer id = ciwsGunners.get(team);
+        if (id == null || id != gunner.getEntityId()) ciwsGunners.put(team, gunner.getEntityId());
+    }
+
     public boolean isMissileProjectile() {
         return this instanceof MCH_EntityAAMissile || this instanceof MCH_EntityATMissile
             || this instanceof MCH_EntityASMissile || this instanceof MCH_EntityTvMissile
@@ -244,6 +267,21 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         chunkLoaderTicket = ticket;
         chunkLoaderTicket.bindEntity(this);
         updateForcedChunks(new ChunkCoordIntPair(MathHelper.floor_double(posX) >> 4, MathHelper.floor_double(posZ) >> 4));
+    }
+
+    // A failed Forge spawn never ticks, so it cannot clean up its own launch ticket.
+    final boolean spawnProjectile() {
+        boolean spawned = false;
+        try {
+            spawned = worldObj.spawnEntityInWorld(this);
+            return spawned;
+        } finally {
+            if (!spawned) setDead();
+        }
+    }
+
+    protected boolean hasChunkTicket() {
+        return chunkLoaderTicket != null;
     }
 
     public void checkAndLoadChunks() {
@@ -693,8 +731,42 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         return true;
     }
 
+    public boolean isIncomingMissileFor(Entity launcher, Entity operator) {
+        return isMissileTargetFor(launcher, operator)
+            && isApproaching(launcher, posX, posY, posZ, motionX, motionY, motionZ);
+    }
+
+    public boolean isModeTargetFor(Entity launcher, Entity operator) {
+        return isMissileTargetFor(launcher, operator)
+            && (!(launcher instanceof MCH_EntityTank) || getInfo().cruiseMissile);
+    }
+
+    public boolean isMissileTargetFor(Entity launcher, Entity operator) {
+        if (!(this instanceof MCH_IMissile) || isDead || !isInterceptable() || launcher == null
+            || launcher == shootingAircraft || launcher == shootingEntity
+            || (operator != null && operator == shootingEntity)) return false;
+        return !(operator instanceof EntityLivingBase && shootingEntity instanceof EntityLivingBase
+            && ((EntityLivingBase)operator).isOnSameTeam((EntityLivingBase)shootingEntity));
+    }
+
+    public static boolean isApproaching(Entity launcher, double x, double y, double z,
+                                        double vx, double vy, double vz) {
+        return (launcher.posX - x) * vx + (launcher.posY - y) * vy + (launcher.posZ - z) * vz > 0.0D;
+    }
+
     private boolean rejectsTargetType(Entity entity) {
+        if (fighterIntercept && entity != null) {
+            return !(entity instanceof MCH_EntityBaseBullet)
+                || !((MCH_EntityBaseBullet)entity).isModeTargetFor(shootingAircraft, shootingEntity);
+        }
         MCH_WeaponInfo info = getInfo();
+        // A later radar/datalink update cannot turn an normal shot into an interceptor.
+        if (entity instanceof MCH_IMissile && (shootingAircraft instanceof MCP_EntityPlane
+            || (shootingAircraft instanceof MCH_EntityTank && ((MCH_EntityTank)shootingAircraft).isRadarTank()))
+            && this instanceof MCH_EntityAAMissile && info != null && !info.interceptIncomingMissiles) return true;
+        if (info != null && info.interceptIncomingMissiles && entity instanceof MCH_EntityBaseBullet) {
+            return !info.canLockMissile || !((MCH_EntityBaseBullet)entity).isIncomingMissileFor(shootingAircraft, shootingEntity);
+        }
         return entity != null && info != null && info.airTargetsOnly
             && !MCH_WeaponGuidanceSystem.isAirTargetType(entity, info.canLockMissile);
     }
@@ -1119,7 +1191,12 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
 
         //如果需要预测目标位置，则根据目标当前速度做预测。
-        if (getInfo().predictTargetPos) {
+        boolean intercept = (fighterIntercept || getInfo().interceptIncomingMissiles) && targetEntity instanceof MCH_EntityBaseBullet;
+        if (intercept && rejectsTargetType(targetEntity)) {
+            setTargetEntity(null);
+            return;
+        }
+        if (getInfo().predictTargetPos || fighterIntercept) {
             double relX = targetPosX - posX;
             double relY = targetPosY - posY;
             double relZ = targetPosZ - posZ;
@@ -1136,7 +1213,30 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             double vz = targetEntity.motionZ;
             double timeToTarget;
 
-            if (isPureHeatSeekerAAMissile()) {
+            if (intercept) {
+                double scale = ((MCH_EntityBaseBullet)targetEntity).accelerationFactor;
+                vx *= scale;
+                vy *= scale;
+                vz *= scale;
+                missileSpeed *= this.accelerationFactor;
+                // During boost a crossing contact can be unreachable at this tick's speed.
+                // Refine the lead using the remaining speed increments over the flight.
+                int boost = getInfo().speedFactorEndTick - ticksExisted - 1;
+                if (boost > 0 && ticksExisted >= getInfo().speedFactorStartTick && getInfo().speedFactor > 0) {
+                    double gain = getInfo().speedFactor * this.accelerationFactor;
+                    timeToTarget = solveInterceptTime(relX, relY, relZ, vx, vy, vz, missileSpeed + boost * gain);
+                    if (timeToTarget > 0.0D) {
+                        double ticks = Math.max(1.0D, timeToTarget);
+                        double n = Math.min(boost, ticks);
+                        double average = missileSpeed + gain * n * (1.0D - (n - 1.0D) / (2.0D * ticks));
+                        double refined = solveInterceptTime(relX, relY, relZ, vx, vy, vz, average);
+                        if (refined > 0.0D) timeToTarget = refined;
+                    }
+                } else {
+                    timeToTarget = solveInterceptTime(relX, relY, relZ, vx, vy, vz, missileSpeed);
+                }
+                timeToTarget = Math.max(0.0D, timeToTarget);
+            } else if (isPureHeatSeekerAAMissile()) {
                 // A distance/speed estimate badly over-leads closing targets and can put the
                 // predicted point behind the missile. Solve the constant-velocity intercept
                 // instead so head-on IR shots keep a physically sensible aim point.
@@ -1168,13 +1268,17 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
 
         // 计算与目标的距离
         double d = MathHelper.sqrt_double(tx * tx + ty * ty + tz * tz);
+        if (intercept && d < 1.0E-6D) return;
 
         double mx = tx * this.acceleration / d;
         double my = ty * this.acceleration / d;
         double mz = tz * this.acceleration / d;
 
         Vector3f missileDirection = new Vector3f(this.motionX, this.motionY, this.motionZ);
-        Vector3f targetDirection = new Vector3f(tx, ty, tz);
+        // Test the seeker cone against the return, not a future intercept point.
+        Vector3f targetDirection = intercept
+            ? new Vector3f(targetEntity.posX - posX, targetEntity.posY - posY, targetEntity.posZ - posZ)
+            : new Vector3f(tx, ty, tz);
         double angle = Math.abs(Vector3f.angle(missileDirection, targetDirection));
         double maxAllowedAngle = Math.toRadians(this.getCurrentMaxDegreeOfMissile());
         if (isPureHeatSeekerAAMissile()) {
@@ -1202,7 +1306,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
 
         // 如果是空空导弹，且目标在地面上，则解锁
-        if (this instanceof MCH_EntityAAMissile
+        if (!intercept && this instanceof MCH_EntityAAMissile
             && MCH_WeaponGuidanceSystem.isEntityOnGround(targetEntity, weaponInfo.lockMinHeight)) {
             setTargetEntity(null);
             return;
@@ -1380,7 +1484,33 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         return this.getInfo() != null ? this.getInfo().gravityInWater : 0.0F;
     }
 
+    protected int flightLimitTicks() {
+        // GPS and TV stores include slow gliders. Allow a 2,000-block cruise at
+        // half a block per tick with room for the initial climb and final turn.
+        return this instanceof MCH_EntityASMissile || this instanceof MCH_EntityTvMissile ? 6000 : 1200;
+    }
+
+    private boolean exceededFlightLimit() {
+        if (!(this instanceof MCH_IMissile) && !hasChunkTicket()
+            && (weaponInfo == null || !weaponInfo.enableChunkLoader)) return false;
+        if (countOnUpdate >= flightLimitTicks()) return true;
+        if (countOnUpdate == 0) return false;
+
+        // Measure the actual 3D path, including turns. Distance from a moving
+        // shooter cannot bound a vertical shot or a seeker circling a target.
+        double stepSq = getDistanceSq(prevPosX, prevPosY, prevPosZ);
+        stationaryTicks = delayFuse <= 0 && stepSq < 1.0E-6D ? stationaryTicks + 1 : 0;
+        flightDistance += Math.sqrt(stepSq);
+        return stationaryTicks >= 100 || !Double.isFinite(flightDistance) || flightDistance >= 4096.0D;
+    }
+
     public void onUpdate() {
+        if (!worldObj.isRemote && exceededFlightLimit()) {
+            // Expiry is silent. Release the ticket before forcing the next chunk.
+            appendMissileWatch("death", "FLIGHT_LIMIT");
+            setDead();
+            return;
+        }
         this.setPosition(this.posX, this.posY, this.posZ);
         if (!worldObj.isRemote) {
             if (this.shouldLogMissileWatchTick()) {
@@ -1528,7 +1658,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             double dirY = motionY / currentSpeed;
             double dirZ = motionZ / currentSpeed;
 
-            if (ticksExisted > getInfo().speedFactorStartTick
+            if (!fixedTrainingSpeed && ticksExisted > getInfo().speedFactorStartTick
                 && ticksExisted < getInfo().speedFactorEndTick) {
                 super.motionX += dirX * getInfo().speedFactor;
                 super.motionY += dirY * getInfo().speedFactor;
@@ -1872,6 +2002,8 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 }
 
                 MCH_EntityBaseBullet i$ = (MCH_EntityBaseBullet) entity;
+                // The legacy missile-pair exception must not bypass opt-in in either update order.
+                if (!allowsMissileContact(i$) || !i$.allowsMissileContact(this)) return false;
                 boolean allowFriendlyMissileCollision = isSelfMissileCollisionPair(i$);
                 // CanBeIntercepted belongs to the target ammunition, matching the laser path.
                 if (!allowFriendlyMissileCollision && !i$.isInterceptable()) return false;
@@ -1922,11 +2054,24 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
     }
 
+    private boolean allowsMissileContact(MCH_EntityBaseBullet other) {
+        if (shootingAircraft instanceof MCH_EntityTank && ((MCH_EntityTank)shootingAircraft).isRadarTank()
+            && getInfo() != null && !getInfo().interceptIncomingMissiles && !fighterIntercept) {
+            // A normal SAM can still be the target of another interceptor.
+            if (this instanceof MCH_IMissile && other.targetEntity == this) return true;
+            return spaaInterceptRound && other.isModeTargetFor(shootingAircraft, shootingEntity);
+        }
+        return getInfo() == null || (!fighterIntercept && !getInfo().interceptIncomingMissiles) || !(other instanceof MCH_IMissile)
+            || (other.isInterceptable() && !other.isDead && (other == targetEntity || other.targetEntity == this));
+    }
+
     private boolean isSelfMissileCollisionPair(Entity entity) {
         if (!(entity instanceof MCH_EntityBaseBullet)) {
             return false;
         }
-        return isFriendlyCollidableMissile(this) && isFriendlyCollidableMissile((MCH_EntityBaseBullet) entity);
+        MCH_EntityBaseBullet other = (MCH_EntityBaseBullet)entity;
+        return isFriendlyCollidableMissile(this) && isFriendlyCollidableMissile(other)
+            && allowsMissileContact(other) && other.allowsMissileContact(this);
     }
 
     private static boolean isFriendlyCollidableMissile(MCH_EntityBaseBullet bullet) {
@@ -2940,7 +3085,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                             e.motionZ += ((double) super.rand.nextFloat() - 0.5D) * (double) MOTION;
                             MCH_WeaponCreator.setEntityInfo(e, shootingEntity);
 
-                            super.worldObj.spawnEntityInWorld(e);
+                            e.spawnProjectile();
                         }
                     }
                 }
@@ -2972,6 +3117,17 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             if (abDist <= 5 || abDist >= 3000) {
                 return;
             }
+        }
+
+        if ((fighterIntercept || getInfo().interceptIncomingMissiles) && targetEntity instanceof MCH_EntityBaseBullet) {
+            MCH_EntityBaseBullet target = (MCH_EntityBaseBullet)targetEntity;
+            if (worldObj.isRemote || isDead || !canBeCollidedEntity(target)) return;
+            double t = missileFuseTime(target, getInfo().proximityFuseDist);
+            if (t >= 0.0D) {
+                detonateProximityFuse(target, true, posX + motionX * accelerationFactor * t,
+                    posY + motionY * accelerationFactor * t, posZ + motionZ * accelerationFactor * t);
+            }
+            return;
         }
 
         float searchRange = getInfo().proximityFuseDist * 5f;
@@ -3087,44 +3243,67 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                     double ey = this.posY + dy * t;
                     double ez = this.posZ + dz * t;
 
-                    if (!this.worldObj.isRemote) {
-                        MCH_Explosion.ExplosionResult result = null;
-                        if (this.getInfo().explosionAirburst > 0) {
-                            result = this.newExplosion(ex, ey, ez, getInfo().explosionAirburst,
-                                (float) this.getInfo().explosionBlock, false);
-                        } else if (this.explosionPower < 0) {
-                            this.playExplosionSound();
-                        }
-
-                        if (this.getInfo() != null) {
-                            PacketPlaySound.sendSoundPacket(
-                                ex, ey, ez, this.getInfo().hitSoundRange, this.dimension,
-                                this.getInfo().hitSound, true);
-                        }
-
-                        if (!entity.isDead) {
-                            MCH_Lib.applyEntityHurtResistantTimeConfig(entity);
-                            DamageSource ds = DamageSource.setExplosionSource(result == null ? null : result.explosion);
-                            float damage = MCH_Config.applyDamageVsEntity(entity, ds, this.getInfo().proximityFuseDamage);
-                            damage *= this.getInfo() != null ? this.getInfo().getDamageFactor(entity) : 1.0F;
-                            entity.attackEntityFrom(ds, damage);
-
-                            // Locked missile targets should be killable by proximity trigger even with low blast damage setup.
-                            if (isLockedMissileTarget && entity instanceof MCH_EntityBaseBullet) {
-                                ((MCH_EntityBaseBullet) entity).setDead();
-                            }
-
-                            if(damage > 0) {
-                                this.notifyHitBullet();
-                            }
-                        }
-                        this.setDead();
-                    }
-
+                    detonateProximityFuse(entity, isLockedMissileTarget, ex, ey, ez);
                     return;
                 }
             }
         }
     }
 
+    // Test closest separation within this tick, whichever projectile moved first.
+    double missileFuseTime(MCH_EntityBaseBullet target, double radius) {
+        boolean moved = target.hasMovedThisWorldTick();
+        double x = (moved ? target.prevPosX : target.posX) - posX;
+        double y = (moved ? target.prevPosY : target.posY) - posY;
+        double z = (moved ? target.prevPosZ : target.posZ) - posZ;
+        double vx = (moved ? target.posX - target.prevPosX : target.motionX * target.accelerationFactor) - motionX * accelerationFactor;
+        double vy = (moved ? target.posY - target.prevPosY : target.motionY * target.accelerationFactor) - motionY * accelerationFactor;
+        double vz = (moved ? target.posZ - target.prevPosZ : target.motionZ * target.accelerationFactor) - motionZ * accelerationFactor;
+        double speedSq = vx * vx + vy * vy + vz * vz;
+        double t = speedSq > 1.0E-12D ? Math.max(0, Math.min(1, -(x * vx + y * vy + z * vz) / speedSq)) : 0;
+        x += vx * t;
+        y += vy * t;
+        z += vz * t;
+        return x * x + y * y + z * z <= radius * radius ? t : -1.0D;
+    }
+
+    protected void onIntercepted() {
+        setDead();
+    }
+
+    private void detonateProximityFuse(Entity entity, boolean isLockedMissileTarget, double ex, double ey, double ez) {
+        if (!this.worldObj.isRemote) {
+            MCH_Explosion.ExplosionResult result = null;
+            if (this.getInfo().explosionAirburst > 0) {
+                result = this.newExplosion(ex, ey, ez, getInfo().explosionAirburst,
+                    (float) this.getInfo().explosionBlock, false);
+            } else if (this.explosionPower < 0) {
+                this.playExplosionSound();
+            }
+
+            if (this.getInfo() != null) {
+                PacketPlaySound.sendSoundPacket(
+                    ex, ey, ez, this.getInfo().hitSoundRange, this.dimension,
+                    this.getInfo().hitSound, true);
+            }
+
+            if (!entity.isDead) {
+                MCH_Lib.applyEntityHurtResistantTimeConfig(entity);
+                DamageSource ds = DamageSource.setExplosionSource(result == null ? null : result.explosion);
+                float damage = MCH_Config.applyDamageVsEntity(entity, ds, this.getInfo().proximityFuseDamage);
+                damage *= this.getInfo() != null ? this.getInfo().getDamageFactor(entity) : 1.0F;
+                entity.attackEntityFrom(ds, damage);
+
+                // Locked missile targets should be killable by proximity trigger even with low blast damage setup.
+                if (isLockedMissileTarget && entity instanceof MCH_EntityBaseBullet) {
+                    ((MCH_EntityBaseBullet) entity).onIntercepted();
+                }
+
+                if(damage > 0) {
+                    this.notifyHitBullet();
+                }
+            }
+            this.setDead();
+        }
+    }
 }

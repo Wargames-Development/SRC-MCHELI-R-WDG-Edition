@@ -66,7 +66,7 @@ public class MCH_WeaponRocket extends MCH_WeaponBase {
                 e.piercing = 0;
             }
 
-            super.worldObj.spawnEntityInWorld(e);
+            if (!e.spawnProjectile()) return false;
         } else {
             super.optionParameter1 = this.getCurrentMode();
             MCH_PlayerViewHandler.applyRecoil(getInfo().getRecoilPitch(), getInfo().getRecoilYaw(), getInfo().recoilRecoverFactor);

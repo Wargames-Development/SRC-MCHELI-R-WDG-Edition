@@ -309,6 +309,7 @@ void installNavalBuild(File artifact) {
             throw new GradleException("Incomplete extraction from ${artifact}")
         }
         Files.createDirectory(previous)
+        checkNavalInstanceClosed(mods.parentFile)
         ['mcheli', 'mcmod.info'].each { name ->
             moveNavalFile(current.resolve(name), previous.resolve(name))
             moves << [previous.resolve(name), current.resolve(name)]
@@ -329,6 +330,24 @@ void installNavalBuild(File artifact) {
         if (cleanup) project.delete(work.toFile())
     }
     logger.lifecycle("Installed naval build in ${destination}")
+}
+
+// LaunchWrapper loads classes on demand from the original folder, even after joining a world.
+// Windows can allow that folder to be renamed while the client is still using it.
+void checkNavalInstanceClosed(File minecraftDir) {
+    if (File.separator != '\\') return
+    for (String log : ['latest.log', 'fml-client-latest.log', 'lwjgl3ify-java21-child.log']) {
+        def path = new File(minecraftDir, "logs/${log}").toPath()
+        try {
+            // A read-only handle that denies sharing with a writer detects this instance's JVM.
+            Files.newByteChannel(path, java.nio.file.StandardOpenOption.READ,
+                com.sun.nio.file.ExtendedOpenOption.NOSHARE_WRITE).close()
+        } catch (java.nio.file.NoSuchFileException ignored) {
+            // Not all launcher configurations create all three logs.
+        } catch (IOException failure) {
+            throw new GradleException("Cannot install while ${path} is in use or inaccessible. Close Minecraft and retry. The installed mod was left untouched.", failure)
+        }
+    }
 }
 
 // Windows can briefly lock a directory while it indexes newly extracted classes.

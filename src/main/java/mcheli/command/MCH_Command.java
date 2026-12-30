@@ -30,7 +30,9 @@ import mcheli.multiplay.MCH_MultiplayPacketHandler;
 import mcheli.multiplay.MCH_PacketIndClient;
 import mcheli.network.packets.PacketPlaySound;
 import mcheli.weapon.MCH_EntityBaseBullet;
+import mcheli.weapon.MCH_EntityAAMissile;
 import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponInfoManager;
 import mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.block.Block;
 import net.minecraft.command.*;
@@ -86,7 +88,7 @@ public class MCH_Command extends CommandBase {
     public static final String CMD_STRUCT = "struct";
     public static final String CMD_LIST = "list";
     public static final String CMD_GIVE = "give";
-    public static String[] ALL_COMMAND = new String[]{"sendss", "modlist", "reconfig", "title", "fill", "status", "killentity", "removeentity", "attackentity", "showboundingbox", "debug", "netlog", "expdebug", "spawnerfreeze", "spawnerdebug", "structdebug", "radardebug", "bvrdebug", "mslwatch", "rwrwatch", "rwrdiag", "rwrsound", "struct", "give", "list"};
+    public static String[] ALL_COMMAND = new String[]{"sendss", "modlist", "reconfig", "title", "fill", "status", "killentity", "removeentity", "attackentity", "showboundingbox", "debug", "netlog", "expdebug", "spawnerfreeze", "spawnerdebug", "structdebug", "radardebug", "bvrdebug", "msltest", "mslwatch", "rwrwatch", "rwrdiag", "rwrsound", "struct", "give", "list"};
     public static MCH_Command instance = new MCH_Command();
 
 
@@ -320,6 +322,8 @@ public class MCH_Command extends CommandBase {
                         this.executeRadarDebug(sender, prm);
                     } else if (prm[0].equalsIgnoreCase("bvrdebug")) {
                         this.executeBvrDebug(sender, prm);
+                    } else if (prm[0].equalsIgnoreCase("msltest")) {
+                        this.executeMissileTest(sender, prm);
                     } else if (prm[0].equalsIgnoreCase("mslwatch")) {
                         this.executeMissileWatch(sender, prm);
                     } else if (prm[0].equalsIgnoreCase("rwrwatch")) {
@@ -354,6 +358,67 @@ public class MCH_Command extends CommandBase {
 
             }
         }
+    }
+
+    private final Map<EntityPlayerMP, int[]> missileTests = new WeakHashMap<>();
+
+    private void executeMissileTest(ICommandSender sender, String[] args) {
+        if (!(sender instanceof EntityPlayerMP)) {
+            throw new CommandException("Run this test from a vehicle in game.");
+        }
+        EntityPlayerMP player = (EntityPlayerMP)sender;
+        String mode = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "inbound";
+        boolean stop = "stop".equals(mode);
+        boolean salvo = "salvo".equals(mode);
+        String profile = salvo ? (args.length > 5 ? args[5].toLowerCase(Locale.ROOT) : "inbound") : mode;
+        boolean flight = "inbound".equals(profile) || "cross".equals(profile) || "dive".equals(profile);
+        if (stop ? args.length != 2 : !flight || args.length > (salvo ? 6 : 4)) {
+            throw new WrongUsageException("/mcheli msltest [inbound|cross|dive] [range] [auto|1-3] or "
+                + "/mcheli msltest salvo [2-16] [200-2000] [auto|1-3] [inbound|cross|dive] or /mcheli msltest stop");
+        }
+
+        int[] ids = missileTests.get(player);
+        int stopped = 0;
+        if (ids != null) {
+            for (int id : ids) {
+                Entity current = player.worldObj.getEntityByID(id);
+                if (!(current instanceof MCH_EntityAAMissile) || !((MCH_EntityAAMissile)current).isTestFor(player)) continue;
+                if (!stop) throw new CommandException("A test is active. Use /mcheli msltest stop first.");
+                current.setDead();
+                stopped++;
+            }
+            missileTests.remove(player);
+        }
+        if (stop) {
+            if (stopped == 0) throw new CommandException("No active missile test.");
+            sender.addChatMessage(new ChatComponentText("Missile test stopped. Removed " + stopped
+                + (stopped == 1 ? " target." : " targets.")));
+            return;
+        }
+
+        MCH_EntityAircraft vehicle = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
+        if (vehicle == null || vehicle.isDead || vehicle.isDestroyed() || vehicle.worldObj != player.worldObj) {
+            throw new CommandException("Enter a working MCHeli vehicle first.");
+        }
+        int count = salvo ? (args.length > 2 ? parseIntBounded(sender, args[2], 2, 16) : 4) : 1;
+        int start = salvo ? 3 : 2;
+        int range = args.length > start ? parseIntBounded(sender, args[start], 200, 2000) : 450;
+        int speed = args.length > start + 1 && !"auto".equalsIgnoreCase(args[start + 1])
+            ? parseIntBounded(sender, args[start + 1], 1, 3) : 0;
+        MCH_WeaponInfo info = MCH_WeaponInfoManager.get("target_missile");
+        if (info == null || !info.canBeIntercepted || !info.enableChunkLoader || info.power != 0
+            || info.explosion != 0 || info.explosionBlock != 0 || info.explosionAirburst != 0
+            || info.proximityFuseDist > 0 || info.timeFuse > 0 || info.explosionAltitude > 0
+            || info.bomblet > 0 || info.spawnBulletInAir || info.flaming) {
+            throw new CommandException("Missing or invalid weapons/target_missile.txt.");
+        }
+        ids = MCH_EntityAAMissile.spawnTestSalvo(player, vehicle, info, profile, range, speed, count);
+        if (ids == null) throw new CommandException("Test cancelled. Check loaded chunks and ticket limits.");
+        missileTests.put(player, ids);
+        String label = salvo ? count + " inert missiles " : "Inert missile ";
+        sender.addChatMessage(new ChatComponentText(label + profile + " from " + range
+            + " blocks " + (speed == 0 ? "with AGM-158C acceleration" : "at " + speed + " blocks/tick")
+            + ". Your weapons are live."));
     }
 
     private void executeNetworkLog(ICommandSender sender, String[] args) {
@@ -839,6 +904,19 @@ public class MCH_Command extends CommandBase {
                     }
                     if (prm.length == 3 && prm[1].equalsIgnoreCase("verbose")) {
                         return getListOfStringsMatchingLastWord(prm, new String[]{"true", "false", "toggle", "status"});
+                    }
+                } else if (prm[0].equalsIgnoreCase("msltest")) {
+                    if (prm.length == 2) {
+                        return getListOfStringsMatchingLastWord(prm, new String[]{"inbound", "cross", "dive", "salvo", "stop"});
+                    }
+                    if (prm.length == 3 && "salvo".equalsIgnoreCase(prm[1])) {
+                        return getListOfStringsMatchingLastWord(prm, new String[]{"2", "4", "8", "12", "16"});
+                    }
+                    if (prm.length == ("salvo".equalsIgnoreCase(prm[1]) ? 5 : 4)) {
+                        return getListOfStringsMatchingLastWord(prm, new String[]{"auto", "1", "2", "3"});
+                    }
+                    if (prm.length == 6 && "salvo".equalsIgnoreCase(prm[1])) {
+                        return getListOfStringsMatchingLastWord(prm, new String[]{"inbound", "cross", "dive"});
                     }
                 } else if (prm[0].equalsIgnoreCase("mslwatch")) {
                     if (prm.length == 2) {
