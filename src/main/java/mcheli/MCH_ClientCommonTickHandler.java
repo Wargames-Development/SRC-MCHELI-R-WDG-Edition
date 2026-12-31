@@ -178,6 +178,7 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
     public MCH_Key KeyScoreboard;
     public MCH_Key KeyMultiplayManager;
     private MCH_Key keyMarkGunnerGps;
+    private int planeFreelookKey;
     private MCH_Key alternateAirburst;
     private final MCH_GpsHold gpsHold = new MCH_GpsHold();
     private EntityPlayer gpsPlayer;
@@ -504,8 +505,10 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         }
 
         boolean var12 = super.mc.currentScreen != null;
-        MCH_EntityAircraft chaseAircraft = !var12 && mc.gameSettings.thirdPersonView != 0
-            ? MCH_VehicleControls.occupied(mc) : null;
+        MCH_EntityAircraft occupied = MCH_VehicleControls.occupied(mc);
+        // Plane controls process freelook before switching modes. GPS runs later in the same tick.
+        planeFreelookKey = cockpitFreelookKey(occupied, var7, MCH_Config.KeyFreeLook.prmInt);
+        MCH_EntityAircraft chaseAircraft = !var12 && mc.gameSettings.thirdPersonView != 0 ? occupied : null;
         boolean canEnterGunnerView = MCH_VehicleControls.isFlyingVehicle(chaseAircraft)
             && !chaseAircraft.getIsGunnerMode(var7);
         MCH_ClientTickHandlerBase[] var8 = this.ticks;
@@ -795,22 +798,30 @@ public class MCH_ClientCommonTickHandler extends W_TickHandler {
         return weapon != null && alternateAirburst.isKeyPress();
     }
 
+    static int cockpitFreelookKey(MCH_EntityAircraft aircraft, EntityPlayer player, int key) {
+        return aircraft instanceof MCP_EntityPlane && aircraft.isPilot(player) && !aircraft.getIsGunnerMode(player)
+            ? key : 0;
+    }
+
     private void updateGpsInput(boolean mark, boolean airburst, boolean rebound) {
         int clear = MCH_Config.KeyHoldClearAllGps.prmInt;
         int single = MCH_Config.KeyHoldDeleteAimedGps.prmInt;
         boolean control = MCH_Key.isKeyDown(MCH_Config.KeyGpsControl.prmInt);
         EntityPlayer player = mc.thePlayer;
         MCH_EntityAircraft aircraft = MCH_EntityAircraft.getAircraft_RiddenOrControl(player);
-        // A shared middle button belongs to manual airburst while that weapon is selected.
-        if (airburst && alternateAirburst.key == keyMarkGunnerGps.key) mark = false;
-        boolean sharedHold = airburst && (alternateAirburst.key == clear || alternateAirburst.key == single);
+        boolean clearDown = MCH_Key.isKeyDown(clear);
+        boolean singleDown = MCH_Key.isKeyDown(single);
+        if (planeFreelookKey == keyMarkGunnerGps.key || (airburst && alternateAirburst.key == keyMarkGunnerGps.key)) {
+            mark = false;
+        }
+        boolean sharedHold = (airburst && (alternateAirburst.key == clear || alternateAirburst.key == single))
+            || (clearDown && planeFreelookKey == clear) || (singleDown && planeFreelookKey == single);
         boolean valid = !sharedHold && !rebound && !control && player != null && !player.isDead && player.worldObj == mc.theWorld
             && mc.currentScreen == null && mc.inGameHasFocus && mc.gameSettings.thirdPersonView == 0
             && aircraft != null && !aircraft.isDead && !aircraft.isDestroyed()
             && (aircraft.canCreateGpsWaypoint(player) || aircraft.getIsGunnerMode(player))
             && (gpsHold.activeKey() == 0 || (gpsPlayer == player && gpsMount == player.ridingEntity && gpsAircraft == aircraft));
-        MCH_GpsHold.Action action = gpsHold.update(clear, single, MCH_Key.isKeyDown(clear),
-            MCH_Key.isKeyDown(single), valid, System.nanoTime());
+        MCH_GpsHold.Action action = gpsHold.update(clear, single, clearDown, singleDown, valid, System.nanoTime());
         Vec3[] tapAim = null;
         if (action == MCH_GpsHold.Action.START) {
             gpsPlayer = player;

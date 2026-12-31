@@ -4,6 +4,7 @@ import mcheli.MCH_RadarDebug;
 import mcheli.aircraft.MCH_EntityAircraft;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 public class MCH_EntityATMissile extends MCH_EntityBaseBullet implements MCH_IEntityLockChecker, MCH_IMissile {
@@ -14,6 +15,7 @@ public class MCH_EntityATMissile extends MCH_EntityBaseBullet implements MCH_IEn
     public int guidanceType = 0;
     private int armGuidanceState = ARM_STATE_HOMING;
     private int armLastRadiationSeenTick = -1;
+    private MCH_BallisticArc ballisticArc;
 
 
     public MCH_EntityATMissile(World par1World) {
@@ -126,8 +128,16 @@ public class MCH_EntityATMissile extends MCH_EntityBaseBullet implements MCH_IEn
                     this.setDead();
                 } else if (this.getCountOnUpdate() > this.getInfo().rigidityTime) {
 
-                    //攻顶导弹逻辑
-                    if (this.guidanceType == 1) {
+                    if (getInfo().activeRadar && getInfo().ballisticMissile && initPos != null
+                            && !isCountermeasureDiversionActive()) {
+                        if (ballisticArc == null) {
+                            ballisticArc = new MCH_BallisticArc(initPos.xCoord, initPos.yCoord, initPos.zCoord,
+                                MCH_BallisticArc.launchSlope(this));
+                        }
+                        Vec3 aim = ballisticArc.aimPoint(this, targetEntity.posX, targetEntity.posY, targetEntity.posZ);
+                        // Retain radar lock checks, jamming and motion prediction on the curved flight path.
+                        guidanceToTarget(aim.xCoord, aim.yCoord, aim.zCoord);
+                    } else if (this.guidanceType == 1) {
                         float af = this.getCountOnUpdate() < getInfo().rigidityTime + getInfo().trajectoryParticleStartTick ? 0.5F : 1.0F;
                         //攻顶向上运动
                         if (this.getCountOnUpdate() <= getInfo().rigidityTime + 20) {

@@ -1,7 +1,9 @@
 package mcheli.ship;
 
 import mcheli.aircraft.MCH_AircraftInfo;
+import mcheli.weapon.MCH_WeaponASMissile;
 import mcheli.weapon.MCH_WeaponBase;
+import mcheli.weapon.MCH_WeaponDummy;
 import mcheli.weapon.MCH_WeaponInfo;
 import mcheli.weapon.MCH_WeaponMachineGun2;
 import mcheli.weapon.MCH_WeaponSet;
@@ -14,6 +16,35 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class MCH_ShipTurretTest {
+    @Test public void bridgeCanMarkOnlyWithAGpsMissileSelected() throws Exception {
+        Ship ship = allocate(Ship.class);
+        ship.info = new MCH_ShipInfo("test_destroyer");
+        ship.info.loadItemData("addseat", "0, 17, -5");
+        ship.worldObj = allocate(WorldServer.class);
+        EntityPlayerMP pilot = allocate(EntityPlayerMP.class);
+        pilot.setEntityId(1);
+        ship.riddenByEntity = pilot;
+        Vec3 origin = Vec3.createVectorHelper(0, 0, 0);
+        MCH_WeaponInfo gps = new MCH_WeaponInfo("gps_ddg51_ugm109");
+        gps.loadItemData("IsGPSMissile", "true");
+        ship.weapons = new MCH_WeaponSet[]{
+            new MCH_WeaponSet(new MCH_WeaponDummy(ship.worldObj, origin, 0, -90, "radar_ddg51_ugm109", null)),
+            new MCH_WeaponSet(new MCH_WeaponASMissile(ship.worldObj, origin, 0, -90, gps.name, gps))
+        };
+
+        assertFalse(ship.getIsGunnerMode(pilot));
+        ship.selectBridgeWeapon(-1);
+        assertFalse(ship.canCreateGpsWaypoint(pilot));
+        ship.selectBridgeWeapon(1);
+        assertTrue(ship.canCreateGpsWaypoint(pilot));
+        assertFalse(ship.canCreateGpsWaypoint(allocate(EntityPlayerMP.class)));
+        ship.selectBridgeWeapon(0);
+        assertFalse(ship.canCreateGpsWaypoint(pilot));
+        ship.selectBridgeWeapon(1);
+        ship.setDespawnCount(1);
+        assertFalse(ship.canCreateGpsWaypoint(pilot));
+    }
+
     @Test public void gunFollowsOperatorAtTankRateAndFiresAlongTheBarrel() throws Exception {
         Ship ship = allocate(Ship.class);
         ship.info = new MCH_ShipInfo("ship");
@@ -76,6 +107,7 @@ public class MCH_ShipTurretTest {
         MCH_ShipInfo info;
         MCH_WeaponSet set;
         Ship(World world) { super(world); }
+        void selectBridgeWeapon(int id) { currentWeaponID = new int[]{id}; }
         @Override public MCH_ShipInfo getAcInfo() { return info; }
         @Override public MCH_WeaponSet getWeaponByName(String name) { return set; }
     }

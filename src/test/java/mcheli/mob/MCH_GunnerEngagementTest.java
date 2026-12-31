@@ -287,6 +287,37 @@ public class MCH_GunnerEngagementTest {
                 assertTrue((Boolean) f.call(gun, "shot", new Class[]{intent.getClass()}, intent));
                 assertSame("Interval 1 makes every round a tracer", tracerAmmo, f.value(f.world.spawned.get(beforeTracer), "type"));
             }
+            f.load(info, "bulletdecay", "Segmented, 125, 0.9, 290, 0.05, 325, 0");
+            Field registry = f.type("mcheli.weapon.MCH_WeaponInfoManager").getDeclaredField("map");
+            registry.setAccessible(true);
+            ((Map) registry.get(null)).put("mounted_test", info);
+            Entity helicopter = f.aircraft("wge_t1", 0, 64, 0);
+            Object intersection = f.type("com.flansmod.common.guns.raytracing.EntityHit")
+                .getConstructor(Entity.class, float.class).newInstance(f.aircraft("wge_t2", 0, 64, 0), 0.5F);
+            Entity ship = (Entity) f.type("mcheli.ship.MCH_EntityShip").getConstructor(World.class).newInstance(f.world);
+            for (Object mount : new Object[]{f.turret, helicopter, ship}) {
+                f.field(intent, "entity").set(intent, mount);
+                for (String interval : new String[]{"0", "1"}) {
+                    f.load(info, "fmurtracerinterval", interval);
+                    assertTrue((Boolean) f.call(gun, "shot", new Class[]{intent.getClass()}, intent));
+                    Entity round = f.world.spawned.get(f.world.spawned.size() - 1);
+                    Object event = eventType.getConstructor(round.getClass(), hitType).newInstance(round, intersection);
+                    Field damage = f.field(round, "damage");
+                    round.motionX = -10;
+                    round.posX = 3 - 100;
+                    f.call(handler, "onBulletHit", new Class[]{eventType}, event);
+                    assertEquals(5F, damage.getFloat(round), 0F);
+                    round.posX = 3 - 290;
+                    f.call(handler, "onBulletHit", new Class[]{eventType}, event);
+                    assertEquals(mount == f.turret ? 5F : 0.25F, damage.getFloat(round), 0.0001F);
+                    damage.setFloat(round, damage.getFloat(round) * 0.5F);
+                    f.call(handler, "onBulletHit", new Class[]{eventType}, event);
+                    assertEquals(mount == f.turret ? 2.5F : 0.125F, damage.getFloat(round), 0.0001F);
+                    round.posX = 3 - 330;
+                    f.call(handler, "onBulletHit", new Class[]{eventType}, event);
+                    assertEquals(mount == f.turret ? 2.5F : 0F, damage.getFloat(round), 0F);
+                }
+            }
         }
     }
 

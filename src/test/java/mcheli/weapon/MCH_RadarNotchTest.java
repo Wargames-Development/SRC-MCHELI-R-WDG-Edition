@@ -349,7 +349,7 @@ public class MCH_RadarNotchTest {
         @Override public MCH_AircraftInfo getAcInfo() { return info; }
     }
 
-    private static final class TestWorld extends World {
+    static final class TestWorld extends World {
         final List<Entity> candidates = new ArrayList<Entity>();
         int proximityQueries;
         TestWorld() {

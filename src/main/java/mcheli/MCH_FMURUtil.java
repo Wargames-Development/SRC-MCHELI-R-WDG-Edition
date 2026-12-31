@@ -9,9 +9,14 @@ import com.flansmod.common.mob.api.SoldierAPI;
 import mcheli.aircraft.MCH_EntityAircraft;
 import mcheli.aircraft.MCH_EntitySeat;
 import mcheli.helicopter.MCH_EntityHeli;
+import mcheli.plane.MCP_EntityPlane;
+import mcheli.ship.MCH_EntityShip;
+import mcheli.weapon.MCH_WeaponInfo;
+import mcheli.weapon.MCH_WeaponInfoManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.scoreboard.Team;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
@@ -51,6 +56,7 @@ public class MCH_FMURUtil {
     // Loaded only when FMUR is present; common callers expose no FMUR event types.
     public static final class MountedBulletHandler {
         private static final String SOURCE = "MCHRMountedAircraft";
+        private static final String DECAY_WEAPON = "MCHRMountedDecayWeapon";
 
         private static boolean spawn(MCH_WeaponBase weapon, MCH_WeaponParam prm, float yaw, float pitch) {
             int interval = weapon.getInfo().fmurTracerInterval;
@@ -71,6 +77,16 @@ public class MCH_FMURUtil {
                 bullet.motionZ *= factor;
             }
             bullet.getEntityData().setString(SOURCE, prm.entity.getUniqueID().toString());
+            // Apply the mount's curve without changing ammunition shared with infantry or tanks.
+            if (weapon.getInfo().enableBulletDecay
+                && (prm.entity instanceof MCH_EntityHeli || prm.entity instanceof MCP_EntityPlane
+                    || prm.entity instanceof MCH_EntityShip)) {
+                NBTTagCompound data = bullet.getEntityData();
+                data.setString(DECAY_WEAPON, weapon.getInfo().name);
+                data.setDouble("MCHRMuzzleX", prm.posX);
+                data.setDouble("MCHRMuzzleY", prm.posY);
+                data.setDouble("MCHRMuzzleZ", prm.posZ);
+            }
             // Both ammo variants share the mount's factor. Keep FMUR's base damage intact for other targets.
             if ("50calammo".equals(weapon.getInfo().fmurBullet) && weapon.getInfo().damageFactor != null) {
                 float factor = weapon.getInfo().damageFactor.damageVsHeli;
@@ -112,7 +128,31 @@ public class MCH_FMURUtil {
             }
             MCH_EntityAircraft aircraft = hit instanceof MCH_EntityAircraft ? (MCH_EntityAircraft) hit
                 : MCH_EntityAircraft.getAircraft_RiddenOrControl(hit);
-            if (aircraft != null && source.equals(aircraft.getUniqueID().toString())) event.setCanceled(true);
+            if (aircraft != null && source.equals(aircraft.getUniqueID().toString())) {
+                event.setCanceled(true);
+                return;
+            }
+            if (!bullet.worldObj.isRemote && bullet.getEntityData().hasKey(DECAY_WEAPON)) {
+                applyMountedDecay(bullet, event.getHit().intersectTime);
+            }
+        }
+
+        private static void applyMountedDecay(EntityBullet bullet, float hitTime) {
+            NBTTagCompound data = bullet.getEntityData();
+            MCH_WeaponInfo info = MCH_WeaponInfoManager.get(data.getString(DECAY_WEAPON));
+            if (info == null || info.bulletDecay.isEmpty()) return;
+            double dx = bullet.posX + bullet.motionX * hitTime - data.getDouble("MCHRMuzzleX");
+            double dy = bullet.posY + bullet.motionY * hitTime - data.getDouble("MCHRMuzzleY");
+            double dz = bullet.posZ + bullet.motionZ * hitTime - data.getDouble("MCHRMuzzleZ");
+            float distance = (float)Math.sqrt(dx * dx + dy * dy + dz * dz);
+            float factor = info.bulletDecay.get(info.bulletDecay.size() - 1).calculateDecayFactor(distance);
+            // FMUR can hit several entities with a single round. Keep penetration losses
+            // and apply only the change since the previous hit.
+            float previous = data.hasKey("MCHRMountedDecay") ? data.getFloat("MCHRMountedDecay") : 1.0F;
+            if (previous > 0.0F && factor != previous) {
+                bullet.damage *= factor / previous;
+                data.setFloat("MCHRMountedDecay", factor);
+            }
         }
     }
 

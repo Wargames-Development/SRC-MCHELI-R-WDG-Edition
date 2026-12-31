@@ -78,6 +78,12 @@ public class MCH_WeaponASMissile extends MCH_WeaponBase {
         return MCH_GPSPosition.get(user);
     }
 
+    boolean usesCruiseMode() {
+        // A dedicated single-mode cruise missile has no second mode to select.
+        return getInfo().armCruiseEnable
+            && (getCurrentMode() == 1 || (getInfo().cruiseMissile && getInfo().modeNum == 1));
+    }
+
     private boolean canReachGpsTarget(MCH_WeaponParam prm, MCH_GPSPosition gpsPosition) {
         if (!MCH_GPSPosition.isUsableTarget(gpsPosition)) {
             return false;
@@ -143,7 +149,7 @@ public class MCH_WeaponASMissile extends MCH_WeaponBase {
                 MCH_EntityASMissile missile = new MCH_EntityASMissile(this.worldObj, prm.posX, prm.posY, prm.posZ, tX, tY, tZ, yaw, pitch, this.acceleration);
                 missile.setInfoByName(this.name);
                 missile.setParameterFromWeapon(this, prm.entity, prm.user);
-                missile.cruiseMode = (this.getCurrentMode() == 1) && getInfo().armCruiseEnable;
+                missile.cruiseMode = usesCruiseMode();
                 boolean targetAssigned = false;
                 Entity tgtEnt = prm.user.worldObj.getEntityByID(prm.option1);
                 if (!getInfo().ballisticApexGpsGuidance

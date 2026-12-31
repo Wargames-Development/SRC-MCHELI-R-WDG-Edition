@@ -2,6 +2,7 @@ package mcheli.weapon;
 
 import mcheli.MCH_Config;
 import mcheli.mob.MCH_EntityGunner;
+import mcheli.ship.MCH_EntityShip;
 import net.minecraft.entity.Entity;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.util.AxisAlignedBB;
@@ -92,6 +93,54 @@ public class MCH_ProjectileCollisionTest {
         assertEquals(10.25D, missile.impact.hitVec.xCoord, 0.0D);
         assertEquals(20.5D, missile.impact.hitVec.yCoord, 0.0D);
         assertEquals(30.75D, missile.impact.hitVec.zCoord, 0.0D);
+    }
+
+    @Test public void navalRoundKeepsMissileHitsBeyondOrdinaryDamageCutoff() throws Throwable {
+        ClassLoader loader = mcheli.mob.MCH_GunnerEngagementTest.newAircraftTestLoader();
+        try {
+            loader.loadClass(getClass().getName()).getMethod("checkNavalRounds").invoke(null);
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            throw failure.getCause();
+        }
+    }
+
+    public static void checkNavalRounds() {
+        mcheli.MCH_MOD.proxy = new mcheli.MCH_CommonProxy();
+        new MCH_Config(".", "unused.cfg");
+        TestWorld world = new TestWorld();
+        MCH_EntityShip ship = new MCH_EntityShip(world);
+        MCH_WeaponInfo gun = new MCH_WeaponInfo("ship_gun");
+        gun.loadItemData("type", "MachineGun2");
+        gun.loadItemData("bulletdecay", "Segmented, 290, 0.05, 325, 0");
+        MCH_WeaponInfo ammo = new MCH_WeaponInfo("incoming");
+        TestRocket missile = new TestRocket(world);
+        missile.setInfo(ammo.name, ammo);
+        Entity ordinary = new MCH_EntityGunner(world);
+        for (int range : new int[]{100, 300, 350}) {
+            Vec3 hit = Vec3.createVectorHelper(0, 64, range);
+            missile.setPosition(0, 64, range);
+            ordinary.setPosition(0, 64, range);
+            TestRound round = new TestRound(world, ship, gun);
+            round.onImpact(new MovingObjectPosition(ordinary, hit), 1F);
+            float expected = range == 100 ? 1F : range == 300 ? 0.05F : 0F;
+            assertEquals(expected, round.direct, 0F);
+
+            round = new TestRound(world, ship, gun);
+            round.setPosition(0, 64, range);
+            round.explosionPower = 1;
+            round.onUpdateTimeout();
+            assertEquals(expected, round.blast, 0F);
+
+            round = new TestRound(world, ship, gun);
+            ammo.canBeIntercepted = false;
+            missile.impact = null;
+            round.onImpact(new MovingObjectPosition(missile, hit), 1F);
+            assertNull(missile.impact);
+            ammo.canBeIntercepted = true;
+            round.onImpact(new MovingObjectPosition(missile, hit), 1F);
+            assertNotNull(missile.impact);
+            assertEquals(1F, round.direct, 0F);
+        }
     }
 
     @Test public void terrainClippedRayDoesNotAdvanceTargetThroughTheRestOfTheTick() {
@@ -251,6 +300,26 @@ public class MCH_ProjectileCollisionTest {
         @Override public Entity getEntityByID(int id) { return null; }
         @Override public void calculateInitialSkylight() { }
         @Override public boolean handleMaterialAcceleration(AxisAlignedBB box, net.minecraft.block.material.Material material, Entity entity) { return false; }
+    }
+
+    private static final class TestRound extends MCH_EntityBullet {
+        float direct = -1F;
+        float blast;
+        TestRound(World world, Entity ship, MCH_WeaponInfo info) {
+            super(world, 0, 64, 0, 0, 0, 1, 0, 0, 18);
+            setInfo(info.name, info);
+            setPower(7);
+            shootingAircraft = ship;
+        }
+        @Override public void onImpactEntity(Entity target, float factor, Vec3 hit) {
+            direct = factor;
+            if (target instanceof TestRocket) super.onImpactEntity(target, factor, hit);
+        }
+        @Override public mcheli.MCH_Explosion.ExplosionResult newExplosion(double x, double y, double z,
+                float strength, float terrain, boolean water) {
+            blast = strength;
+            return null;
+        }
     }
 
     private static final class TestRocket extends MCH_EntityRocket {

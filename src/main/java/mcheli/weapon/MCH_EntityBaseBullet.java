@@ -18,6 +18,7 @@ import mcheli.network.packets.PacketPlaySound;
 import mcheli.particles.MCH_ParticleParam;
 import mcheli.particles.MCH_ParticlesUtil;
 import mcheli.mob.MCH_EntityGunner;
+import mcheli.ship.MCH_EntityShip;
 import mcheli.tank.MCH_EntityTank;
 import mcheli.vehicle.MCH_EntityVehicle;
 import mcheli.vector.Vector3f;
@@ -1795,13 +1796,26 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
         }
     }
 
+    private boolean isShipGunRound() {
+        return this instanceof MCH_EntityBullet && shootingAircraft instanceof MCH_EntityShip
+            && weaponInfo != null && weaponInfo.enableBulletDecay && weaponInfo.isGun();
+    }
+
+    private float damageDecayAt(Vec3 hit) {
+        if (weaponInfo == null || !weaponInfo.enableBulletDecay || initPos == null || weaponInfo.bulletDecay.isEmpty()) return 1.0F;
+        return weaponInfo.bulletDecay.get(weaponInfo.bulletDecay.size() - 1)
+            .calculateDecayFactor((float)initPos.distanceTo(hit));
+    }
+
     public void onUpdateTimeout() {
+        float factor = isShipGunRound() ? damageDecayAt(Vec3.createVectorHelper(posX, posY, posZ)) : 1.0F;
+        if (factor <= 0.0F) return;
         if (this.isInWater()) {
             if (this.explosionPowerInWater > 0) {
-                this.newExplosion(super.posX, super.posY, super.posZ, (float) this.explosionPowerInWater, (float) this.explosionPowerInWater, true);
+                this.newExplosion(super.posX, super.posY, super.posZ, this.explosionPowerInWater * factor, this.explosionPowerInWater * factor, true);
             }
         } else if (this.explosionPower > 0) {
-            this.newExplosion(super.posX, super.posY, super.posZ, (float) this.explosionPower, (float) this.getInfo().explosionBlock, false);
+            this.newExplosion(super.posX, super.posY, super.posZ, this.explosionPower * factor, (float) this.getInfo().explosionBlock, false);
         } else if (this.explosionPower < 0) {
             this.playExplosionSound();
         }
@@ -2171,14 +2185,12 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                 }
 
                 Vec3 hitVec = Vec3.createVectorHelper(m.hitVec.xCoord, m.hitVec.yCoord, m.hitVec.zCoord);
-                if (weaponInfo != null && weaponInfo.enableBulletDecay && initPos != null) {
-                    float decayFactor = 1f;
-                    float dist = (float) initPos.distanceTo(hitVec);
-                    for (MCH_IBulletDecay decay : weaponInfo.bulletDecay) {
-                        decayFactor = decay.calculateDecayFactor(dist);
-                    }
-                    damageFactor *= decayFactor;
-                }
+                // Interception needs positive direct damage. The shell's blast still falls off.
+                float directFactor = damageFactor;
+                damageFactor *= damageDecayAt(hitVec);
+                boolean intercept = m.entityHit instanceof MCH_EntityBaseBullet && isShipGunRound()
+                    && ((MCH_EntityBaseBullet)m.entityHit).isMissileProjectile()
+                    && ((MCH_EntityBaseBullet)m.entityHit).isInterceptable();
                 //药水效果
                 List<EntityLivingBase> livingList = new ArrayList<>();
                 if (m.entityHit instanceof EntityLivingBase) {
@@ -2209,7 +2221,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
                         }
                     }
                 }
-                this.onImpactEntity(m.entityHit, damageFactor, hitVec);
+                this.onImpactEntity(m.entityHit, intercept ? directFactor : damageFactor, hitVec);
                 if (this.armorRicochetActive) {
                     this.armorRicochetActive = false;
                     return;
@@ -2221,6 +2233,7 @@ public abstract class MCH_EntityBaseBullet extends W_Entity implements MCH_IChun
             }
 
             if (m.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+                if (isShipGunRound()) damageFactor *= damageDecayAt(m.hitVec);
                 Block d0 = W_WorldFunc.getBlock(super.worldObj, m.blockX, m.blockY, m.blockZ);
                 Material mat = d0.getMaterial();
                 if (mat == Material.leaves || mat == Material.plants || d0 == Blocks.iron_bars || d0 instanceof BlockDoublePlant) {

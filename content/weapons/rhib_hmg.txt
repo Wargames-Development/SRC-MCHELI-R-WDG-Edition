@@ -39,3 +39,4 @@ FMURBullet = 50calammo
 FMURBulletDamage = 1
 FMURTracerBullet = 50calammoTracer
 FMURTracerInterval = 1
+BulletDecay = Segmented, 0, 1.0, 125, 0.90, 150, 0.80, 175, 0.68, 200, 0.53, 225, 0.38, 250, 0.26, 265, 0.25, 280, 0.12, 290, 0.05, 325, 0.0

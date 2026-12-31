@@ -89,6 +89,17 @@ Harpoons. Select a surface contact within 1,200 blocks and establish a red
 radar track before firing. The two racks alternate. Each missile uses its
 own active radar after launch, so the bridge can release the lock.
 
+With WGMap and Distant Horizons, select a GPS missile such as the Burke's
+GPS Tomahawk or the Type 052D's CJ-10. In first-person bridge view, aim
+at terrain within 1,500 blocks and tap the middle mouse button to mark it.
+Holding the default button for three seconds clears your GPS points.
+
+The Type 052D carries eight CJ-10 GPS land-attack cruise missiles and four
+YJ-20 radar-guided anti-ship ballistic missiles. Its twelve YJ-18 anti-ship
+cruise missiles are unchanged. Install both Type 052D files from
+`content/weapons/` in `assets/mcheli/weapons/` on the client and server.
+Keep the CJ-10's original `gps_type052d_yj20` ID for existing ship definitions.
+
 The two Phalanx mounts, Mk 45, two 25 mm guns and two torpedo banks each
 have their own station. The torpedo banks are forward of the aft 25 mm guns.
 Use `UseGunnerCameras = true` in the ship definition to use the camera

@@ -7220,7 +7220,13 @@ public abstract class MCH_EntityAircraft extends W_EntityContainer implements MC
 
     public boolean canCreateGpsWaypoint(EntityPlayer player) {
         MCH_AircraftInfo info = getAcInfo();
-        if (info == null || getSeatIdByEntity(player) < 0 || isDestroyed()) return false;
+        int seat = getSeatIdByEntity(player);
+        if (info == null || seat < 0 || isDestroyed()) return false;
+        // The bridge controls the VLS without entering gunner mode.
+        if (this instanceof mcheli.ship.MCH_EntityShip) {
+            MCH_WeaponInfo weapon = getWeaponInfoById(getWeaponIDBySeatID(seat));
+            if (weapon != null && weapon.isGPSMissile) return true;
+        }
         if (this instanceof MCH_EntityTank || this instanceof MCH_EntityVehicle) {
             String name = info.name;
             if ("m109".equalsIgnoreCase(name) || "tos1m".equalsIgnoreCase(name)
