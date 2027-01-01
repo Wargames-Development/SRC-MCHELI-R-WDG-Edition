@@ -1,12 +1,44 @@
 package mcheli.hud;
 
 import mcheli.aircraft.MCH_AircraftClientTickHandler;
+import mcheli.plane.MCP_PlaneInfo;
 import mcheli.weapon.MCH_WeaponInfo;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 public class VehicleHintLayoutTest {
+    @Test public void radarAndAutomaticSeekersDoNotAdvertiseHeldWeaponLock() {
+        MCP_PlaneInfo plane = new MCP_PlaneInfo("f15ex");
+        plane.enableRadar = plane.enableBVR = true;
+        MCH_WeaponInfo info = new MCH_WeaponInfo("aim120d3");
+        info.type = "aamissile";
+        info.activeRadar = true;
+        assertFalse(MCH_VehicleHud.showWeaponLockHint(info, plane, true, false));
+        info.activeRadar = false;
+        info.semiActiveRadar = true;
+        assertFalse(MCH_VehicleHud.showWeaponLockHint(info, plane, false, false));
+        info.semiActiveRadar = false;
+        info.isHeatSeekerMissile = true;
+        assertFalse(MCH_VehicleHud.showWeaponLockHint(info, plane, false, false));
+    }
+
+    @Test public void legacyPassiveSeekersKeepTheHintOnlyWithManualAcquisition() {
+        MCP_PlaneInfo plane = new MCP_PlaneInfo("legacy");
+        MCH_WeaponInfo info = new MCH_WeaponInfo("legacy_sarh");
+        info.type = "aamissile";
+        info.passiveRadar = true;
+        info.enableDataLink = true;
+        assertTrue(MCH_VehicleHud.showWeaponLockHint(info, plane, false, false));
+        assertFalse(MCH_VehicleHud.showWeaponLockHint(info, plane, false, true));
+        plane.enableRadar = true;
+        assertFalse(MCH_VehicleHud.showWeaponLockHint(info, plane, true, false));
+        info.type = "atmissile";
+        assertFalse(MCH_VehicleHud.showWeaponLockHint(info, plane, false, false));
+        plane.enableRadar = false;
+        assertTrue(MCH_VehicleHud.showWeaponLockHint(info, plane, false, false));
+    }
+
     @Test public void modeKeyOnlyAdvertisesDataLinkWhenItCanToggle() {
         MCH_WeaponInfo info = new MCH_WeaponInfo("hud_test");
         info.activeRadar = true;

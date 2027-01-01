@@ -1307,6 +1307,14 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
         }
     }
 
+    static boolean showWeaponLockHint(MCH_WeaponInfo info, MCH_AircraftInfo vehicle, boolean radarOn, boolean dataLinkMode) {
+        // Only the legacy semi-active seeker can use a held lock outside radar or data-link tracking.
+        if (!info.isSemiActiveLikePassive() || info.isGPSMissile || info.antiRadiationMissile) return false;
+        if (info.enableDataLink && (info.onlyDataLink || dataLinkMode)) return false;
+        if ("atmissile".equalsIgnoreCase(info.type)) return !vehicle.enableRadar;
+        return "aamissile".equalsIgnoreCase(info.type) && !(vehicle.enableRadar && (vehicle.enableBVR || radarOn));
+    }
+
     private void collectWeaponHints(MCH_EntityAircraft ac, EntityPlayer player, MCH_WeaponBase active,
                                     boolean horn, boolean radar, boolean missileView) {
         VehicleHintLayout.Section panel = hints.weapon;
@@ -1321,14 +1329,16 @@ public final class MCH_VehicleHud extends MCH_AircraftCommonGui {
             if (action == null) action = info.isGun() ? "Fire" : gps || "bomb".equals(info.type) ? "Release" : "Fire / launch";
             panel.add(action, bind(MCH_Config.KeyUseWeapon));
             if (gps && Loader.isModLoaded("wgmap")) {
-                panel.add("Browse GPS", (wheel ? "Wheel / " : "") + bind(MCH_Config.KeyCurrentWeaponLock));
+                panel.add("Browse GPS", wheel ? "Wheel" : bind(MCH_Config.KeyCurrentWeaponLock));
                 panel.add("Pin / unpin GPS", bind(MCH_Config.KeyFireControlLock));
             } else if (arm && MCH_RenderRWR.isArmNarrowBandCurrentWeapon(ac, player)) {
                 if (seat <= 1 && !ac.isAirToGroundGunnerMode(player)) panel.add("Next emitter", wheel ? "Wheel" : bind(MCH_Config.KeyCycleRadarTarget));
-                panel.add("Emitter lock", pair(MCH_Config.KeyFireControlLock, MCH_Config.KeyCurrentWeaponLock));
+                panel.add("Emitter lock", bind(MCH_Config.KeyFireControlLock.prmInt != 0
+                    ? MCH_Config.KeyFireControlLock : MCH_Config.KeyCurrentWeaponLock));
             } else if (!gps && !arm && active.getGuidanceSystem() instanceof MCH_LaserGuidanceSystem) {
                 panel.add("Laser designation", bind(MCH_Config.KeyLaserDesignation));
-            } else if (!gps && !arm && active.getGuidanceSystem() != null && !MCH_AircraftClientTickHandler.isPureHeatSeeker(info)) {
+            } else if (active.getGuidanceSystem() != null && showWeaponLockHint(info, ac.getAcInfo(),
+                    ac.isRadarEnabledRuntime(), ac.getCurrentWeapon(player).isDataLinkMode())) {
                 panel.add("Weapon lock", "Hold " + bind(MCH_Config.KeyCurrentWeaponLock));
             }
             if (info.usesGpsLaserGuidance()) panel.add("Laser designation", bind(MCH_Config.KeyLaserDesignation));
